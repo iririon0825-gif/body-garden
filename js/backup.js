@@ -18,10 +18,16 @@ const Backup = {
   PRE_RESTORE_KEY: `${STORAGE_KEY}.preRestore`, // 値は退避した生データそのもの
   PRE_RESTORE_AT_KEY: `${STORAGE_KEY}.preRestoreAt`, // 退避した日時（ISO）
   META_LAST_BACKUP_KEY: "bodyGarden.meta.lastBackupAt", // state外に置く（バックアップ自身に含めない）
-  COUNT_KEYS: ["dailyRecords", "proteinEntries", "conditionEntries", "cycleEntries", "injections", "proteinProducts", "registeredFoods"],
+  COUNT_KEYS: [
+    "dailyRecords", "proteinEntries", "conditionEntries", "cycleEntries", "injections", "proteinProducts", "registeredFoods",
+    "stockProducts", "stockOrders", "stockAdjustments",
+  ],
+  // 後の版で増えた件数。旧バックアップや、旧アプリの「保存データをそのまま書き出す」には件数の記載が無いので、記載があるときだけ照合する
+  OPTIONAL_COUNT_KEYS: ["stockProducts", "stockOrders", "stockAdjustments"],
   KNOWN_TOP_KEYS: [
     "schemaVersion", "profile", "goals", "dailyRecords", "proteinEntries", "conditionEntries", "cycleEntries",
     "guardrails", "injections", "injectionSchedule", "injectionStock", "proteinProducts", "registeredFoods", "ui",
+    "stockProducts", "stockOrders", "stockAdjustments",
   ],
   SCREENS: ["home", "records", "injection", "composition", "settings"],
 
@@ -208,7 +214,12 @@ const Backup = {
     }
     const actual = this.counts(env.state);
     const mismatches = [];
+    const uncounted = [];
     for (const k of this.COUNT_KEYS) {
+      if (this.OPTIONAL_COUNT_KEYS.includes(k) && env.counts[k] === undefined) {
+        if (actual[k] > 0) uncounted.push(k);
+        continue;
+      }
       if (env.counts[k] !== actual[k]) mismatches.push(`${k}: 記載 ${env.counts[k]} 件／実際 ${actual[k]} 件`);
     }
     if (mismatches.length > 0) {
@@ -224,13 +235,21 @@ const Backup = {
     }
 
     const warnings = [];
+    if (uncounted.length) warnings.push("在庫の記録の件数情報がないため、その件数は照合していません。");
     // 在庫の設定が無いバックアップ（開発中の形式）は、初期値を入れる。既存の投与済みの記録は削除せず、
     // 実記録かテスト用か判別できないので「要確認」にする（24本から自動で差し引かない）
     if (this._isObj(candidate) && candidate.schemaVersion === SCHEMA_VERSION) {
       if (!candidate.injectionSchedule && typeof createDefaultInjectionSchedule === "function") candidate.injectionSchedule = createDefaultInjectionSchedule();
-      if (!candidate.injectionStock && typeof applyStockBaseline === "function") {
-        applyStockBaseline(candidate);
+      const noStock = !candidate.injectionStock && typeof applyStockBaseline === "function";
+      if (noStock) applyStockBaseline(candidate);
+      // v5以降のファイルに在庫の設定が無いとき（移行の中で初期値が入る場合を含む）は知らせる
+      if (noStock || (fileVersion >= 5 && !this._isObj(env.state.injectionStock))) {
         warnings.push("在庫（残本数）の設定がないため、初期値を入れました。既存の投与記録は、使用本数に含めるかどうかの確認が必要な状態にしています。");
+      }
+      if (this._isObj(candidate.injectionStock)) {
+        for (const k of ["openingBreakdown", "openingBreakdownAt", "openingPurchase"]) {
+          if (candidate.injectionStock[k] === undefined) candidate.injectionStock[k] = null;
+        }
       }
     }
     // 古い形式（v4など）の移行で、在庫の確認待ちの記録ができたときも、取り込む前に知らせる
@@ -297,6 +316,11 @@ const Backup = {
     for (const r of Array.isArray(state.injections) ? state.injections : []) {
       if (r && r.status === "administered") push(r.administeredAt);
     }
+    // 取り消していない入庫日と調整日（発注日・到着予定日は「記録した出来事の日」に含めない）
+    for (const o of Array.isArray(state.stockOrders) ? state.stockOrders : []) {
+      for (const r of o && Array.isArray(o.receipts) ? o.receipts : []) if (r && !r.voidedAt) push(r.date);
+    }
+    for (const a of Array.isArray(state.stockAdjustments) ? state.stockAdjustments : []) if (a && !a.voidedAt) push(a.date);
     dates.sort();
     return dates.length ? dates[dates.length - 1] : null;
   },
@@ -322,14 +346,26 @@ const Backup = {
     return last ? { date: last.administeredAt } : null;
   },
 
+  // 残本数の計算は stock-logic.js の1か所だけ（式を複製しない）
   _stockRemaining(state) {
-    if (!state || !state.injectionStock || !Array.isArray(state.injections)) return null;
+    if (typeof StockLogic === "undefined" || !state || !state.injectionStock || !Array.isArray(state.injections)) return null;
     const initial = state.injectionStock.initialPens;
     if (typeof initial !== "number" || !Number.isFinite(initial)) return null;
-    const used = state.injections.filter(
-      (r) => r && r.status === "administered" && r.stockCount !== "review" && r.stockCount !== "excluded"
-    ).length;
-    return initial - used;
+    return StockLogic.summary(state).remaining;
+  },
+
+  // 在庫の記録の比較用: 数える投与の件数と、注文・入庫・調整の id と状態
+  _stockFacts(state) {
+    const list = (v) => (Array.isArray(v) ? v.filter((x) => this._isObj(x)) : []);
+    const orders = new Map();
+    const receipts = new Map();
+    for (const o of list(state && state.stockOrders)) {
+      orders.set(o.id, o.updatedAt || "");
+      for (const r of list(o.receipts)) receipts.set(r.id, !!r.voidedAt);
+    }
+    const adjustments = new Map(list(state && state.stockAdjustments).map((a) => [a.id, !!a.voidedAt]));
+    const counted = list(state && state.injections).filter((r) => r.status === "administered" && r.stockCount !== "review" && r.stockCount !== "excluded").length;
+    return { orders, receipts, adjustments, counted };
   },
 
   _representative(state) {
@@ -339,6 +375,7 @@ const Backup = {
       lastWeight: this._lastWeight(state),
       lastInjection: this._lastAdministered(state),
       stockRemaining: this._stockRemaining(state),
+      stockFacts: this._stockFacts(state),
     };
   },
 
@@ -348,12 +385,16 @@ const Backup = {
     if (current.latestRecordDate && (!incoming.latestRecordDate || incoming.latestRecordDate < current.latestRecordDate)) {
       reasons.push("バックアップの最後の記録日が、現在より前です。");
     }
-    if (
-      typeof current.stockRemaining === "number" &&
-      typeof incoming.stockRemaining === "number" &&
-      incoming.stockRemaining > current.stockRemaining
-    ) {
-      reasons.push("バックアップの注射残本数が、現在より多くなっています。");
+    // 残本数の大小では判断しない（入庫で残数が増えるため）
+    const cur = current.stockFacts;
+    const inc = incoming.stockFacts;
+    if (cur && inc) {
+      if (inc.counted < cur.counted) reasons.push("バックアップの投与の記録（在庫に数える分）が、現在より少なくなっています。");
+      const missing = (name) => [...cur[name].keys()].some((k) => !inc[name].has(k));
+      if (missing("orders") || missing("receipts") || missing("adjustments")) reasons.push("現在ある在庫の注文・入庫・調整が、バックアップにありません。");
+      const unvoided = (name) => [...cur[name]].some(([k, voided]) => voided && inc[name].get(k) === false);
+      const olderOrder = [...cur.orders].some(([k, at]) => inc.orders.has(k) && inc.orders.get(k) < at);
+      if (unvoided("receipts") || unvoided("adjustments") || olderOrder) reasons.push("在庫の注文・入庫・調整の内容が、バックアップの方が古くなっています。");
     }
     return { older: reasons.length > 0, reasons };
   },
@@ -654,6 +695,9 @@ const Backup = {
     });
     if (scheduledCount > 1) warn("未投与の予定が複数あります（最も早いものを使います）");
 
+    // 在庫の記録（v8）: 薬剤名・注文と入庫・調整・費用
+    this._validateStock(s, { err, warn, str, date, dateOrNull, tsOrNull, num, intId, oneOf, isObj, list, uniqueIds, doseOptions });
+
     // injectionStock（在庫の設定。残本数は保存せず、投与記録から計算する）
     if (!isObj(s.injectionStock)) {
       err("injectionStock がありません");
@@ -742,6 +786,143 @@ const Backup = {
     }
 
     return { errors, warnings };
+  },
+
+  // 在庫の記録の検証。形式を変えるときは、この検証とテストを同じ変更で更新すること
+  _validateStock(s, v) {
+    const { err, warn, str, date, dateOrNull, tsOrNull, num, intId, oneOf, isObj, list, uniqueIds, doseOptions } = v;
+    const MAX_PENS = 10000;
+    const pensInt = (x, min) => Number.isInteger(x) && x >= min && x <= MAX_PENS;
+    const nul = (x) => (x === undefined ? null : x);
+    const text = (x) => x === undefined || str(x, this.LIMITS.text);
+    const nameText = (x) => x === undefined || str(x, this.LIMITS.name);
+    const dose = (x, where) => {
+      if (!num(x)) return err(`${where} が数値ではありません`);
+      if (doseOptions && !doseOptions.includes(x)) warn(`${where}（${x}mg）が製剤規格の選択肢にありません`);
+    };
+
+    const products = list("stockProducts");
+    uniqueIds("stockProducts", products, true);
+    const productIds = new Set(products.filter((p) => isObj(p)).map((p) => p.id));
+    products.forEach((p, i) => {
+      if (!isObj(p)) return;
+      if (!str(p.name, this.LIMITS.name) || p.name === "") err(`stockProducts[${i}].name が不正です`);
+      for (const k of ["createdAt", "updatedAt"]) if (!tsOrNull(nul(p[k]))) err(`stockProducts[${i}].${k} が不正です`);
+    });
+    const productRef = (x, where) => {
+      const id = nul(x);
+      if (id === null) return;
+      if (!intId(id)) return err(`${where} が不正です`);
+      if (!productIds.has(id)) warn(`${where} の薬剤名が見つかりません（未設定として扱います）`);
+    };
+
+    const chargeIds = new Set();
+    const charges = (arr, where) => {
+      if (!Array.isArray(arr)) return err(`${where} が配列ではありません`);
+      if (arr.length > this.MAX_ITEMS) return err(`${where} の件数が多すぎます`);
+      let included = false;
+      let shipping = false;
+      arr.forEach((c, i) => {
+        const p = `${where}[${i}]`;
+        if (!isObj(c)) return err(`${p} がオブジェクトではありません`);
+        if (!intId(c.id) || chargeIds.has(c.id)) err(`${p}.id が不正または重複しています`);
+        else chargeIds.add(c.id);
+        if (!oneOf(c.kind, ["drug", "shipping", "consultation", "other"])) err(`${p}.kind が不正です`);
+        if (!(c.amountYen === null || (Number.isInteger(c.amountYen) && c.amountYen >= 0 && c.amountYen <= 1000000000))) err(`${p}.amountYen が不正です`);
+        if (!oneOf(c.amountStatus, ["estimate", "final"])) err(`${p}.amountStatus が不正です`);
+        if (!oneOf(c.paymentStatus, ["unpaid", "paid", "unknown"])) err(`${p}.paymentStatus が不正です`);
+        if (!dateOrNull(nul(c.paidDate))) err(`${p}.paidDate が日付ではありません`);
+        if (typeof c.includesShipping !== "boolean") err(`${p}.includesShipping が真偽値ではありません`);
+        if (!text(c.memo)) err(`${p}.memo が不正です`);
+        if (c.kind === "drug" && c.includesShipping === true) included = true;
+        if (c.kind === "shipping") shipping = true;
+      });
+      if (included && shipping) err(`${where} は送料込みの薬剤費と送料が重複しています`);
+    };
+
+    const orders = list("stockOrders");
+    uniqueIds("stockOrders", orders, true);
+    const receiptIds = new Set();
+    orders.forEach((o, i) => {
+      const p = `stockOrders[${i}]`;
+      if (!isObj(o)) return;
+      productRef(o.productId, `${p}.productId`);
+      dose(o.doseMg, `${p}.doseMg`);
+      if (!pensInt(o.quantity, 1)) err(`${p}.quantity が不正です`);
+      if (!pensInt(o.cancelledQuantity, 0)) err(`${p}.cancelledQuantity が不正です`);
+      for (const k of ["orderedDate", "expectedDate"]) if (!dateOrNull(nul(o[k]))) err(`${p}.${k} が日付ではありません`);
+      if (!nameText(o.vendor)) err(`${p}.vendor が不正です`);
+      if (!text(o.memo)) err(`${p}.memo が不正です`);
+      for (const k of ["createdAt", "updatedAt"]) if (!tsOrNull(nul(o[k]))) err(`${p}.${k} が不正です`);
+      charges(o.charges, `${p}.charges`);
+      if (!Array.isArray(o.receipts)) return err(`${p}.receipts が配列ではありません`);
+      if (o.receipts.length > this.MAX_ITEMS) return err(`${p}.receipts の件数が多すぎます`);
+      let received = 0;
+      o.receipts.forEach((r, j) => {
+        const q = `${p}.receipts[${j}]`;
+        if (!isObj(r)) return err(`${q} がオブジェクトではありません`);
+        if (!intId(r.id) || receiptIds.has(r.id)) err(`${q}.id が不正または重複しています`);
+        else receiptIds.add(r.id);
+        if (!date(r.date)) err(`${q}.date が日付ではありません`);
+        if (!pensInt(r.quantity, 1)) err(`${q}.quantity が不正です`);
+        else if (!r.voidedAt) received += r.quantity;
+        if (!text(r.memo)) err(`${q}.memo が不正です`);
+        for (const k of ["createdAt", "voidedAt"]) if (!tsOrNull(nul(r[k]))) err(`${q}.${k} が不正です`);
+      });
+      if (pensInt(o.quantity, 1) && pensInt(o.cancelledQuantity, 0) && received + o.cancelledQuantity > o.quantity) {
+        err(`${p} の入庫とキャンセルの合計が、注文本数を超えています`);
+      }
+    });
+
+    const adjustments = list("stockAdjustments");
+    uniqueIds("stockAdjustments", adjustments, true);
+    adjustments.forEach((a, i) => {
+      const p = `stockAdjustments[${i}]`;
+      if (!isObj(a)) return;
+      if (!date(a.date)) err(`${p}.date が日付ではありません`);
+      if (!(Number.isInteger(a.pens) && a.pens !== 0 && Math.abs(a.pens) <= MAX_PENS)) err(`${p}.pens が不正です`);
+      if (!oneOf(a.reason, ["discard", "correction"])) err(`${p}.reason が不正です`);
+      productRef(a.productId, `${p}.productId`);
+      if (nul(a.doseMg) !== null) dose(a.doseMg, `${p}.doseMg`);
+      if (!text(a.memo)) err(`${p}.memo が不正です`);
+      for (const k of ["createdAt", "voidedAt"]) if (!tsOrNull(nul(a[k]))) err(`${p}.${k} が不正です`);
+    });
+
+    (Array.isArray(s.injections) ? s.injections : []).forEach((e, i) => {
+      if (isObj(e)) productRef(e.productId, `injections[${i}].productId`);
+    });
+
+    const k = s.injectionStock;
+    if (!isObj(k)) return; // 在庫の設定の欠落は、呼び出し元で扱う
+    const opening = nul(k.openingBreakdown);
+    if (opening !== null) {
+      if (!Array.isArray(opening) || opening.length > 100) {
+        err("injectionStock.openingBreakdown が不正です");
+      } else {
+        let total = 0;
+        opening.forEach((r, i) => {
+          const p = `injectionStock.openingBreakdown[${i}]`;
+          if (!isObj(r)) return err(`${p} がオブジェクトではありません`);
+          dose(r.doseMg, `${p}.doseMg`);
+          productRef(r.productId, `${p}.productId`);
+          if (!pensInt(r.pens, 1)) err(`${p}.pens が不正です`);
+          else total += r.pens;
+        });
+        if (total !== k.initialPens) err("injectionStock.openingBreakdown の合計が initialPens と一致しません");
+      }
+    }
+    if (!tsOrNull(nul(k.openingBreakdownAt))) err("injectionStock.openingBreakdownAt が不正です");
+    const purchase = nul(k.openingPurchase);
+    if (purchase !== null) {
+      if (!isObj(purchase)) {
+        err("injectionStock.openingPurchase が不正です");
+      } else {
+        if (!dateOrNull(nul(purchase.purchaseDate))) err("injectionStock.openingPurchase.purchaseDate が日付ではありません");
+        if (!nameText(purchase.vendor)) err("injectionStock.openingPurchase.vendor が不正です");
+        if (!text(purchase.memo)) err("injectionStock.openingPurchase.memo が不正です");
+        charges(purchase.charges, "injectionStock.openingPurchase.charges");
+      }
+    }
   },
 
   // ============ 復元・ロールバック（localStorageに書く唯一の場所） ============

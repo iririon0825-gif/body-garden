@@ -3,7 +3,7 @@
 // すべて profile / goals / proteinProducts / registeredFoods に保持し、
 // UI側は必ずこれらを参照する。
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 // ============ 注射管理の定数 ============
 // 製剤規格（マンジャロ皮下注アテオス、各0.5mL）。出典: 日本イーライリリー電子添付文書
@@ -28,7 +28,7 @@ const INJECTION_SITES = [
   { id: "rightThigh", label: "右大腿" },
   { id: "leftThigh", label: "左大腿" },
 ];
-// 手持ちの注射の本数（初期在庫）。入庫・購入の管理はしない。実際の投与記録（1回につき1本）から残りを計算する
+// 当初在庫（本）。追加の注文・入庫・調整は v8 の stockOrders / stockAdjustments に持つ。残りは保存せず毎回計算する（stock-logic.js）
 const INJECTION_STOCK_INITIAL_PENS = 24;
 
 // 入力バリデーションの範囲（単純な入力ミス防止。医療的な適正範囲判定ではない）
@@ -265,11 +265,23 @@ function createEmptyInjection() {
   };
 }
 
-// 在庫（残本数）の設定。残りは保存せず、投与記録（status='administered'）から毎回計算する
+// 在庫（残本数）の設定。残りは保存せず、投与記録（status='administered'）と入庫・調整から毎回計算する
 // （投与のたびに数値を減らすと、二重減算・修正や削除との食い違いが起きるため）。
 //   initialPens: 初期在庫（本）。実際の使用済みは0本から数え始める。
+//   openingBreakdown（v8）: null | [{doseMg, productId|null, pens}]。当初在庫の内訳の説明で、本数は増えない（合計=initialPens）
+//   openingBreakdownAt（v8）: 内訳を本人が登録した日時
+//   openingPurchase（v8）: null | {purchaseDate|null, vendor, charges:[], memo}。当初購入の費用（入力画面は後の版）
+//
+// v8 の注文・入庫・調整・費用の形（入力は stock-logic.js が作る）
+//   stockProducts: [{id, name, createdAt, updatedAt}]  本人が登録した薬剤名
+//   stockOrders: [{id, productId|null, doseMg, quantity, cancelledQuantity, orderedDate|null, expectedDate|null,
+//                  vendor, memo, receipts:[{id,date,quantity,memo,createdAt,voidedAt|null}], charges:[], createdAt, updatedAt}]
+//   stockAdjustments: [{id, date, pens(0以外), reason:'discard'|'correction', productId|null, doseMg|null, memo, createdAt, voidedAt|null}]
+//   charges[]: {id, kind:'drug'|'shipping'|'consultation'|'other', amountYen:null|0以上の整数（null=未入力）,
+//               amountStatus:'estimate'|'final', paymentStatus:'unpaid'|'paid'|'unknown', paidDate|null, includesShipping, memo}
+//   injections[].productId（任意）: 無い・null は薬剤名が未設定
 function createDefaultInjectionStock() {
-  return { initialPens: INJECTION_STOCK_INITIAL_PENS, setupAt: null };
+  return { initialPens: INJECTION_STOCK_INITIAL_PENS, setupAt: null, openingBreakdown: null, openingBreakdownAt: null, openingPurchase: null };
 }
 
 // 在庫の設定がまだ無い状態（v4からの移行・開発中のv5データ）に、初期値を入れる。
@@ -316,6 +328,9 @@ function createDefaultState() {
     injections: [], // createEmptyInjection() の配列
     injectionSchedule: createDefaultInjectionSchedule(),
     injectionStock: createDefaultInjectionStock(),
+    stockProducts: [], // 本人が登録した薬剤名（v8）
+    stockOrders: [], // 追加の注文と入庫（v8）
+    stockAdjustments: [], // 廃棄・数え違いの調整（v8）
     proteinProducts: JSON.parse(JSON.stringify(DEFAULT_PROTEIN_PRODUCTS)),
     registeredFoods: JSON.parse(JSON.stringify(DEFAULT_REGISTERED_FOODS)),
     ui: {

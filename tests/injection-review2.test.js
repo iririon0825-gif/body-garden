@@ -248,7 +248,7 @@ test("HOMEカード: 在庫を超える記録のときは、超過が分かる�
   s.injectionStock.initialPens = 1;
   admin(env, s, "2026-10-01", "09:00");
   admin(env, s, "2026-10-07", "09:00");
-  assert.match(loadUi(env)(s, D(2026, 10, 8, 12, 0)), /残り：0本（超過）/);
+  assert.match(loadUi(env)(s, D(2026, 10, 8, 12, 0)), /残り：-1本（超過）/);
 });
 
 test("HOMEカード: 注射のデータが壊れていても例外にせず、HOME全体の描画を止めない", () => {

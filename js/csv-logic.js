@@ -88,6 +88,11 @@ const CsvLogic = {
     injection_schedule: "注射の定例スケジュール変更",
     conditions: "体調・副作用",
     cycles: "月経",
+    stock_products: "薬剤名",
+    stock_orders: "在庫の注文",
+    stock_receipts: "在庫の入庫",
+    stock_charges: "在庫の費用明細",
+    stock_adjustments: "在庫の調整",
     export_info: "書き出し情報",
   },
 
@@ -187,6 +192,7 @@ const CsvLogic = {
       "ID", "状態", "種別", "集計対象（投与済みのみ）", "定例日", "予定日", "予定時刻", "実施日", "実施時刻",
       "用量_mg", "用量を確認", "見送り理由", "72時間判定", "在庫の扱い", "在庫算入", "メモ", "作成日時", "更新日時",
       "注射部位", // v1.1で末尾に追加（既存の列の名前・順番は変えない）
+      "薬剤名", // v34で末尾に追加。本人が設定した記録だけ。空欄は未設定
     ];
     const rows = (state.injections || [])
       .slice()
@@ -221,8 +227,97 @@ const CsvLogic = {
           this._localTs(r.createdAt),
           this._localTs(r.updatedAt),
           this._siteLabel(r),
+          this._productName(state, r.productId),
         ];
       });
+    return { headers, rows };
+  },
+
+  // ---- 在庫（v8） ----
+  _list(v) {
+    return Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : [];
+  },
+  _productName(state, id) {
+    if (id === null || id === undefined) return "";
+    const p = this._list(state && state.stockProducts).find((x) => String(x.id) === String(id));
+    return p ? p.name : "";
+  },
+  _byId(list) {
+    return list.slice().sort((a, b) => (a.id || 0) - (b.id || 0));
+  },
+  buildStockProducts(state) {
+    const headers = ["ID", "薬剤名", "登録日時", "更新日時"];
+    const rows = this._byId(this._list(state.stockProducts)).map((p) => [p.id, p.name, this._localTs(p.createdAt), this._localTs(p.updatedAt)]);
+    return { headers, rows };
+  },
+  buildStockOrders(state) {
+    const S = typeof StockLogic !== "undefined" ? StockLogic : null; // 本数の計算は stock-logic.js だけで行う
+    const headers = ["注文ID", "薬剤名", "用量_mg", "注文本数", "入庫済み本数", "キャンセル本数", "到着待ち本数", "注文日", "到着予定日", "購入先", "メモ", "登録日時", "更新日時"];
+    const rows = this._byId(this._list(state.stockOrders)).map((o) => [
+      o.id,
+      this._productName(state, o.productId),
+      o.doseMg,
+      o.quantity,
+      S ? S.receivedPens(o) : null,
+      o.cancelledQuantity,
+      S ? S.awaitingPens(o) : null,
+      o.orderedDate || null,
+      o.expectedDate || null,
+      o.vendor || "",
+      o.memo || "",
+      this._localTs(o.createdAt),
+      this._localTs(o.updatedAt),
+    ]);
+    return { headers, rows };
+  },
+  buildStockReceipts(state) {
+    const headers = ["入庫ID", "注文ID", "届いた日", "本数", "状態", "メモ", "登録日時", "取消日時"];
+    const rows = this._list(state.stockOrders)
+      .flatMap((o) => this._list(o.receipts).map((r) => ({ o, r })))
+      .sort((a, b) => (a.r.id || 0) - (b.r.id || 0))
+      .map(({ o, r }) => [r.id, o.id, r.date, r.quantity, r.voidedAt ? "取り消し" : "有効", r.memo || "", this._localTs(r.createdAt), this._localTs(r.voidedAt)]);
+    return { headers, rows };
+  },
+  _CHARGE_KIND_LABEL: { drug: "薬剤費", shipping: "送料", consultation: "診察料", other: "その他" },
+  _AMOUNT_STATUS_LABEL: { estimate: "見込", final: "確定" },
+  _PAYMENT_STATUS_LABEL: { unpaid: "未決済", paid: "決済済み", unknown: "不明" },
+  buildStockCharges(state) {
+    const headers = ["明細ID", "対象", "注文ID", "項目", "金額_円", "金額の状態", "支払い", "支払日", "送料込み", "メモ"];
+    const opening = state.injectionStock && state.injectionStock.openingPurchase;
+    const entries = this._list(opening && opening.charges)
+      .map((c) => ({ c, target: "当初の購入", orderId: null }))
+      .concat(this._list(state.stockOrders).flatMap((o) => this._list(o.charges).map((c) => ({ c, target: "追加の注文", orderId: o.id }))));
+    const rows = entries
+      .sort((a, b) => (a.c.id || 0) - (b.c.id || 0))
+      .map(({ c, target, orderId }) => [
+        c.id,
+        target,
+        orderId,
+        this._CHARGE_KIND_LABEL[c.kind] || c.kind || "",
+        c.amountYen === null || c.amountYen === undefined ? null : c.amountYen, // 未入力は空欄。0円は0
+        this._AMOUNT_STATUS_LABEL[c.amountStatus] || "",
+        this._PAYMENT_STATUS_LABEL[c.paymentStatus] || "",
+        c.paidDate || null,
+        c.includesShipping ? "はい" : "",
+        c.memo || "",
+      ]);
+    return { headers, rows };
+  },
+  _ADJUST_REASON_LABEL: { discard: "廃棄", correction: "数え違いの訂正" },
+  buildStockAdjustments(state) {
+    const headers = ["調整ID", "日付", "本数", "理由", "薬剤名", "用量_mg", "状態", "メモ", "登録日時", "取消日時"];
+    const rows = this._byId(this._list(state.stockAdjustments)).map((a) => [
+      a.id,
+      a.date,
+      a.pens,
+      this._ADJUST_REASON_LABEL[a.reason] || a.reason || "",
+      this._productName(state, a.productId),
+      a.doseMg === undefined ? null : a.doseMg,
+      a.voidedAt ? "取り消し" : "有効",
+      a.memo || "",
+      this._localTs(a.createdAt),
+      this._localTs(a.voidedAt),
+    ]);
     return { headers, rows };
   },
 
@@ -308,7 +403,8 @@ const CsvLogic = {
     }
     const administeredNoDate = injections.filter((r) => r.status === "administered" && !r.administeredAt).length;
     const initial = state.injectionStock ? state.injectionStock.initialPens : null;
-    const remaining = initial === null ? null : initial - counts;
+    // 残り本数は画面と同じ計算元（stock-logic.js）。無ければ出さない（式を複製しない）
+    const stock = typeof StockLogic !== "undefined" && initial !== null ? StockLogic.summary(state) : null;
     const reg = state.injectionSchedule && state.injectionSchedule.regular;
     const headers = ["項目", "値"];
     const rows = [
@@ -330,7 +426,10 @@ const CsvLogic = {
       ["在庫_数える本数", counts],
       ["在庫_数えない本数", excluded],
       ["在庫_確認待ち本数", review],
-      ["在庫_残り本数", remaining],
+      ["在庫_入庫本数", stock ? stock.received : null],
+      ["在庫_調整本数", stock ? stock.adjusted : null],
+      ["在庫_到着待ち本数", stock ? stock.awaiting : null],
+      ["在庫_残り本数", stock ? stock.remaining : null],
       ["定例_曜日(0=日)", reg ? reg.weekday : null],
       ["定例_時刻", reg ? reg.time : null],
       ["定例_適用開始日", reg ? reg.effectiveFrom : null],
@@ -362,6 +461,11 @@ const CsvLogic = {
       { sheet: "injection_schedule", ...s },
       { sheet: "conditions", ...cd },
       { sheet: "cycles", ...cy },
+      { sheet: "stock_products", ...this.buildStockProducts(state) },
+      { sheet: "stock_orders", ...this.buildStockOrders(state) },
+      { sheet: "stock_receipts", ...this.buildStockReceipts(state) },
+      { sheet: "stock_charges", ...this.buildStockCharges(state) },
+      { sheet: "stock_adjustments", ...this.buildStockAdjustments(state) },
       { sheet: "export_info", ...info },
     ];
   },

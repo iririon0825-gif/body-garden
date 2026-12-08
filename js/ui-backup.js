@@ -11,6 +11,9 @@ const BackupUI = {
     injections: "注射",
     proteinProducts: "ホエイ商品",
     registeredFoods: "登録食品",
+    stockProducts: "薬剤名",
+    stockOrders: "在庫の注文",
+    stockAdjustments: "在庫の調整",
   },
 
   render(state) {
@@ -78,17 +81,28 @@ const BackupUI = {
   // 保存データが新しい版のとき、通常画面の代わりに出す案内。保存データには一切触れない。
   // 「保存データをそのまま書き出す」で、生のJSONを退避できる（他の端末・新しい版のアプリで使うため）。
   showNewerSchemaScreen() {
+    this._showBlockedScreen(
+      "アプリの更新が必要です",
+      "この端末の記録は、より新しいバージョンのBody Gardenで作成されています。データを守るため、このバージョンでは画面を開かず、何も書き込みません。アプリを最新版に更新してから開いてください。"
+    );
+  },
+
+  // データ形式の更新に失敗したときの案内。保存データには一切触れない
+  showMigrationFailedScreen() {
+    this._showBlockedScreen(
+      "データ形式の更新に失敗しました",
+      "記録は変更せず、そのまま残しています。データを守るため、画面を開かず、何も書き込みません。下のボタンで保存データを書き出してから、アプリを再読み込みしてください。繰り返す場合は、書き出したファイルを保管したまま、このアプリの操作を控えてください。"
+    );
+  },
+
+  _showBlockedScreen(title, body) {
     document.querySelectorAll("main, nav.bottom-nav").forEach((el) => (el.hidden = true));
     const box = document.createElement("div");
     box.className = "newer-schema-screen";
     box.innerHTML = `
       <section class="card">
-        <p class="card-title">${UI.lineIcon("settings")}アプリの更新が必要です</p>
-        <p class="backup-note">
-          この端末の記録は、より新しいバージョンのBody Gardenで作成されています。
-          データを守るため、このバージョンでは画面を開かず、何も書き込みません。
-          アプリを最新版に更新してから開いてください。
-        </p>
+        <p class="card-title">${UI.lineIcon("settings")}${escapeHtml(title)}</p>
+        <p class="backup-note">${escapeHtml(body)}</p>
         <div class="backup-actions">
           <button class="btn-secondary" id="newer-raw-export-btn">保存データをそのまま書き出す</button>
         </div>
@@ -120,6 +134,7 @@ const BackupUI = {
 
   BANNER_MESSAGES: {
     newerSchema: "このデータは、より新しいバージョンのアプリで作成されています。データを守るため、このアプリでは変更を保存しません。アプリを更新してください。",
+    migrationFailed: "データ形式の更新に失敗したため、変更を保存しません（元のデータは変更していません）。",
     preMigrationBackupFailed: "データ形式の更新前の退避に失敗したため、変更を保存しません。バックアップを書き出してから、再読み込みしてください。",
     corruptBackupFailed: "保存データを読み込めず、その退避もできなかったため、変更を保存しません（元のデータは消していません）。ブラウザの保存領域に空きを作ってから、再読み込みしてください。",
     staleTab: "他のタブでデータが更新されました。上書きを防ぐため、このタブでは変更を保存しません。再読み込みしてください。",

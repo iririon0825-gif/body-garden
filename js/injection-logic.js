@@ -414,22 +414,13 @@ const InjectionLogic = {
   },
 
   // ============ 在庫（残本数） ============
-  // 残りは保存せず、投与記録から毎回計算する（二重減算・修正や削除との食い違いを起こさない）。
+  // 残りは保存せず、毎回計算する（二重減算・修正や削除との食い違いを起こさない）。計算元は stock-logic.js の1か所だけ。
   //   使用本数 = 投与済み(administered)の記録の数（1回につき1本）。予定・打ち忘れ・見送り・曜日変更は数えない。
   //   在庫の設定時点ですでにあった記録(stockCount='review')は、実記録かテスト用か判別できないので、
   //   本人が確認する(counts / excluded)まで数えず、needsReview として「要確認」にする。
   stockSummary(state) {
-    // 在庫の設定が無い状態では、全件を数えて差し引かない（要確認として扱う）
-    if (!state.injectionStock) {
-      const initial = INJECTION_STOCK_INITIAL_PENS;
-      return { initial, used: 0, remaining: initial, over: false, needsReview: true, reviewRecords: [] };
-    }
-    const stock = state.injectionStock;
-    const administered = state.injections.filter((r) => r.status === "administered");
-    const reviewRecords = administered.filter((r) => r.stockCount === "review");
-    const used = administered.filter((r) => r.stockCount !== "review" && r.stockCount !== "excluded").length;
-    const remaining = stock.initialPens - used;
-    return { initial: stock.initialPens, used, remaining, over: remaining < 0, needsReview: reviewRecords.length > 0, reviewRecords };
+    const s = StockLogic.summary(state);
+    return { initial: s.initial, used: s.used, remaining: s.remaining, over: s.over, needsReview: s.needsReview, reviewRecords: s.reviewRecords };
   },
 
   // 確認待ちの投与記録を、本人の選択で「使用本数に含める(counts)」「含めない(excluded)」にする

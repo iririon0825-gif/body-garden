@@ -55,7 +55,7 @@ test("初回投与日の導出は state を一切変えない（保存項目を�
   L.firstAdministeredDate(s);
   L.daysSinceFirst(s, "2026-10-08");
   assert.equal(JSON.stringify(s), before);
-  assert.equal(clone(s).schemaVersion, 7, "schemaVersionは7のまま");
+  assert.equal(clone(s).schemaVersion, 8, "schemaVersionは変わらない");
 });
 
 test("formatFullDate: 年を必ず含み、曜日つきで返す", () => {

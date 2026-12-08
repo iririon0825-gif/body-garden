@@ -105,6 +105,11 @@ const CsvUI = {
       injection_schedule: "buildInjectionSchedule",
       conditions: "buildConditions",
       cycles: "buildCycles",
+      stock_products: "buildStockProducts",
+      stock_orders: "buildStockOrders",
+      stock_receipts: "buildStockReceipts",
+      stock_charges: "buildStockCharges",
+      stock_adjustments: "buildStockAdjustments",
     }[sheet];
     return { sheet, ...CsvLogic[fn](this._state) };
   },

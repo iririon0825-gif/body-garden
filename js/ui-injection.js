@@ -144,7 +144,7 @@ const InjectionUI = {
     if (h.administeredToday) parts.push(`<p class="inj-home-note">今日投与済み</p>`);
     // 残本数: 在庫の確認が済むまでは「要確認」（24本から自動で差し引かない）
     const st = h.stock;
-    parts.push(`<p class="inj-home-meta">残り：${st.needsReview ? "要確認" : st.over ? "0本（超過）" : `${st.remaining}本`}</p>`);
+    parts.push(`<p class="inj-home-meta">残り：${st.needsReview ? "要確認" : `${st.remaining}本${st.over ? "（超過）" : ""}`}</p>`);
     return `<div class="inj-home" role="button" tabindex="0" aria-label="注射タブを開く" data-inj-go>${parts.join("")}</div>`;
   },
 
@@ -298,9 +298,8 @@ const InjectionUI = {
     const stockCard = `
       <section class="card inj-card">
         <p class="card-title">${UI.lineIcon("injection")}注射の在庫</p>
-        <p class="inj-big">${stock.needsReview ? "残り：要確認" : `残り ${Math.max(0, stock.remaining)}本`}</p>
-        <p class="inj-sub">初期在庫 ${stock.initial}本　使用済み ${stock.used}本${stock.over ? "（初期在庫より多く記録されています）" : ""}</p>
-        <p class="inj-sub">残りは、投与を記録した回数（1回につき1本）から自動で計算します。予定の登録・打ち忘れ・見送り・曜日変更では減りません。履歴の修正・削除をすると、自動で計算し直されます。入庫・購入の管理はありません。</p>
+        ${StockUI.summaryHtml(state)}
+        <p class="inj-sub">残りは、初期在庫に入庫と調整を足し、投与を記録した回数（1回につき1本）を引いて自動で計算します。予定の登録・打ち忘れ・見送り・曜日変更では減りません。履歴の修正・削除をすると、自動で計算し直されます。</p>
         ${
           stock.needsReview
             ? `<div class="inj-notice inj-notice-warn"><strong>在庫の確認が必要です。</strong><br />在庫の設定より前から、投与の記録があります。実際に使った分か、テスト用などの記録かは、アプリでは判別できません。確認が済むまで、次の記録は使用本数に数えず、残りは「要確認」にしています（初期在庫から自動で差し引いていません）。<br />「数える／数えない」は残り本数への算入だけを変える操作です。投与の履歴、前回の投与日、72時間の判定、次回の予定には影響しません。</div>
@@ -308,6 +307,8 @@ const InjectionUI = {
                <div class="inj-actions"><button class="btn-secondary" id="inj-stock-all-counts">すべて使用した分として数える</button><button class="btn-secondary" id="inj-stock-all-excluded">すべて数えない</button></div>`
             : ""
         }
+        ${StockUI.forecastHtml(state)}
+        ${StockUI.manageHtml(state)}
         ${
           adminList.length
             ? `<details class="inj-details"><summary>投与記録ごとの数え方（${adminList.length}件）を確認・変更</summary>
@@ -375,6 +376,7 @@ const InjectionUI = {
       ${historyCard}`;
 
     this._bind(state);
+    StockUI.bind(state);
   },
 
   _scheduleHistoryHtml(sch, today) {

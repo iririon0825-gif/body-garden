@@ -9,6 +9,8 @@
  * ・応答（{ok:true} など）は、ブラウザが読める環境では、アプリが「受け付けを確認できた」の根拠にする。
  *   読めない環境（no-cors）では、アプリは確認できたとは扱わない。応答の内容は、動作確認（手動実行・ログ）にも使える。
  * ・古い世代の送信（snapshotCreatedAt が、いま保存されている世代以下で内容が違うもの）は、latest_snapshot を書き換えない。
+ * ・これまで受け付けた版（schemaVersion）より古い版の送信は、何も書かない（スクリプト プロパティ BG_SCHEMA_FLOOR と、
+ *   latest_snapshot の schemaVersion 行の大きい方が下限）。意図して戻すときだけ、プロパティを削除して latest_snapshot の行を空にする。
  */
 
 var SHEET_SNAPSHOT = "latest_snapshot";
@@ -30,6 +32,7 @@ var SHA_PATTERN = /^[0-9a-f]{64}$/;
 var GENERATION_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/; // snapshotCreatedAt（端末が付ける世代。文字列のまま大小を比べられる形）
 var MAX_FUTURE_MS = 10 * 60 * 1000; // 世代が、サーバーの現在時刻よりこれ以上先なら拒否（時計のずれ・不正で、以後の更新が止まらないように）
 var MIN_SECRET_LENGTH = 16;
+var SCHEMA_FLOOR_PROPERTY = "BG_SCHEMA_FLOOR";
 
 function doPost(e) {
   var lock = LockService.getScriptLock();
@@ -65,6 +68,10 @@ function doPost(e) {
     if (!locked) return respond_({ ok: false, error: "busy" });
 
     var result = writeSheets_(spreadsheetId, checked);
+    // これまで受け付けた版より古い版は、何も書かない（古いアプリのデータで、新しいバックアップが置き換わらない）
+    if (result.downgrade) return respond_({ ok: false, error: "schema_downgrade" });
+    // 版の下限を判断できないときも、書かない
+    if (result.floorUnknown) return respond_({ ok: false, error: "unknown_schema_floor" });
     // いま保存されている世代より古い送信は、latest_snapshot を書き換えない（遅れて届いた古い送信で最新が戻らない）
     if (result.stale) return respond_({ ok: false, error: "stale_snapshot" });
     // シートの内容の世代を読めない（手で書き換えられた等）ときは、古さを判断できないので書かない
@@ -180,8 +187,16 @@ function writeSheets_(spreadsheetId, c) {
   //   （手で書き換えられた場合など。latest_snapshot を空にしてから送り直すと、再開できる）。
   var current = readCurrent_(snap);
   if (current.sha && current.sha === c.sha256) return { duplicate: true };
+  // 版の下限（ロックの中で判定する）。どちらかを読めなければ、書かない側に倒す
+  var props = PropertiesService.getScriptProperties();
+  var storedFloor = parseSchemaFloor_(props.getProperty(SCHEMA_FLOOR_PROPERTY));
+  if (storedFloor === null || (current.hasRows && current.schemaVersion === null)) return { floorUnknown: true };
+  if (c.schemaVersion < Math.max(storedFloor, current.hasRows ? current.schemaVersion : 0)) return { downgrade: true };
   if (current.hasRows && !current.at) return { unknown: true };
   if (current.at && c.snapshotCreatedAt <= current.at) return { stale: true };
+
+  // 下限は、書き込みの前に引き上げる（途中で失敗して行が空になっても、古い版が入り込まない）
+  if (c.schemaVersion > storedFloor) props.setProperty(SCHEMA_FLOOR_PROPERTY, String(c.schemaVersion));
 
   // latest_snapshot: 新しい内容を先に書いてから、余った古い行だけを消す（途中で失敗しても、全消しにならない）
   // updated_at には、端末が付けたスナップショットの世代（snapshotCreatedAt）を入れる。次の送信との比較に使う。
@@ -242,9 +257,25 @@ function writeSheets_(spreadsheetId, c) {
 // 世代が読めなければ at は空（hasRows が true のままなので、呼び出し側で止める）。ハッシュが作れなければ空。
 function readCurrent_(snap) {
   var last = snap.getLastRow();
-  if (last < 2) return { hasRows: false, at: "", sha: "" };
+  if (last < 2) return { hasRows: false, at: "", sha: "", schemaVersion: null };
   var values = snap.getRange(2, 1, last - 1, 5).getValues();
-  return { hasRows: true, at: normalizeGeneration_(values[0][4]), sha: snapshotSha_(values) };
+  return { hasRows: true, at: normalizeGeneration_(values[0][4]), sha: snapshotSha_(values), schemaVersion: snapshotSchema_(values) };
+}
+
+// latest_snapshot の schemaVersion の行の値。読めなければ null
+function snapshotSchema_(values) {
+  for (var i = 0; i < values.length; i++) {
+    if (String(values[i][0]) !== "schemaVersion") continue;
+    var raw = String(values[i][3]);
+    return /^\d{1,6}$/.test(raw) ? Number(raw) : null;
+  }
+  return null;
+}
+
+// スクリプト プロパティの版の下限。未設定は 0、整数として読めなければ null
+function parseSchemaFloor_(v) {
+  if (v === null || v === undefined) return 0;
+  return /^\d{1,6}$/.test(String(v)) ? Number(v) : null;
 }
 
 function normalizeGeneration_(v) {

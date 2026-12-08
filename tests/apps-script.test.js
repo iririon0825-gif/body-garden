@@ -29,7 +29,7 @@ test("正しい接続キーと正しい本文: latest_snapshot を更新し、ba
   assert.equal(gs.log.dataRows().length, 1);
   const row = gs.log.dataRows()[0];
   const snap = await c.S.snapshotFromRaw(JSON.stringify(s));
-  assert.equal(row[1], 7, "schema_version");
+  assert.equal(row[1], 8, "schema_version");
   assert.equal(row[2], "2026-10-01", "latest_record_date（予定の注射は含まない）");
   assert.equal(row[3], 3, "daily_records");
   assert.equal(row[4], 2, "protein_entries");

@@ -194,7 +194,14 @@ function loadAppsScript({ props = { BG_SYNC_KEY: CONN_KEY, SPREADSHEET_ID: "test
         },
       }),
     },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null) }) },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (k) => (k in props ? props[k] : null),
+        setProperty: (k, v) => {
+          props[k] = String(v);
+        },
+      }),
+    },
     ContentService: {
       MimeType: { JSON: "JSON" },
       createTextOutput: (s) => ({ s, setMimeType() { return this; }, getContent() { return this.s; } }),
@@ -211,7 +218,7 @@ function loadAppsScript({ props = { BG_SYNC_KEY: CONN_KEY, SPREADSHEET_ID: "test
     const contents = typeof payloadOrText === "string" ? payloadOrText : JSON.stringify(payloadOrText);
     return JSON.parse(vm.runInContext("doPost", ctx)({ postData: { contents } }).getContent());
   };
-  return { ctx, snapshot, log, calls, lock, post, source };
+  return { ctx, snapshot, log, calls, lock, post, source, props };
 }
 
 module.exports = { setupClient, readable, waitFor, FakeSheet, loadAppsScript, ENDPOINT, CONN_KEY, SNAPSHOT_HEADER, LOG_HEADER, ROOT };

@@ -335,12 +335,12 @@ test("export_info: 件数・在庫の内訳がほかのシート・stockSummary�
 
 // ---------- 全体・非干渉 ----------
 
-test("buildAll: 8シート、state・profile・goalsは一切変更しない", () => {
+test("buildAll: 13シート、state・profile・goalsは一切変更しない", () => {
   const { C, s } = setup();
   const before = JSON.stringify(s);
   const defs = C.buildAll(s, new Date(2026, 9, 10, 9, 0));
   assert.equal(JSON.stringify(s), before, "state を変更しない");
-  assert.deepEqual(clone(defs.map((d) => d.sheet)), ["weight", "body_composition", "protein", "injections", "injection_schedule", "conditions", "cycles", "export_info"]);
+  assert.deepEqual(clone(defs.map((d) => d.sheet)), ["weight", "body_composition", "protein", "injections", "injection_schedule", "conditions", "cycles", "stock_products", "stock_orders", "stock_receipts", "stock_charges", "stock_adjustments", "export_info"]);
   for (const d of defs) {
     const file = C.toFile(d, new Date(2026, 9, 10, 9, 0));
     assert.match(file.fileName, /^body-garden-[a-z_]+-\d{8}-\d{4}\.csv$/);
@@ -361,17 +361,18 @@ test("JSONバックアップの検証・件数（Backup.counts/validateState）�
 
 // ---------- 注射部位（v1.1）: 末尾に「注射部位」列を1列だけ足す ----------
 
-test("injections: 「注射部位」は最後の列。既存18列の名前と順番は変わらない", () => {
+test("injections: 「注射部位」は19列目、「薬剤名」は末尾の20列目。既存18列の名前と順番は変わらない", () => {
   const { C, s } = setup();
   const { headers } = C.buildInjections(s);
-  assert.equal(headers.length, 19);
-  assert.equal(headers[headers.length - 1], "注射部位");
+  assert.equal(headers.length, 20);
+  assert.equal(headers[18], "注射部位");
+  assert.equal(headers[19], "薬剤名");
   assert.deepEqual(clone(headers.slice(0, 18)), [
     "ID", "状態", "種別", "集計対象（投与済みのみ）", "定例日", "予定日", "予定時刻", "実施日", "実施時刻",
     "用量_mg", "用量を確認", "見送り理由", "72時間判定", "在庫の扱い", "在庫算入", "メモ", "作成日時", "更新日時",
   ]);
   assert.equal(headers.indexOf("更新日時"), 17, "更新日時の直後が注射部位");
-  for (const r of C.buildInjections(s).rows) assert.equal(r.length, 19, "全行が19列");
+  for (const r of C.buildInjections(s).rows) assert.equal(r.length, 20, "全行が20列");
 });
 
 test("injections: 注射部位は表示名で出す。未記録・知らないID・見送り・予定は空欄（0や「なし」にしない）", () => {

@@ -6,12 +6,12 @@ const assert = require("node:assert/strict");
 const { D, setup, stateWith, admin, sched, rec, clone } = require("./injection-helpers");
 const { loadEnv, sampleState, exportText } = require("./helpers");
 
-test("初期状態: 24本・使用済み0本・残り24本（要確認なし）。追加購入・入庫の概念はない", () => {
+test("初期状態: 24本・使用済み0本・残り24本（要確認なし）。追加の注文が無ければ初期在庫だけで計算する", () => {
   const { env, L } = setup();
   const s = stateWith(env);
   const k = L.stockSummary(s);
   assert.deepEqual({ initial: k.initial, used: k.used, remaining: k.remaining, needsReview: k.needsReview, over: k.over }, { initial: 24, used: 0, remaining: 24, needsReview: false, over: false });
-  assert.deepEqual(clone(s.injectionStock), { initialPens: 24, setupAt: null });
+  assert.deepEqual(clone(s.injectionStock), { initialPens: 24, setupAt: null, openingBreakdown: null, openingBreakdownAt: null, openingPurchase: null });
   assert.equal(L.stockSummary(s).remaining, 24, "何度計算しても変わらない（保存された数値を減らす方式ではない）");
 });
 

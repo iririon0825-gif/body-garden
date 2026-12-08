@@ -42,12 +42,12 @@ function setupBackupUI() {
   return { env, ...env, ui:env.get("BackupUI"), t:env.get("__t"), events:env.get("__events"), els:env.get("__els"), UI:env.get("UI") };
 }
 
-test("R10: default stateの最上位項目とKNOWN_TOP_KEYSが一致し、schema/formatは据え置き", () => {
+test("R10: default stateの最上位項目とKNOWN_TOP_KEYSが一致し、schemaは8・formatは据え置き", () => {
   const env = loadEnv();
   const state = env.get("createDefaultState()");
   assert.deepEqual(Object.keys(state).sort(), clone(env.Backup.KNOWN_TOP_KEYS).sort());
   assert.ok(env.Backup.COUNT_KEYS.every((k) => Array.isArray(state[k])));
-  assert.equal(state.schemaVersion, 7);
+  assert.equal(state.schemaVersion, 8);
   assert.equal(env.Backup.FORMAT_VERSION, 1);
 });
 

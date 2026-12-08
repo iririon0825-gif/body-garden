@@ -267,12 +267,35 @@ const MIGRATIONS = {
     state.schemaVersion = 7;
     return state;
   },
+
+  // v7: 在庫は当初の本数のみ。v8: 薬剤名・注文と入庫・調整に対応。
+  // 空の項目を足すだけの冪等な移行。既存の記録（投与・在庫の数え方・体重・体組成・Protein・月経・体調）は変えない。
+  7: (state) => {
+    // 同じ版の読み込みで行っている補完（移行の経路はそれを通らないため、ここでも行う。既にあれば何もしない）
+    if (!state.injectionSchedule) state.injectionSchedule = createDefaultInjectionSchedule();
+    applyStockBaseline(state);
+    // 在庫の設定がオブジェクトでない壊れた値は、黙って v8 にせず、移行失敗（何も保存しない）にする
+    if (typeof state.injectionStock !== "object" || Array.isArray(state.injectionStock)) {
+      throw new Error("在庫の設定の形式が正しくありません");
+    }
+    // 無い・null だけを空にする。配列でない壊れた値は上書きせず、移行失敗にする
+    for (const k of ["stockProducts", "stockOrders", "stockAdjustments"]) {
+      if (state[k] === undefined || state[k] === null) state[k] = [];
+      else if (!Array.isArray(state[k])) throw new Error("在庫の記録の形式が正しくありません");
+    }
+    for (const k of ["openingBreakdown", "openingBreakdownAt", "openingPurchase"]) {
+      if (state.injectionStock[k] === undefined) state.injectionStock[k] = null;
+    }
+    state.schemaVersion = 8;
+    return state;
+  },
 };
 
 const Storage = {
   // true の間は save() が何も書き込まない（データを守るための読み取り専用モード）。
   //   "newerSchema": 保存データがこのアプリより新しい版で作られている
   //   "preMigrationBackupFailed": 移行前の退避に失敗したため、移行結果を保存しない
+  //   "migrationFailed": 移行の途中でエラーが起きたため、何も保存しない
   readOnly: false,
   readOnlyReason: null,
   // 起動後に保存できなくなった（容量不足・他タブが新しい版を保存など）ときに、画面側へ知らせるための連絡先。
@@ -362,7 +385,14 @@ const Storage = {
       } catch (e) {
         console.error("[BodyGarden] 移行前の退避に失敗。移行結果は保存しません", e);
       }
-      state = this.migrate(state);
+      try {
+        state = this.migrate(state);
+      } catch (e) {
+        console.error("[BodyGarden] データ形式の更新に失敗。何も保存しません", e);
+        this.readOnly = true;
+        this.readOnlyReason = "migrationFailed";
+        return JSON.parse(raw); // 途中まで書き換わったものは使わず、保存されている内容のまま返す
+      }
       if (backedUp) {
         this.save(state); // マイグレーション結果を保存し、次回読み込みで同じ変換を繰り返さないようにする
       } else {
@@ -373,10 +403,13 @@ const Storage = {
     }
 
     // 同じ版のデータは変換不要なので、読み込みだけでは書き込まない。
-    // ただし在庫の設定が無い（開発中のv5データ）ときだけ、初期値を入れて保存する（既存の記録は変更しない）
-    if (!state.injectionStock || !state.injectionSchedule) {
+    // ただし在庫の設定（開発中のv5データ）や在庫の記録の入れ物が無いときだけ、初期値を入れて保存する
+    // （既存の記録は変更しない。入れ物が無いままだと、書き出したバックアップを復元できないため）
+    const missingLists = ["stockProducts", "stockOrders", "stockAdjustments"].filter((k) => state[k] === undefined || state[k] === null);
+    if (!state.injectionStock || !state.injectionSchedule || missingLists.length) {
       if (!state.injectionSchedule) state.injectionSchedule = createDefaultInjectionSchedule();
       applyStockBaseline(state);
+      for (const k of missingLists) state[k] = [];
       this.save(state);
     }
     return state;

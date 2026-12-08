@@ -5,6 +5,9 @@ document.addEventListener("DOMContentLoaded", () => {
   if (Storage.readOnly && Storage.readOnlyReason === "newerSchema") {
     // 新しい版で作られたデータは、この版の画面で扱うと壊す・誤表示するおそれがあるため、通常画面を起動しない
     BackupUI.showNewerSchemaScreen();
+  } else if (Storage.readOnly && Storage.readOnlyReason === "migrationFailed") {
+    // 形式の更新に失敗したデータは、画面で扱わない（保存も自動バックアップもしない）
+    BackupUI.showMigrationFailedScreen();
   } else {
     UI.init(state);
     BackupUI.showReadOnlyBannerIfNeeded();

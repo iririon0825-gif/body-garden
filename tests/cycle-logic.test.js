@@ -155,7 +155,7 @@ test("v6→v7: cycleEntriesが無ければ[]を足すだけ。既存データは
   before.dailyRecords = [{ date: "2026-10-01", weight: 66.2, bodyComposition: {}, compositionMeta: null, comment: "" }];
   const snapshot = JSON.stringify(before);
   const migrated = env.Storage.migrate(clone(JSON.parse(snapshot)));
-  assert.equal(migrated.schemaVersion, 7);
+  assert.equal(migrated.schemaVersion, 8);
   assert.deepEqual(clone(migrated.cycleEntries), []);
   assert.equal(JSON.stringify({ ...clone(migrated), cycleEntries: null, schemaVersion: null }), JSON.stringify({ ...JSON.parse(snapshot), cycleEntries: null, schemaVersion: null }));
   // 冪等：既にcycleEntriesがある状態にもう一度かけても壊れない（直接MIGRATIONS[6]を単体で確認）
@@ -171,7 +171,7 @@ test("v4→v7（連鎖）: 途中の移行（注射・体組成）を経て、�
   delete v4.injectionSchedule;
   delete v4.injectionStock;
   const migrated = env.Storage.migrate(v4);
-  assert.equal(migrated.schemaVersion, 7);
+  assert.equal(migrated.schemaVersion, 8);
   assert.deepEqual(clone(migrated.cycleEntries), []);
   assert.ok(migrated.injectionStock);
 });
@@ -231,7 +231,7 @@ test("旧バックアップ（v6、cycleEntriesなし）はv7へ変換して取�
   const e = { app: "body-garden", kind: "full-backup", formatVersion: 1, schemaVersion: 6, exportedAt: "2026-10-01T00:00:00Z", counts: env.Backup.counts(v6), state: v6 };
   const r = env.Backup.parse(JSON.stringify(e), null);
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.equal(r.state.schemaVersion, 7);
+  assert.equal(r.state.schemaVersion, 8);
   assert.deepEqual(clone(r.state.cycleEntries), []);
 });
 
@@ -259,7 +259,7 @@ test("buildAll: cyclesシートが追加され、既存7ファイルの並び・
   const { env, s } = setup();
   const C = env.get("CsvLogic");
   const defs = C.buildAll(s, new Date(2026, 9, 10, 9, 0));
-  assert.deepEqual(clone(defs.map((d) => d.sheet)), ["weight", "body_composition", "protein", "injections", "injection_schedule", "conditions", "cycles", "export_info"]);
+  assert.deepEqual(clone(defs.map((d) => d.sheet)), ["weight", "body_composition", "protein", "injections", "injection_schedule", "conditions", "cycles", "stock_products", "stock_orders", "stock_receipts", "stock_charges", "stock_adjustments", "export_info"]);
   const info = defs.find((d) => d.sheet === "export_info");
   assert.ok(info.rows.some((r) => r[0] === "cycles 件数"));
 });

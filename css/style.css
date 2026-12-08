@@ -608,6 +608,8 @@ nav.bottom-nav button.is-active .nav-icon-svg { color: var(--tab-ink); }
   padding: 24px;
   max-width: 380px;
   width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
 }
 .modal-title {
   font-weight: 700;
@@ -2049,3 +2051,32 @@ body:has([data-screen="settings"]:not([hidden])) {
 @media (min-width: 700px) {
   .hl-comp-wrap { height: 130px; }
 }
+
+/* ============ 注射の在庫（内訳・注文・入庫・調整・試算） ============ */
+.stk-heading { font-size: 0.85rem; font-weight: 700; margin: 12px 0 6px; }
+.stk-forecast { margin: 8px 0 12px; padding: 2px 12px 10px; border-radius: var(--radius-md); background: rgba(222, 214, 238, 0.35); }
+.stk-forecast .inj-hint { display: block; margin: 4px 0 0; }
+.stk-fc { margin: 0 0 8px; }
+.stk-fc-title { font-size: 0.78rem; font-weight: 700; margin: 0 0 2px; font-variant-numeric: tabular-nums; }
+.stk-date { font-size: 1.15rem; font-weight: 700; margin: 0; font-variant-numeric: tabular-nums; }
+.stk-manage { margin-top: 10px; }
+.stk-btn-note { display: block; font-size: 0.72rem; font-weight: 400; }
+.stk-manage .inj-notice { margin-top: 8px; }
+.stk-receipts { list-style: none; margin: 4px 0; padding: 0 0 0 8px; }
+.stk-receipt { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 0.78rem; line-height: 1.5; color: var(--text-lo); }
+.stk-receipt > span { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.stk-receipt > button { flex: none; }
+.stk-receipt.is-void > span { text-decoration: line-through; }
+.stk-row-actions { flex-wrap: wrap; align-items: center; }
+.stk-manage .inj-row-sub, .stk-manage .inj-row-date { overflow-wrap: anywhere; }
+.stk-fieldset { border: 1px solid rgba(0, 0, 0, 0.08); border-radius: var(--radius-md); padding: 8px 10px; margin: 0 0 8px; min-width: 0; }
+.stk-fieldset legend { font-size: 0.75rem; font-weight: 700; padding: 0 4px; }
+.stk-check { display: flex; align-items: flex-start; gap: 8px; font-size: 0.85rem; line-height: 1.5; padding: 5px 0; color: var(--text-hi); }
+.stk-check input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; }
+.stk-checklist { max-height: 40vh; overflow-y: auto; }
+.stk-change { font-size: 0.95rem; color: var(--text-hi); font-variant-numeric: tabular-nums; margin: 0 0 8px; }
+.stk-products { list-style: none; margin: 0 0 10px; padding: 0; }
+.stk-product { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 0; }
+.stk-product input { flex: 1 1 100%; min-width: 0; font-family: var(--font-body); font-size: 1rem; padding: 8px 10px; border-radius: var(--radius-md); border: 1px solid var(--card-border); background: rgba(255, 255, 255, 0.6); color: var(--text-hi); }
+.modal-card .form-field { margin-bottom: 8px; }
+.modal-card .form-field input, .modal-card .form-field select { max-width: 100%; min-width: 0; }
