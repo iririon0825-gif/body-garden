@@ -73,6 +73,7 @@ const SheetsSyncUI = {
     if (enabled) {
       enabled.addEventListener("change", () => {
         SheetsSync.setEnabled(enabled.checked);
+        enabled.defaultChecked = enabled.checked; // この場で保存済み（更新時の「未保存の入力」に数えない）
         this._setStatus(this.statusText(SheetsSync.status()));
       });
     }

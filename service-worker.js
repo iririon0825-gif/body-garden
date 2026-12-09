@@ -10,8 +10,9 @@
 // 新しい js/css が揃っていない状態のまま、次のオフライン起動で「新しい HTML ＋ 旧い/欠けた JS」になるのを防ぐ。
 // オフライン用の画面一式は、install のときに（HTML と js/css を同時に）入れ替わる。
 // 公開のたびに、このファイルの CACHE_VERSION を上げること（上げないと install が走らず、オフライン用の一式が更新されない）。
+// CACHE_VERSION の版は、index.html の app-version と js/update-logic.js の APP_VERSION に合わせる。
 
-const CACHE_VERSION = "body-garden-v34";
+const CACHE_VERSION = "body-garden-v34.1";
 
 // index.html から取れないもの（HTML自身・マニフェスト・フォント・PWAアイコン・体調の顔アイコン）
 const STATIC_URLS = [
@@ -73,17 +74,27 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((key) => key !== CACHE_VERSION).map((key) => caches.delete(key)))
+      // 同じ公開元の他のアプリのキャッシュは消さない
+      Promise.all(keys.filter((key) => key.startsWith("body-garden-") && key !== CACHE_VERSION).map((key) => caches.delete(key)))
     )
   );
   self.clients.claim();
 });
 
+// 画面の遷移は、配信の10分キャッシュを使わず、毎回サーバーに確かめる（更新の直後に古い画面へ戻らない）
+async function fetchPage(url) {
+  const res = await fetch(url, { cache: "no-cache", credentials: "same-origin" });
+  // Safari は、リダイレクトを経た応答を画面の遷移に使えないため、作り直す
+  return res.redirected ? new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers }) : res;
+}
+
 // network-first（オフライン時のみキャッシュにフォールバック）
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  // 版の確認は素通しする（保存しない。オフラインなら失敗させる）
+  if (new URL(event.request.url).searchParams.has("version-check")) return;
   event.respondWith(
-    fetch(event.request)
+    (event.request.mode === "navigate" ? fetchPage(event.request.url) : fetch(event.request))
       .then((response) => {
         if (event.request.mode !== "navigate" && response && (response.ok || response.type === "opaque")) {
           const clone = response.clone();

@@ -55,7 +55,7 @@ test("オフライン時の照合は完全一致のみ（?t= を無視した照�
 });
 
 test("CACHE_VERSION は文字列で、activate 時に古いキャッシュを削除する", () => {
-  assert.match(sw, /const CACHE_VERSION = "body-garden-v\d+";/);
+  assert.match(sw, /const CACHE_VERSION = "body-garden-v\d+(\.\d+)*";/);
   assert.match(sw, /key !== CACHE_VERSION/);
   assert.match(sw, /caches\.delete\(key\)/);
 });

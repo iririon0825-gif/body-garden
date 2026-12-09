@@ -723,7 +723,29 @@ nav.bottom-nav button.is-active .nav-icon-svg { color: var(--tab-ink); }
 .backup-compare thead th { font-size: 0.75rem; color: var(--text-lo); font-weight: 700; }
 .backup-confirm-actions { justify-content: flex-end; }
 .backup-confirm-actions .btn-text { margin-right: auto; }
-.readonly-banner.is-info { background: #4f5f8a; }
+/* 更新の案内（下部ナビの上。モーダルより下） */
+.update-notice {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  z-index: 95;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(58, 53, 50, 0.96);
+  color: #fff;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  box-shadow: 0 6px 20px rgba(40, 30, 40, 0.28);
+}
+.update-notice-text { margin: 0; }
+.update-notice-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.update-notice-actions:empty { display: none; }
+.update-notice .btn-secondary { color: #fff; background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.4); }
+.update-version { margin: 0 0 4px; font-size: 0.9rem; }
+.update-card .backup-actions { margin: 8px 0; }
 .newer-schema-screen { max-width: 520px; margin: 0 auto; padding: 32px 16px; }
 .readonly-banner {
   position: sticky;
