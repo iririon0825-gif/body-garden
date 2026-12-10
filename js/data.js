@@ -97,8 +97,9 @@ function findById(list, id) {
 // proteinProducts, registeredFoods等）。既存idに"whey-default"のような文字列idが
 // 混ざっていても、数値idだけを見て採番する（文字列が混ざるとMath.maxがNaN化するため）。
 function nextSequentialId(list) {
+  // 壊れた復元データなどで null が混ざっていても読み飛ばす（配列そのものは書き換えない）
   const maxId = (list || []).reduce((max, item) => {
-    const id = typeof item.id === "number" ? item.id : 0;
+    const id = item && typeof item.id === "number" ? item.id : 0;
     return Math.max(max, id);
   }, 0);
   return maxId + 1;

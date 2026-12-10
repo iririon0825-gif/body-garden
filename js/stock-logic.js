@@ -5,7 +5,8 @@
 //     使用した本数 = 投与済み(administered)で stockCount が review / excluded 以外の記録の数（1回につき1本）
 //     入庫・調整は、取り消し(voidedAt)されていないものだけ。到着待ちは足さない。0で切り捨てない。
 // 当初の内訳(openingBreakdown)は、当初在庫の用量・薬剤の説明で、本数を増やさない（残数の式は読まない）。
-// 薬剤名は本人が登録・設定したものだけを使う。推測して割り当てない。別の用量・別の薬剤を置き換えられるものとして扱わない。
+// 薬剤名は本人が登録・設定したものだけを使う。記録へ推測して割り当てない（投与の画面だけは、条件がそろうとき前回の薬剤名を選んだ状態で開き、
+// 本人が確認して保存する。injection-logic.js の productSuggestion）。別の用量・別の薬剤を置き換えられるものとして扱わない。
 //
 // apply* は state を直接書き換える（保存は呼び出し側）。失敗時は state を変更しない。
 
@@ -75,6 +76,10 @@ const StockLogic = {
   },
   countedRecords(state) {
     return this._list(state && state.injections).filter((r) => this.isCounted(r));
+  },
+  // 残りの計算に含む投与のうち、薬剤名が未設定（参照先が無いものを含む）の記録
+  unnamedCountedRecords(state) {
+    return this.countedRecords(state).filter((r) => this._productKey(state, r.productId) === null);
   },
 
   // ============ 総残数 ============
@@ -383,13 +388,23 @@ const StockLogic = {
     }
     return { name: n };
   },
+  // 新しい薬剤名の id。今ある薬剤名だけでなく、内訳・注文・調整・投与が参照している id よりも大きくする
+  // （参照先の無い productId を持つ復元データに、後から追加した薬剤名が、本人の操作なしに紐付かないように）
+  _nextProductId(state) {
+    const refs = (this.openingRows(state) || []).concat(this.orders(state), this.adjustments(state), this._list(state.injections));
+    const maxRef = refs.reduce((max, x) => {
+      const id = Number(x.productId);
+      return Number.isSafeInteger(id) ? Math.max(max, id) : max;
+    }, 0);
+    return Math.max(nextSequentialId(state.stockProducts), maxRef + 1);
+  },
   applyAddProduct(state, input, now) {
     const c = this._checkName(state, input.name, null);
     if (c.error) return c.error;
     const broken = this._ensure(state);
     if (broken) return broken;
     const stamp = this._stamp(now);
-    const product = { id: nextSequentialId(state.stockProducts), name: c.name, createdAt: stamp, updatedAt: stamp };
+    const product = { id: this._nextProductId(state), name: c.name, createdAt: stamp, updatedAt: stamp };
     state.stockProducts.push(product);
     return { ok: true, product };
   },

@@ -2102,3 +2102,15 @@ body:has([data-screen="settings"]:not([hidden])) {
 .stk-product input { flex: 1 1 100%; min-width: 0; font-family: var(--font-body); font-size: 1rem; padding: 8px 10px; border-radius: var(--radius-md); border: 1px solid var(--card-border); background: rgba(255, 255, 255, 0.6); color: var(--text-hi); }
 .modal-card .form-field { margin-bottom: 8px; }
 .modal-card .form-field input, .modal-card .form-field select { max-width: 100%; min-width: 0; }
+
+/* ============ v35.0: 月別の記録一覧・体組成の指標名・薬剤名 ============ */
+.month-group { border-top: 1px solid rgba(0, 0, 0, 0.08); }
+.month-group summary { cursor: pointer; padding: 12px 0; line-height: 20px; font-size: 0.88rem; font-weight: 700; color: var(--text-hi); font-variant-numeric: tabular-nums; }
+/* 指標が4つになっても、375px で名前が折り返さないようにする */
+.comp-trend-tabs .comp-trend-tab { min-width: 0; padding: 8px 2px; font-size: 0.76rem; white-space: nowrap; }
+.comp-trend-metric { font-size: 0.8rem; font-weight: 700; color: var(--text-hi); margin: 0 0 4px; }
+.inj-product { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.inj-product-note { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.inj-product-note:empty { display: none; }
+.stk-unnamed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin: 4px 0 8px; }
+.stk-unnamed .inj-sub { margin: 0; min-width: 0; }

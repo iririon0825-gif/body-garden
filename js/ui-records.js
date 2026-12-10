@@ -4,6 +4,15 @@
 const RecordsUI = {
   _editingDate: null,
   _error: null,
+  _openMonths: null, // 記録一覧で開いている月（メモリのみ。null＝まだ開閉していない）
+
+  _history(state) {
+    return state.dailyRecords.filter((r) => r.weight != null);
+  },
+  // 指定した月("YYYY-MM")を、開いた状態にする
+  openMonth(state, month) {
+    this._openMonths = MonthList.withMonth(this._openMonths, Calc.groupByMonth(this._history(state)), todayISODate(), month);
+  },
 
   render(state) {
     const el = document.getElementById("records-root");
@@ -12,10 +21,19 @@ const RecordsUI = {
     const existing = state.dailyRecords.find((r) => r.date === editDate);
     const weightValue = existing && existing.weight != null ? existing.weight : "";
 
-    const history = [...state.dailyRecords]
-      .filter((r) => r.weight != null)
-      .sort((a, b) => (a.date < b.date ? 1 : -1))
-      .slice(0, 30);
+    const history = this._history(state);
+    const rowsHtml = (rows) => `<ul class="record-history-list">
+      ${rows
+        .map(
+          (r) => `
+        <li class="record-history-row" data-date="${r.date}">
+          <span class="record-history-date">${r.date}</span>
+          <span class="record-history-weight">${fmt2(r.weight)} kg</span>
+          <button class="btn-text" data-edit-date="${r.date}">修正</button>
+        </li>`
+        )
+        .join("")}
+    </ul>`;
 
     el.innerHTML = `
       <section class="card">
@@ -38,22 +56,11 @@ const RecordsUI = {
       </section>
 
       <section class="card">
-        <p class="card-title">${UI.lineIcon("records")}記録一覧（直近30件）</p>
+        <p class="card-title">${UI.lineIcon("records")}記録一覧（全${history.length}件）</p>
         ${
           history.length === 0
             ? `<div class="placeholder-box">まだ記録がありません</div>`
-            : `<ul class="record-history-list">
-                ${history
-                  .map(
-                    (r) => `
-                  <li class="record-history-row" data-date="${r.date}">
-                    <span class="record-history-date">${r.date}</span>
-                    <span class="record-history-weight">${fmt2(r.weight)} kg</span>
-                    <button class="btn-text" data-edit-date="${r.date}">修正</button>
-                  </li>`
-                  )
-                  .join("")}
-              </ul>`
+            : MonthList.html(Calc.groupByMonth(history), this._openMonths, today, rowsHtml)
         }
       </section>
     `;
@@ -76,9 +83,15 @@ const RecordsUI = {
       btn.addEventListener("click", () => {
         this._editingDate = btn.dataset.editDate;
         this._error = null;
+        this.openMonth(state, this._editingDate.slice(0, 7));
         this.render(state);
+        // 一覧が長いと入力欄が画面の外になるため、入力欄まで移動する
+        const form = document.getElementById("weight-form");
+        if (form && form.scrollIntoView) form.scrollIntoView({ block: "center" });
       });
     });
+
+    MonthList.bind(el, (open) => (this._openMonths = open));
   },
 
   _handleSave(state) {
@@ -117,6 +130,7 @@ const RecordsUI = {
     Storage.save(state);
 
     this._editingDate = null;
+    this.openMonth(state, date.slice(0, 7));
     this.render(state);
 
     if (modals.length > 0) {

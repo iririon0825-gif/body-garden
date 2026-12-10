@@ -12,7 +12,7 @@
 // 公開のたびに、このファイルの CACHE_VERSION を上げること（上げないと install が走らず、オフライン用の一式が更新されない）。
 // CACHE_VERSION の版は、index.html の app-version と js/update-logic.js の APP_VERSION に合わせる。
 
-const CACHE_VERSION = "body-garden-v34.1";
+const CACHE_VERSION = "body-garden-v35.0";
 
 // index.html から取れないもの（HTML自身・マニフェスト・フォント・PWAアイコン・体調の顔アイコン）
 const STATIC_URLS = [

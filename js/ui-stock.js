@@ -3,7 +3,8 @@
 //
 // 方針
 //  - 当初の在庫の「内訳の設定」と、追加の「注文の登録」は、入口・見出し・保存ボタンの文言を分ける（二重計上を防ぐ）。
-//  - 薬剤名は本人が登録・選択したものだけ。初期選択はしない。
+//  - 薬剤名は本人が登録・選択したものだけ。内訳・注文・調整の画面では初期選択しない
+//    （投与の画面だけは、条件がそろうとき前回の薬剤名を選んだ状態で開く。ui-injection.js）。
 //  - 試算は治療の終了日ではなく、薬剤の同一性や置き換えの可否も示さない。その旨を常に表示する。
 // 表示する文字列は、日付・数値以外（薬剤名・購入先・メモ）は escapeHtml を通す。
 // モーダル・保存可否の判定などの小さな部品は InjectionUI のものを使う。
@@ -138,8 +139,22 @@ const StockUI = {
       if (bd.negative) parts.push(`<p class="inj-warn">在庫の登録と投与記録が合いません。内訳・入庫・投与記録を確認してください。</p>`);
       parts.push(this._breakdownHtml(state, bd));
     }
+    parts.push(this._unnamedHtml(state, s));
     return parts.join("");
   },
+
+  // 薬剤名が未設定の投与の件数と、設定への入口。在庫の状態（要確認・未確定など）にかかわらず出す
+  _unnamedHtml(state, s) {
+    const n = StockLogic.unnamedCountedRecords(state).length;
+    if (n > 0) {
+      return `<div class="stk-unnamed"><p class="inj-sub">残りの計算に含む投与のうち薬剤名が未設定：${n}件</p><button type="button" class="btn-secondary" data-stk="link">薬剤名を設定</button></div>`;
+    }
+    if (s.needsReview) return "";
+    const bd = StockLogic.breakdown(state);
+    return bd.doseConfirmed && bd.productMode === "mixed" ? `<p class="inj-hint">在庫（内訳・注文・調整）の薬剤名を確認してください。</p>` : "";
+  },
+
+  _COUNT_NOTE: "「数える／数えない」は残り本数に含めるかどうかの設定、「薬剤名」はどの薬剤の在庫を使ったかの記録で、別のものです。",
 
   _breakdownHtml(state, bd) {
     if (!bd.doseConfirmed) {
@@ -236,7 +251,8 @@ const StockUI = {
         ${adjustmentRows ? `<ul class="stk-receipts">${adjustmentRows}</ul>` : ""}
       </details>
       <details class="inj-details"><summary>薬剤名</summary>
-        <p class="inj-sub">処方された薬剤名は、ご自身で登録してください。アプリは推測で設定しません。</p>
+        <p class="inj-sub">処方された薬剤名は、ご自身で登録してください。投与の画面では、前回と同じ用量のとき、前回の薬剤名を選んだ状態で開きます。違う場合は選び直してください。</p>
+        <p class="inj-hint">${this._COUNT_NOTE}</p>
         <div class="inj-actions"><button class="btn-secondary" data-stk="products">薬剤名の登録</button><button class="btn-secondary" data-stk="link">投与記録の薬剤名</button></div>
       </details>
     </div>`;
@@ -545,9 +561,11 @@ const StockUI = {
     this._form({
       title: "投与記録の薬剤名",
       body: `<p class="inj-sub">薬剤名を設定する記録を選んでください。変わるのは薬剤名だけです。</p>
+        <p class="inj-hint">${this._COUNT_NOTE}</p>
         ${InjectionUI._field("設定する薬剤名", `<select id="stk-l-product"><option value="">選択してください</option><option value="none">未設定に戻す</option>${StockLogic.products(state)
           .map((p) => `<option value="${Number(p.id)}">${escapeHtml(p.name)}</option>`)
           .join("")}</select>`)}
+        <button type="button" class="btn-text" id="stk-l-unnamed">未設定の記録だけ選択</button>
         <button type="button" class="btn-text" id="stk-l-all">すべて選択</button>
         <div class="stk-checklist">${rows}</div>`,
       okLabel: "内容を確認",
@@ -569,5 +587,10 @@ const StockUI = {
       },
     });
     this._on("stk-l-all", () => document.querySelectorAll("[data-stk-rec]").forEach((x) => (x.checked = true)));
+    // 対象は、在庫カードの「薬剤名が未設定：N件」と同じ記録（残りの計算に含む投与）
+    this._on("stk-l-unnamed", () => {
+      const unnamed = new Set(StockLogic.unnamedCountedRecords(state).map((r) => String(r.id)));
+      document.querySelectorAll("[data-stk-rec]").forEach((x) => (x.checked = unnamed.has(String(x.dataset.stkRec))));
+    });
   },
 };

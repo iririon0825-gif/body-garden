@@ -18,11 +18,11 @@ function rec(date, bc, extra = {}) {
 
 const NOW = new Date(2026, 9, 15, 12, 0); // 2026-10-15
 
-// ---------- trendPoints: 対象3指標・null除外・日付昇順 ----------
+// ---------- trendPoints: 対象4指標・null除外・日付昇順 ----------
 
-test("TREND_FIELDS は bodyFatMass / skeletalMuscleMass / bodyFatPct の3つ", () => {
+test("TREND_FIELDS は 体脂肪量・筋肉量・骨格筋量・体脂肪率 の4つ", () => {
   const { B } = setup();
-  assert.deepEqual(clone(B.TREND_FIELDS), ["bodyFatMass", "skeletalMuscleMass", "bodyFatPct"]);
+  assert.deepEqual(clone(B.TREND_FIELDS), ["bodyFatMass", "muscleMass", "skeletalMuscleMass", "bodyFatPct"]);
 });
 
 test("trendPoints: 指定した1指標だけを、記録のある日だけ・日付昇順で返す", () => {

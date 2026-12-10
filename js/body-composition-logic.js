@@ -475,8 +475,8 @@ const BodyCompositionLogic = {
     return { ok: true, removedRecord: false };
   },
 
-  // 履歴（体組成のある日を新しい順に）
-  historyRows(state, limit = 20) {
+  // 履歴（体組成のある日を新しい順に）。limit を省くと全件
+  historyRows(state, limit) {
     return (state.dailyRecords || [])
       .filter((r) => r.compositionMeta || Object.values(r.bodyComposition || {}).some((v) => v !== null))
       .slice()
@@ -491,7 +491,7 @@ const BodyCompositionLogic = {
   // mixed:true（2回分の測定が混ざった記録）でも、その日の最終的な保存値をそのまま1点として使う
   // （断定的な評価・増減の判定はしない。時系列の表示のみ）
 
-  TREND_FIELDS: ["bodyFatMass", "skeletalMuscleMass", "bodyFatPct"],
+  TREND_FIELDS: ["bodyFatMass", "muscleMass", "skeletalMuscleMass", "bodyFatPct"],
 
   _addDays(iso, n) {
     const [y, m, d] = iso.split("-").map(Number);

@@ -688,11 +688,18 @@ const InjectionUI = {
     const longGap = L.isLongGap(state, today);
     const confirm = { dose: false, interval: false };
     const context = [];
-    if (editing) context.push("実施日・時刻・用量・部位・メモを修正します。予定日や定例日は変わりません。");
+    if (editing) context.push("実施日・時刻・用量・薬剤名・部位・メモを修正します。予定日や定例日は変わりません。");
     else if (opts.regularDate) context.push(`打ち忘れの回（${this._dl(opts.regularDate, today)}）の臨時投与として記録します。定例の投与曜日は変わりません。`);
     if (longGap && !editing) context.push("前回の投与記録から28日以上あいているため、用量は自動では選びません。処方元の指示を確認してください。");
     const olderDates = (opts.olderSkips || []).map((o) => this._dl(o.regularDate, today));
     if (olderDates.length) context.push(`あわせて、選んだ古い回（${olderDates.join("、")}）を見送りとして記録します（この投与の保存後）。`);
+    // 薬剤名（任意）。修正では保存済みの値を選んだ状態で開く（参照先の無い値は「未設定」と表示し、触らなければ変えない）
+    const hasProducts = StockLogic.products(state).length > 0;
+    const savedProduct = editing ? StockLogic.findProduct(state, editing.productId) : null;
+    let productTouched = false;
+    const productField = hasProducts
+      ? `${this._field("薬剤名", StockUI._productSelect("inj-a-product", state, savedProduct ? savedProduct.id : null))}<div id="inj-a-product-note" class="inj-product-note" aria-live="polite"></div>`
+      : `<p class="inj-hint">薬剤名は、注射タブの「薬剤名」→「薬剤名の登録」で登録すると、ここで選べます。</p>`;
     const linkOptions = scheduledList
       .map((r) => `<option value="${r.id}" ${String(r.id) === linkId ? "selected" : ""}>${this._dl(r.scheduledAt, today)} ${this._tl(r.scheduledTime)} の予定</option>`)
       .join("");
@@ -709,6 +716,7 @@ const InjectionUI = {
         ${this._field("実施時刻（任意）", `<input type="time" id="inj-a-time" value="${escapeHtml(init.time)}" />`, "分からなければ空欄のままで記録できます")}
         ${this._field("用量", this._doseSelect("inj-a-dose", init.dose), "製剤規格から選びます（アプリは増減を勧めません）")}
       </div>
+      <div class="inj-product">${productField}</div>
       <div class="inj-site" id="inj-a-site"></div>
       ${this._field("メモ（任意）", `<input type="text" id="inj-a-comment" maxlength="${INJECTION_COMMENT_MAX}" value="${escapeHtml(init.comment)}" />`)}
       <div id="inj-a-notes" class="inj-notes"></div>
@@ -739,6 +747,31 @@ const InjectionUI = {
         renderSite();
       });
     };
+    // 薬剤名の初期選択と候補（新規の記録だけ）。本人が薬剤名を触った後は、日付や用量を変えても選び直さない
+    const renderProduct = () => {
+      const select = document.getElementById("inj-a-product");
+      const note = document.getElementById("inj-a-product-note");
+      if (!select || !note || editing) return;
+      const sg = L.productSuggestion(state, { date: this._val("inj-a-date"), dose: this._numOrNull(this._val("inj-a-dose")) }, this._now());
+      if (!productTouched) select.value = sg.selected === null ? "" : String(sg.selected);
+      let html = "";
+      if (!productTouched && sg.selected !== null) {
+        html = `<small class="inj-hint inj-product-picked">前回と同じ「${escapeHtml(StockLogic.productName(state, sg.selected))}」が選ばれています。薬剤を切り替えた場合は選び直してください。</small>`;
+      } else if (sg.previous && select.value === "") {
+        html = `<small class="inj-hint">以前の投与（${escapeHtml(L.formatShortDate(sg.previous.date, today))}・${sg.previous.dose}mg）の薬剤名：${escapeHtml(sg.previous.name)}</small><button type="button" class="btn-secondary" id="inj-a-use-product">この薬剤名を選ぶ</button>`;
+      }
+      note.innerHTML = html;
+      const use = document.getElementById("inj-a-use-product");
+      if (use) {
+        use.addEventListener("click", () => {
+          select.value = String(sg.previous.productId);
+          productTouched = true;
+          lastError = "";
+          renderProduct();
+          refresh();
+        });
+      }
+    };
     const build = () => {
       const link = document.getElementById("inj-a-link");
       const linkValue = link ? link.value : "";
@@ -749,6 +782,8 @@ const InjectionUI = {
         comment: this._val("inj-a-comment"),
         // 修正では、本人が部位を触ったときだけ送る（触っていなければ保存済みの値をそのまま残す。知らないIDも消さない）
         site: editing && !siteTouched ? undefined : siteSel,
+        // 薬剤名も、修正では触ったときだけ送る。登録した薬剤名が無いときは送らない
+        productId: !hasProducts || (editing && !productTouched) ? undefined : StockUI._productValue("inj-a-product"),
         editId: editing ? editing.id : undefined,
         recordId: linkValue || undefined,
         noLink: !editing && !linkValue,
@@ -806,12 +841,23 @@ const InjectionUI = {
         confirm.interval = false;
         lastError = "";
         if (id === "inj-a-date") renderSite(); // 候補を出してよい日付かは、実施日の変更のたびに判定し直す
+        if (id === "inj-a-date" || id === "inj-a-dose") renderProduct();
         refresh();
       };
       el.addEventListener("input", h);
       el.addEventListener("change", h);
     });
     document.getElementById("inj-a-comment").addEventListener("input", () => { lastError = ""; refresh(); });
+    // 薬剤名を変えても、用量・間隔の確認は外さない（メモと同じ扱い）
+    const productSelect = document.getElementById("inj-a-product");
+    if (productSelect) {
+      productSelect.addEventListener("change", () => {
+        productTouched = true;
+        lastError = "";
+        renderProduct();
+        refresh();
+      });
+    }
     document.getElementById("inj-a-cancel").addEventListener("click", () => this._close());
     document.getElementById("inj-a-ok").addEventListener("click", () => {
       if (!this._writable()) return;
@@ -830,6 +876,7 @@ const InjectionUI = {
       this._finish(failed.length ? `投与は記録しましたが、次の回を見送りとして記録できませんでした。<br />${failed.map((f) => escapeHtml(f)).join("<br />")}` : "");
     });
     renderSite();
+    renderProduct();
     refresh();
   },
 

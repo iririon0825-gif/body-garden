@@ -13,7 +13,8 @@ const CompositionUI = {
   _status: "",
   // 体組成トレンドの表示状態もメモリ上のみ（保存データには書かない）
   _trend: { metric: "bodyFatMass", range: "30" },
-  TREND_LABELS: { bodyFatMass: "体脂肪量", skeletalMuscleMass: "骨格筋量", bodyFatPct: "体脂肪率" },
+  TREND_LABELS: { bodyFatMass: "体脂肪量", muscleMass: "筋肉量", skeletalMuscleMass: "骨格筋量", bodyFatPct: "体脂肪率" },
+  _openMonths: null, // 履歴で開いている月（メモリのみ。null＝まだ開閉していない）
 
   _now() {
     return new Date();
@@ -24,6 +25,13 @@ const CompositionUI = {
   _d() {
     if (!this._draft) this._draft = this._fresh();
     return this._draft;
+  },
+  _historyGroups(state) {
+    return Calc.groupByMonth(BodyCompositionLogic.historyRows(state));
+  },
+  // 指定した月("YYYY-MM")を、開いた状態にする
+  _openMonth(state, month) {
+    this._openMonths = MonthList.withMonth(this._openMonths, this._historyGroups(state), BodyCompositionLogic._ymd(this._now()), month);
   },
 
   // ============ 小さな部品 ============
@@ -126,7 +134,7 @@ const CompositionUI = {
       ${this._historyCard(state)}`;
   },
 
-  // 体組成トレンド（読み取り専用）：体脂肪量・骨格筋量・体脂肪率のうち1指標だけを折れ線で表示する。
+  // 体組成トレンド（読み取り専用）：体脂肪量・筋肉量・骨格筋量・体脂肪率のうち1指標だけを折れ線で表示する。
   // 複数指標を同じY軸に重ねない。保存はしない・評価（増減の断定）もしない
   _trendCard(state) {
     const t = this._trend;
@@ -144,6 +152,7 @@ const CompositionUI = {
           <span class="comp-trend-period-label">表示期間</span>
           <div class="chart-range-tabs" role="group" aria-label="表示期間">${rangeTabs}</div>
         </div>
+        <p class="comp-trend-metric">${escapeHtml(this.TREND_LABELS[t.metric])}（${escapeHtml(this._field(t.metric).unit)}）</p>
         <div class="chart-wrap comp-trend-wrap">
           <canvas id="chart-composition-trend"></canvas>
           <p class="chart-empty-msg" id="chart-composition-trend-empty">体組成を記録するとグラフが表示されます</p>
@@ -238,23 +247,19 @@ const CompositionUI = {
 
   // 履歴（体組成のある日。新しい順）
   _historyCard(state) {
-    const rows = BodyCompositionLogic.historyRows(state, 20);
+    const rows = BodyCompositionLogic.historyRows(state);
     const today = BodyCompositionLogic._ymd(this._now());
     const f = (r, k) => (r.bodyComposition[k] === null || r.bodyComposition[k] === undefined ? "—" : this._fmt(this._field(k), r.bodyComposition[k]));
-    const list = rows
-      .map(
-        (r) => `<li class="comp-hrow">
+    const item = (r) => `<li class="comp-hrow">
           <div class="comp-hmain"><span class="comp-hdate">${escapeHtml(r.date)}${r.compositionMeta && r.compositionMeta.measuredTime ? ` ${escapeHtml(r.compositionMeta.measuredTime)}` : ""}</span><span class="comp-hval">${f(r, "measuredWeight")}</span></div>
           <div class="comp-hsub">体脂肪率 ${f(r, "bodyFatPct")}　筋肉量 ${f(r, "muscleMass")}${r.compositionMeta && r.compositionMeta.mixed ? `　<span class="comp-chip comp-chip-warn">2回分が混在</span>` : ""}</div>
           <div class="comp-hactions"><button class="btn-text" data-comp-detail="${escapeHtml(r.date)}">詳細</button></div>
-        </li>`
-      )
-      .join("");
-    void today;
+        </li>`;
+    const list = MonthList.html(Calc.groupByMonth(rows), this._openMonths, today, (month) => `<ul class="comp-hlist">${month.map(item).join("")}</ul>`);
     return `
       <section class="card">
-        <p class="card-title">${UI.lineIcon("records")}体組成の記録（直近${Math.min(rows.length, 20)}件）</p>
-        ${rows.length === 0 ? `<div class="placeholder-box">まだ体組成の記録がありません</div>` : `<ul class="comp-hlist">${list}</ul>`}
+        <p class="card-title">${UI.lineIcon("records")}体組成の記録（全${rows.length}件）</p>
+        ${rows.length === 0 ? `<div class="placeholder-box">まだ体組成の記録がありません</div>` : list}
       </section>`;
   },
 
@@ -327,6 +332,7 @@ const CompositionUI = {
       })
     );
     on("comp-save-btn", "click", () => this._confirmSave(state));
+    MonthList.bind(document.getElementById("composition-root"), (open) => (this._openMonths = open));
     document.querySelectorAll("[data-comp-detail]").forEach((b) => b.addEventListener("click", () => this._showDetail(state, b.dataset.compDetail)));
     document.querySelectorAll("[data-trend-metric]").forEach((b) =>
       b.addEventListener("click", () => {
@@ -436,6 +442,9 @@ const CompositionUI = {
     if (r.weightChanged) parts.push("体重を更新");
     this._status = `${d.date} の体組成を保存しました（${parts.join("・")}）`;
     this._draft = this._fresh();
+    const month = d.date.slice(0, 7);
+    this._openMonth(state, month);
+    if (r.weightChanged && typeof RecordsUI !== "undefined") RecordsUI.openMonth(state, month);
     this.render(state);
     if (modals.length > 0) UI.enqueueGuardrailModals(modals, r.record);
   },
@@ -479,6 +488,11 @@ const CompositionUI = {
       return;
     }
     this._status = `${date} の体組成を削除しました`;
+    // 削除した月は開いたまま。その月が空になって開いている月が1つも無くなったら、初期の開き方に戻す
+    const month = date.slice(0, 7);
+    const groups = this._historyGroups(state);
+    if (groups.some((g) => g.month === month)) this._openMonth(state, month);
+    else if (this._openMonths && !groups.some((g) => this._openMonths.has(g.month))) this._openMonths = null;
     this.render(state);
   },
 };

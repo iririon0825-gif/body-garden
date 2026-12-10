@@ -202,6 +202,29 @@ const InjectionLogic = {
     if (!last || !this.isYmd(date)) return false;
     return date >= last.administeredAt;
   },
+  // 投与の画面（新規）の薬剤名。保存せず毎回導出する。記録の省力化であり、薬剤や用量の判断ではない。
+  //   selected : 選んだ状態にする薬剤名の id。実施日が今日で、直前の投与記録（数えない・要確認も含む）に
+  //              登録済みの薬剤名があり、用量がその記録と同じときだけ
+  //   previous : 直前の記録に薬剤名が無いときに「候補」として示す、以前の同じ用量の記録（本人がボタンを押すまで選ばない）
+  productSuggestion(state, input, now) {
+    const none = { selected: null, previous: null };
+    if (input.date !== this.ymd(now) || typeof input.dose !== "number") return none;
+    const list = this.administered(state);
+    const last = list[list.length - 1];
+    if (!last) return none;
+    const product = StockLogic.findProduct(state, last.productId);
+    if (product) return last.dose === input.dose ? { selected: product.id, previous: null } : none;
+    for (let i = list.length - 2; i >= 0; i--) {
+      const r = list[i];
+      const p = r.dose === input.dose ? StockLogic.findProduct(state, r.productId) : null;
+      if (p) return { selected: null, previous: { productId: p.id, name: p.name, date: r.administeredAt, dose: r.dose } };
+    }
+    return none;
+  },
+  // 保存する薬剤名の値。画面の値が文字列でも、必ず薬剤名の id（数値）にする（文字列のまま保存すると、バックアップが復元できなくなる）
+  _productRef(state, id) {
+    return id === null ? null : StockLogic.findProduct(state, id).id;
+  },
   // 初回投与日（導出のみ・保存しない）。「初回」を示す専用フィールドは無いため、実際に「投与済み」の記録のうち
   // 最も古いものを使う。予定・見送り（打ち忘れ）は含めない。Body Garden開始日（profile.startDate）とは別の概念
   firstAdministered(state) {
@@ -699,6 +722,10 @@ const InjectionLogic = {
       }
     }
     if (!this._validDose(input.dose)) errors.push(this._fail("INVALID_DOSE", "用量を選択してください（自動では選びません）。"));
+    // 薬剤名は任意。undefined＝変えない、null＝未設定
+    if (input.productId !== undefined && input.productId !== null && !StockLogic.findProduct(state, input.productId)) {
+      errors.push(this._fail("INVALID_PRODUCT", "薬剤名が見つかりません。"));
+    }
     if (errors.length) return { errors, needs, warnings: [] };
 
     const time = input.time || null;
@@ -769,6 +796,7 @@ const InjectionLogic = {
       rec.skipReason = null;
       if (input.comment !== undefined) rec.comment = input.comment || "";
       if (input.site !== undefined) rec.site = input.site || null;
+      if (input.productId !== undefined) rec.productId = this._productRef(state, input.productId);
       rec.updatedAt = stamp;
     } else {
       let kind = "manual";
@@ -797,12 +825,13 @@ const InjectionLogic = {
         comment: input.comment || "",
         createdAt: stamp,
       });
+      if (input.productId !== undefined) rec.productId = this._productRef(state, input.productId);
       state.injections.push(rec);
     }
     return { ok: true, record: rec, assessment: a };
   },
 
-  // 投与記録の修正（実施日・時刻・用量・メモ）。予定日・定例日・種別は変えない。
+  // 投与記録の修正（実施日・時刻・用量・部位・薬剤名・メモ）。予定日・定例日・種別は変えない。
   applyEditAdministration(state, id, input, now) {
     const rec = state.injections.find((r) => String(r.id) === String(id));
     if (!rec || rec.status !== "administered") return this._fail("NOT_ADMINISTERED", "修正できる投与記録がありません。");
@@ -819,6 +848,7 @@ const InjectionLogic = {
     rec.doseConfirmedDifferent = a.needs.dose ? !a.needs.dose.first : rec.doseConfirmedDifferent;
     if (input.comment !== undefined) rec.comment = input.comment || "";
     if (input.site !== undefined) rec.site = input.site || null;
+    if (input.productId !== undefined) rec.productId = this._productRef(state, input.productId);
     rec.updatedAt = this._stamp(now);
     return { ok: true, record: rec, assessment: a };
   },

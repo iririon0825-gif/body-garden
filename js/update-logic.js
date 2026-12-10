@@ -8,7 +8,7 @@
 // 「新版があるか」は、Service Worker の導入イベントではなく、公開中の index.html の版と
 // 実行中の APP_VERSION を比べて決める。公開中の版が大きいときだけ案内するので、最新版では案内が出ない。
 
-const APP_VERSION = "34.1";
+const APP_VERSION = "35.0";
 
 const UpdateLogic = {
   // この問い合わせは Service Worker が素通しする（保存しない・オフラインで古い応答を返さない）

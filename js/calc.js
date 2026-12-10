@@ -105,6 +105,65 @@ const Calc = {
     if (!dateStr) return false;
     return dateStr > (todayDateStr || todayISODate());
   },
+
+  // 記録を年月("YYYY-MM")ごとに分ける。月も、月の中の記録も、新しい順
+  groupByMonth(rows) {
+    const sorted = [...(rows || [])].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    const groups = [];
+    for (const r of sorted) {
+      const month = String(r.date).slice(0, 7);
+      const last = groups[groups.length - 1];
+      if (last && last.month === month) last.rows.push(r);
+      else groups.push({ month, rows: [r] });
+    }
+    return groups;
+  },
+
+  // 最初に開いておく月: 当月に記録があれば当月、無ければ最新の月
+  initialOpenMonth(groups, todayIso) {
+    if (!groups.length) return null;
+    const current = String(todayIso).slice(0, 7);
+    return groups.some((g) => g.month === current) ? current : groups[0].month;
+  },
+};
+
+// 月別の折りたたみ（体重の記録一覧と体組成の記録一覧で共通）。
+// 開いている月は呼び出し側がメモリにだけ持つ（Set。null＝まだ開閉していない → 初期の月を開く）。保存はしない。
+const MonthList = {
+  html(groups, openMonths, todayIso, rowsHtml) {
+    const initial = Calc.initialOpenMonth(groups, todayIso);
+    return groups
+      .map((g) => {
+        const open = openMonths ? openMonths.has(g.month) : g.month === initial;
+        const [y, m] = g.month.split("-").map(Number);
+        return `<details class="month-group" data-month="${g.month}"${open ? " open" : ""}><summary>${y}年${m}月（${g.rows.length}件）</summary>${rowsHtml(g.rows)}</details>`;
+      })
+      .join("");
+  },
+
+  // month を開いた状態にした Set を返す。まだ開閉していなければ、初期の月も開いたままにする
+  withMonth(openMonths, groups, todayIso, month) {
+    const set = new Set(openMonths || [Calc.initialOpenMonth(groups, todayIso)].filter(Boolean));
+    set.add(month);
+    return set;
+  },
+
+  // 本人が開閉したら、開いている月を画面から作り直して知らせる。画面は描き直さない。
+  // 描いた直後に届く toggle（open 付きで描くと発生するブラウザがある）は、開閉の状態が変わっていないので無視する
+  bind(root, onChange) {
+    if (!root || !root.querySelectorAll) return;
+    const items = [...root.querySelectorAll("details[data-month]")];
+    const openNow = () => items.filter((d) => d.open).map((d) => d.dataset.month);
+    let last = openNow().join();
+    items.forEach((d) =>
+      d.addEventListener("toggle", () => {
+        const now = openNow();
+        if (now.join() === last) return;
+        last = now.join();
+        onChange(new Set(now));
+      })
+    );
+  },
 };
 
 function todayISODate() {
