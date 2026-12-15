@@ -47,6 +47,9 @@ const SheetsSync = {
     lastSnapshotMs: "bodyGarden.meta.sheets.lastSnapshotMs", // 世代を作るときの前回の値（この端末で単調増加）
     stateAt: "bodyGarden.meta.sheets.stateAt", // いまの内容の世代＝その内容を保存した時刻。再送しても、画面を切り替えても変わらない
     stateSha: "bodyGarden.meta.sheets.stateSha", // stateAt を付けたときの内容（ui を除いた SHA-256）。内容が変わったときだけ世代を進める根拠
+    pin: "bodyGarden.meta.sheets.pin", // v35.0.1: 世代ごとに固定した ui（{gen, ui} または {gen, noUi:true}）
+    written: "bodyGarden.meta.sheets.written", // v35.0.1: サーバーが新しく書いたと応答した {at: syncedAt, gen}
+    errorInfo: "bodyGarden.meta.sheets.errorInfo", // v35.0.1: lastError の対象 {gen, code, uiUnknown}
   },
 
   _timer: null,
@@ -54,6 +57,24 @@ const SheetsSync = {
   _inFlight: false,
   _again: false,
   _stamping: null, // 保存直後の世代付け（非同期）。送信の前に、これが済むのを待つ
+  _saveCount: 0, // v35.0.1: 保存の回数（表示用。メモリだけ）
+  _viewSha: null, // v35.0.1: 表示の根拠にする、いまの内容の SHA（ui を除く）。まだ計算していなければ null
+  _viewCount: -1, // v35.0.1: _viewSha が、何回目の保存までを反映しているか
+  onChange: null, // v35.0.1: 状態が変わったときの連絡先（設定画面の状態表示を描き直す）
+
+  _viewProblem: null, // v35.0.1: 状態を確かめられない理由（"noData" / "unreadable"）。確かめられたら null
+  _setView(sha, count, reason = "sync") {
+    this._viewSha = sha;
+    this._viewCount = count;
+    if (sha !== null) this._viewProblem = null;
+    if (typeof this.onChange === "function") {
+      try {
+        this.onChange(reason);
+      } catch (_) {
+        // 表示の失敗で同期を止めない
+      }
+    }
+  },
 
   _now() {
     return Date.now();
@@ -102,7 +123,16 @@ const SheetsSync = {
 
   // 送信の記録（試行・確認・回数・通信方式）を捨てる。送信先・キーが変わったとき用
   _resetSendState() {
-    for (const k of ["lastAttemptAt", "attemptSha", "attemptCount", "lastConfirmedAt", "confirmedSha", "lastError", "sendMode"]) {
+    // 送ったことのある内容なのに、この世代の ui の控え（pin）が無いとき（v35.0 から更新した直後など）は、記録を消す前に印を残す。
+    // 印が無いと、入れ直しのあとの送信が「初回」と扱われ、いまの ui を控えとして固定して、別の端末の内容があると誤って表示してしまう。
+    const stateAt = this._get(this.META.stateAt);
+    const stateSha = this._get(this.META.stateSha);
+    const sent = stateSha !== null && (stateSha === this._get(this.META.confirmedSha) || stateSha === this._get(this.META.attemptSha));
+    if (sent && stateAt) {
+      const pin = this._readJson(this.META.pin);
+      if (!(pin && pin.gen === stateAt)) this._set(this.META.pin, JSON.stringify({ gen: stateAt, unknown: true }));
+    }
+    for (const k of ["lastAttemptAt", "attemptSha", "attemptCount", "lastConfirmedAt", "confirmedSha", "lastError", "sendMode", "written", "errorInfo"]) {
       this._del(this.META[k]);
     }
   },
@@ -156,8 +186,38 @@ const SheetsSync = {
       lastError: this._get(this.META.lastError),
       sendMode: this._get(this.META.sendMode),
       attemptCount,
-      retryStopped: attemptCount >= this.MAX_ATTEMPTS,
+      // 再送が止まるのは、いまの内容が、上限まで送って確認できていない内容と同じときだけ（内容が違えば、自動で送る）
+      retryStopped: attemptCount >= this.MAX_ATTEMPTS && this._viewSha !== null && this._viewSha === this._get(this.META.attemptSha),
       inFlight: this._inFlight,
+      ...this._recordView(),
+    };
+  },
+
+  // v35.0.1: この端末の最新の記録の状態（表示用、同期で決まる）
+  _recordView() {
+    const stateSha = this._get(this.META.stateSha);
+    const stateAt = this._get(this.META.stateAt);
+    const confirmedSha = this._get(this.META.confirmedSha);
+    const attemptSha = this._get(this.META.attemptSha);
+    const err = this._readJson(this.META.errorInfo);
+    const written = this._readJson(this.META.written);
+    const lastError = this._get(this.META.lastError);
+    const cur = this._viewSha;
+    const genKnown = cur !== null && cur === stateSha; // stateAt が、いまの内容の世代か
+    let record;
+    if (!this._active()) record = "off";
+    else if (cur === null && this._viewProblem) record = this._viewProblem;
+    else if (cur === null || this._viewCount !== this._saveCount) record = "checking"; // まだ判定していない（起動直後・保存直後）
+    else if (genKnown && err && err.gen === stateAt && err.code !== "network") record = err.code === "stale_snapshot" ? (err.uiUnknown ? "mismatchUnknown" : "newerOnServer") : "rejected";
+    else if (cur === confirmedSha && (attemptSha === null || attemptSha === cur)) record = "confirmed";
+    else if (cur === attemptSha) record = "sentUnconfirmed";
+    else record = "notSent";
+    return {
+      record,
+      errorCode: err ? err.code : null,
+      legacyError: !!lastError && !err,
+      writtenAt: genKnown && record === "confirmed" && written && written.gen === stateAt ? written.at : null,
+      offline: typeof navigator !== "undefined" && navigator.onLine === false,
     };
   },
 
@@ -267,7 +327,7 @@ const SheetsSync = {
   },
 
   // 保存済みの生データ（localStorage の文字列）から、送るもの一式を作る
-  async snapshotFromRaw(raw) {
+  async snapshotFromRaw(raw, pin = null) {
     const state = JSON.parse(raw);
     if (!state || typeof state !== "object" || Array.isArray(state) || !Number.isInteger(state.schemaVersion)) {
       throw new Error("保存データの形式が正しくありません");
@@ -284,7 +344,26 @@ const SheetsSync = {
       sha256,
       contentSha256,
       rows: this.buildRows(state),
+      currentUi: Object.prototype.hasOwnProperty.call(state, "ui") ? { ui: state.ui } : { noUi: true },
+      pinned: pin ? await this._variantWithUi(state, pin) : null,
     };
+  },
+
+  // 固定した ui に差し替えたときの sha256・rows（内容は同じで、ui だけ固定値）
+  async _variantWithUi(state, pin) {
+    const s2 = { ...state };
+    if (pin.noUi) delete s2.ui;
+    else s2.ui = pin.ui;
+    return { gen: pin.gen, sha256: await this.sha256Hex(this.canonicalJSON(s2)), rows: this.buildRows(s2) };
+  },
+
+  _readJson(k) {
+    try {
+      const v = JSON.parse(this._get(k) || "null");
+      return v && typeof v === "object" ? v : null;
+    } catch (_) {
+      return null;
+    }
   },
 
   // スナップショットの世代。この端末では必ず増える（時計が戻っても戻らない）。
@@ -317,6 +396,7 @@ const SheetsSync = {
   // 保存が成功した直後（Storage.onSaved）。世代の候補（この保存の時刻）を、その場で確保する。
   // 内容（ui を除く）が前回の世代を付けたときと違う場合だけ、その時刻を世代にする（順番を守るため1本につなぐ）。
   _onSaved() {
+    this._saveCount += 1; // 表示用（メモリだけ）。使っていない間の保存も数え、有効にした直後に「確認済み」と出さない
     if (!this._active()) return; // 使っていないときは、何もしない（通常の保存に、手間を足さない）
     let raw = null;
     try {
@@ -325,6 +405,7 @@ const SheetsSync = {
       raw = null;
     }
     const at = this._nextSnapshotAt();
+    const count = this._saveCount;
     if (raw !== null) {
       this._stamping = (this._stamping || Promise.resolve())
         .then(async () => {
@@ -333,6 +414,7 @@ const SheetsSync = {
             this._set(this.META.stateAt, at);
             this._set(this.META.stateSha, sha);
           }
+          if (count === this._saveCount) this._setView(sha, count, "saved");
         })
         .catch(() => {});
     }
@@ -364,6 +446,12 @@ const SheetsSync = {
       this._timer = null;
       this.flush().catch(() => {});
     }, this.DEBOUNCE_MS);
+  },
+
+  // 同じ世代で、サーバーが上書きを断った記録があるか。通信失敗や読み取れない応答では、その事実を消さない
+  _keepRejection(gen) {
+    const e = this._readJson(this.META.errorInfo);
+    return !!e && e.gen === gen && typeof e.code === "string" && e.code !== "network";
   },
 
   // 確認できていない同じ内容を、続けて送り直してよいか。だめなら理由を返す。
@@ -408,6 +496,8 @@ const SheetsSync = {
     }
     this._inFlight = true;
     const seqAtStart = this._seq;
+    let gen = null;
+    let mode = null;
     try {
       // 読み取り → 計算の間に、別の保存が入ることがある（その保存の世代付けは、別に進んでいる）。
       // 古い内容にその世代を、新しい内容に古い世代を付けてしまわないよう、世代付けが済み、かつ読んでから内容が
@@ -415,23 +505,30 @@ const SheetsSync = {
       // 予約した次の送信に任せる）。
       let raw = null;
       let snap = null;
+      let pinRead = null;
       for (let tries = 0; tries < 3 && snap === null; tries++) {
         if (this._stamping) await this._stamping;
         raw = this._readState();
         if (raw === null) return { ok: false, skipped: "noData" };
-        const candidate = await this.snapshotFromRaw(raw);
+        pinRead = this._readJson(this.META.pin);
+        const pinOk = pinRead && typeof pinRead.gen === "string" && (pinRead.noUi === true || Object.prototype.hasOwnProperty.call(pinRead, "ui")) ? pinRead : null;
+        const candidate = await this.snapshotFromRaw(raw, pinOk);
         if (this._stamping) await this._stamping;
         if (this._readState() === raw) snap = candidate;
       }
       if (snap === null) return { ok: false, skipped: "changing" };
+      const viewCount = this._saveCount;
       // ↓ここから送信の準備が済むまで await を挟まない（途中に別の保存が割り込まない）
       // 保存の外で内容が変わっていた場合（復元・使っていない間の保存・初回）は、いま気づいた時刻を世代にする
       if (snap.contentSha256 !== this._get(this.META.stateSha)) {
         this._set(this.META.stateAt, this._nextSnapshotAt());
         this._set(this.META.stateSha, snap.contentSha256);
       }
+      this._viewSha = snap.contentSha256;
+      this._viewCount = viewCount;
       // 「同じ内容」を省くのは、サーバーが受け付けたと確認できた内容だけ（確認できていない内容は省かない）
-      if (!force && snap.contentSha256 === this._get(this.META.confirmedSha)) {
+      const attemptShaNow = this._get(this.META.attemptSha);
+      if (!force && snap.contentSha256 === this._get(this.META.confirmedSha) && (attemptShaNow === null || attemptShaNow === snap.contentSha256)) {
         if (seqAtStart === this._seq) this._del(this.META.pending);
         return { ok: true, confirmed: true, skipped: "unchanged" };
       }
@@ -439,28 +536,54 @@ const SheetsSync = {
         const gate = this._retryGate(snap.contentSha256);
         if (gate) return { ok: false, skipped: gate };
       }
+      // 確認できた内容に戻ったが、そのあと別の内容を送って確認できていない（Sheets にはそちらが残っているかもしれない）。
+      // 以前の確認は、いまの Sheets の根拠にならないので外す（このあと送る内容は、新しい世代の初回の送信として扱う）
+      if (attemptShaNow !== null && attemptShaNow !== snap.contentSha256 && snap.contentSha256 === this._get(this.META.confirmedSha)) this._del(this.META.confirmedSha);
+      // 世代と、その世代で送る ui を決める（ここまで await なし）
+      gen = this._generation();
+      let send = snap;
+      if (snap.pinned && snap.pinned.gen === gen) {
+        mode = "pinned";
+        send = { ...snap, sha256: snap.pinned.sha256, rows: snap.pinned.rows };
+      } else if (snap.contentSha256 === this._get(this.META.confirmedSha) || snap.contentSha256 === this._get(this.META.attemptSha) || (pinRead && pinRead.unknown === true && pinRead.gen === gen)) {
+        mode = "legacy"; // この内容は送ったことがあるが、いまの世代の ui の控えが無い（旧版・控えの書き込み失敗・版の行き来・接続設定の入れ直しなど）
+      } else {
+        mode = "first";
+        this._set(this.META.pin, JSON.stringify({ gen, ...snap.currentUi }));
+      }
       this._recordAttempt(snap.contentSha256);
-      const res = await this._post(this.buildPayload(snap, this.getConfig().key, this._generation()));
+      const res = await this._post(this.buildPayload(send, this.getConfig().key, gen));
       if (res.confirmed) {
+        if (mode === "legacy") this._set(this.META.pin, JSON.stringify({ gen, ...snap.currentUi }));
+        if (!res.duplicate && typeof res.syncedAt === "string" && /^\d{4}-\d{2}-\d{2}T/.test(res.syncedAt)) this._set(this.META.written, JSON.stringify({ at: res.syncedAt, gen }));
+        this._del(this.META.errorInfo);
         this._set(this.META.lastConfirmedAt, new Date(this._now()).toISOString());
         this._set(this.META.confirmedSha, snap.contentSha256);
         this._del(this.META.lastError);
         this._del(this.META.attemptCount);
         this._del(this.META.attemptSha);
         if (seqAtStart === this._seq) this._del(this.META.pending); // 送信中に新しい保存があれば、未確認のまま残す
-        return { ok: true, confirmed: true, duplicate: !!res.duplicate };
+        return { ok: true, confirmed: true, duplicate: !!res.duplicate, written: !res.duplicate, mode, uiUnknown: mode === "legacy" };
       }
       // 送ったが、サーバーが受け付けたと確認できない。未確認のまま残す（未送信フラグも消さない）
-      if (res.serverError) this._set(this.META.lastError, `サーバーが受け付けませんでした（${res.serverError}）`);
-      else this._del(this.META.lastError);
-      return { ok: false, unconfirmed: true, readable: !!res.readable, serverError: res.serverError || null };
+      if (res.serverError) {
+        this._set(this.META.lastError, `サーバーが受け付けませんでした（${res.serverError}）`);
+        this._set(this.META.errorInfo, JSON.stringify({ gen, code: res.serverError, uiUnknown: mode === "legacy" }));
+      } else {
+        this._del(this.META.lastError);
+        if (!this._keepRejection(gen)) this._del(this.META.errorInfo);
+      }
+      return { ok: false, unconfirmed: true, readable: !!res.readable, serverError: res.serverError || null, mode, uiUnknown: mode === "legacy" };
     } catch (e) {
+      if (gen === null && this._viewSha === null) this._viewProblem = "unreadable"; // 送る内容を作れなかった（壊れている・新しい版）
       const msg = String((e && e.message) || e).slice(0, 200);
       this._set(this.META.lastError, msg);
+      if (!this._keepRejection(gen)) this._set(this.META.errorInfo, JSON.stringify({ gen, code: "network", uiUnknown: mode === "legacy" }));
       console.warn("[BodyGarden] Google Sheets への送信に失敗（記録の保存には影響しません）", msg);
       return { ok: false, error: msg };
     } finally {
       this._inFlight = false;
+      this._setView(this._viewSha, this._viewCount); // 結果を表示へ反映（描き直し）
       if (this._again) {
         this._again = false;
         this.schedule();
@@ -531,7 +654,7 @@ const SheetsSync = {
     } catch (_) {
       return { confirmed: false, readable: true, serverError: "bad_response" };
     }
-    if (res.ok && body && body.ok === true) return { confirmed: true, readable: true, duplicate: body.duplicate === true };
+    if (res.ok && body && body.ok === true) return { confirmed: true, readable: true, duplicate: body.duplicate === true, syncedAt: typeof body.syncedAt === "string" ? body.syncedAt : null };
     const code = body && typeof body.error === "string" ? body.error.replace(/[^A-Za-z0-9_]/g, "").slice(0, 40) : "";
     return { confirmed: false, readable: true, serverError: code || `http_${res.status}` };
   },
@@ -555,15 +678,33 @@ const SheetsSync = {
   // 実際に送るかどうかは、flush の再送の上限が決める（起動のたびに無限に送り直さない）。
   async _startupCheck() {
     if (!this._active()) return;
-    if (this._get(this.META.pending) === "1") return this.schedule();
+    // 表示の判定（いまの内容の SHA）を先に済ませる。予約・送信が止まっても（オフライン・読み取り専用・上限）、「確認中」のまま残さない
+    const pend = this._get(this.META.pending) === "1";
+    const count = this._saveCount;
     let raw = null;
     try {
       raw = localStorage.getItem(STORAGE_KEY);
     } catch (_) {
-      return;
+      raw = null;
     }
-    if (raw === null) return;
-    const snap = await this.snapshotFromRaw(raw);
-    if (snap.contentSha256 !== this._get(this.META.confirmedSha)) this.schedule();
+    let snap = null;
+    if (raw !== null) {
+      try {
+        snap = await this.snapshotFromRaw(raw);
+      } catch (_) {
+        snap = null;
+      }
+    }
+    if (count === this._saveCount && this._viewCount < count) {
+      if (snap) this._setView(snap.contentSha256, count, "startup");
+      else {
+        this._viewProblem = raw === null ? "noData" : "unreadable";
+        this._setView(null, count, "startup");
+      }
+    }
+    if (pend) return this.schedule();
+    if (snap === null) return;
+    const att = this._get(this.META.attemptSha);
+    if (snap.contentSha256 !== this._get(this.META.confirmedSha) || (att !== null && att !== snap.contentSha256)) this.schedule();
   },
 };

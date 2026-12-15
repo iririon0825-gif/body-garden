@@ -1054,7 +1054,9 @@ test("設定画面: 確認できていない送信は「最終送信試行日時
   assert.doesNotMatch(text, /最終確認日時/, "確認できていないものを、確認済みの日時として出さない");
   assert.doesNotMatch(text, /最終送信日時/);
   assert.match(text, /まだ確認できていません/);
-  assert.match(text, /未確認の変更があります/);
+  // v35.0.1: 「未確認の変更があります」の行は、この端末の最新の記録の状態の行に置き換わった（判定が済むまでは「確認しています…」）
+  assert.doesNotMatch(text, /バックアップ確認済み/, "確認できていないものを、確認済みと出さない");
+  assert.match(text, /バックアップの状態を確認しています/);
   assert.match(text, /応答を読めないため、保存の確認はできません/);
 
   // 確認できたときは、確認日時を出す
@@ -1070,7 +1072,9 @@ test("設定画面: 再送を止めているときは、そのことと再開の
   const c = setupClient({ mode: "blind" });
   const ui = setupUI(c);
   c.env.ls.map.set(c.S.META.attemptCount, "5");
-  assert.match(ui.statusText(c.S.status()), /自動の再送は止めています/);
+  // v35.0.1: 止まっているのは、いまの内容が、上限まで送って確認できていない内容と同じときだけ
+  const st = { ...c.S.status(), retryStopped: true };
+  assert.match(ui.statusText(st), /自動の再送は止めています/);
 });
 
 test("設定画面: 直近の失敗は表示するが、保存への影響はないと伝える", () => {

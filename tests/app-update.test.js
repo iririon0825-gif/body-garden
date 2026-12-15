@@ -475,3 +475,35 @@ test("SW: 古い Body Garden のキャッシュだけを消し、同じ公開元
   await done;
   assert.deepEqual(sw.log.deleted, ["body-garden-v33", "body-garden-v34"]);
 });
+
+// ---------- v35.0.1: 3桁の版 ----------
+
+test("3桁の版（35.0.1）: 35.0 より新しく、35.1 より古い。35.0 の画面に更新を案内し、35.0.1 を実行中は案内しない", async () => {
+  const { L } = loadModules();
+  assert.equal(L.parseVersion("35.0.1").join("."), "35.0.1");
+  assert.equal(L.compare("35.0.1", "35.0"), 1);
+  assert.equal(L.compare("35.0", "35.0.1"), -1);
+  assert.equal(L.compare("35.1", "35.0.1"), 1);
+  assert.equal(L.compare("35.0.1", "35.0.1"), 0);
+  assert.equal(L.compare("35.0.10", "35.0.9"), 1);
+  assert.equal(L.compare("35.0.0", "35.0"), 0);
+  assert.equal(L.versionFromHtml(html("35.0.1")), "35.0.1");
+
+  const e = setup({ current: "35.0" });
+  e.server.version = "35.0.1";
+  await e.c.check();
+  assert.equal(e.c.view().available, true);
+  assert.equal(e.c.view().latest, "35.0.1");
+  assert.match(e.notice(), /v35\.0\.1/);
+
+  const f = setup({ current: "35.0.1" });
+  f.server.version = "35.0.1";
+  await f.c.check();
+  assert.equal(f.c.view().available, false);
+  assert.equal(f.notice(), "");
+
+  const g = setup({ current: "35.0.1" }); // 公開中が古い（配信の不整合）ときは案内しない
+  g.server.version = "35.0";
+  await g.c.check();
+  assert.equal(g.notice(), "");
+});
