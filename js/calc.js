@@ -107,8 +107,11 @@ const Calc = {
   },
 
   // 記録を年月("YYYY-MM")ごとに分ける。月も、月の中の記録も、新しい順
+  // 日付が読めない記録（古いデータ）は、month が "" の「日付不明」にまとめて、末尾に置く。同じ日付の記録は、渡された順のまま
   groupByMonth(rows) {
-    const sorted = [...(rows || [])].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    const valid = (r) => /^\d{4}-\d{2}-\d{2}/.test(String(r && r.date));
+    const all = [...(rows || [])];
+    const sorted = all.filter(valid).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     const groups = [];
     for (const r of sorted) {
       const month = String(r.date).slice(0, 7);
@@ -116,34 +119,31 @@ const Calc = {
       if (last && last.month === month) last.rows.push(r);
       else groups.push({ month, rows: [r] });
     }
+    const unknown = all.filter((r) => !valid(r));
+    if (unknown.length) groups.push({ month: "", rows: unknown });
     return groups;
-  },
-
-  // 最初に開いておく月: 当月に記録があれば当月、無ければ最新の月
-  initialOpenMonth(groups, todayIso) {
-    if (!groups.length) return null;
-    const current = String(todayIso).slice(0, 7);
-    return groups.some((g) => g.month === current) ? current : groups[0].month;
   },
 };
 
 // 月別の折りたたみ（体重の記録一覧と体組成の記録一覧で共通）。
-// 開いている月は呼び出し側がメモリにだけ持つ（Set。null＝まだ開閉していない → 初期の月を開く）。保存はしない。
+// 開いている月は呼び出し側がメモリにだけ持つ（Set。null＝まだ開閉していない → すべて閉じる）。保存はしない。
+// v35.1: 初期はすべて閉じる（当月・最新月も自動では開かない）。記録の保存・修正のあとは、その月を withMonth で開く。
+// 体重・体組成・注射履歴で共通。月が "" の組は「日付不明」
 const MonthList = {
   html(groups, openMonths, todayIso, rowsHtml) {
-    const initial = Calc.initialOpenMonth(groups, todayIso);
     return groups
       .map((g) => {
-        const open = openMonths ? openMonths.has(g.month) : g.month === initial;
+        const open = !!openMonths && openMonths.has(g.month);
         const [y, m] = g.month.split("-").map(Number);
-        return `<details class="month-group" data-month="${g.month}"${open ? " open" : ""}><summary>${y}年${m}月（${g.rows.length}件）</summary>${rowsHtml(g.rows)}</details>`;
+        const label = g.month === "" ? "日付不明" : `${y}年${m}月`;
+        return `<details class="month-group" data-month="${g.month}"${open ? " open" : ""}><summary>${label}（${g.rows.length}件）</summary>${rowsHtml(g.rows)}</details>`;
       })
       .join("");
   },
 
-  // month を開いた状態にした Set を返す。まだ開閉していなければ、初期の月も開いたままにする
+  // month を開いた状態にした Set を返す。いま開いている月は、そのまま開いておく
   withMonth(openMonths, groups, todayIso, month) {
-    const set = new Set(openMonths || [Calc.initialOpenMonth(groups, todayIso)].filter(Boolean));
+    const set = new Set(openMonths || []);
     set.add(month);
     return set;
   },

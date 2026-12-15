@@ -9,7 +9,8 @@
 // 表示する文字列は、日付・時刻・数値以外（メモ）は escapeHtml を通す。
 
 const InjectionUI = {
-  _historyLimit: 20,
+  _openMonths: null, // 注射履歴で開いている月（メモリのみ。null＝まだ開閉していない＝すべて閉じる）
+  _histSnap: null, // 直近に描いた注射履歴の記録（id → 中身）。保存のとき、変わった記録の月を開くために使う
 
   _now() {
     return new Date();
@@ -78,7 +79,25 @@ const InjectionUI = {
     // 画面上の事前確認用: 複製した state に対して apply を試し、本物の state は変えない
     return fn(JSON.parse(JSON.stringify(state)));
   },
+  // 注射履歴の1件の日付。投与済みは投与日、見送りは定例日（無ければ予定日）。読めなければ ""（日付不明）
+  _histDate(r) {
+    const d = r.status === "administered" ? r.administeredAt : r.regularDate || r.scheduledAt;
+    return InjectionLogic.isYmd(d) ? d : "";
+  },
+  // 履歴の変化の判定用。在庫の「数える／数えない」（stockCount）は履歴の表示に関係しないので、含めない
+  _histKey(r) {
+    return JSON.stringify({ ...r, stockCount: undefined });
+  },
+  // 前回描いたときから、追加・変更された記録の月を開く（記録・修正・部位の記録のあとに、その月が見える）
+  _openChangedMonths(state) {
+    if (!this._histSnap) return;
+    for (const r of InjectionLogic.closed(state)) {
+      if (this._histSnap.get(String(r.id)) === this._histKey(r)) continue;
+      this._openMonths = MonthList.withMonth(this._openMonths, null, null, this._histDate(r).slice(0, 7));
+    }
+  },
   _commit(state) {
+    this._openChangedMonths(state);
     Storage.sortInjections(state);
     return Storage.save(state);
   },
@@ -295,11 +314,19 @@ const InjectionUI = {
         </li>`;
       })
       .join("");
+    // v35.1: 主表示（残り・使用・前回の投与・次回予定・投与部位・最終投与予定日）と警告は常に出す。内訳・説明・管理は「詳細・管理」の中
+    const countsHtml = adminList.length
+      ? StockUI._details(
+          "counts",
+          `投与記録ごとの数え方（${adminList.length}件）を確認・変更`,
+          `<p class="inj-sub"><strong>「数える／数えない」は、残り本数への算入だけを変えます。</strong>投与の履歴、前回の投与日、72時間の判定、次回の予定は変わりません。記録は消えません。</p>
+                 <ul class="inj-list">${toggleRows}</ul>`
+        )
+      : "";
     const stockCard = `
       <section class="card inj-card">
         <p class="card-title">${UI.lineIcon("injection")}注射の在庫</p>
         ${StockUI.summaryHtml(state)}
-        <p class="inj-sub">残りは、初期在庫に入庫と調整を足し、投与を記録した回数（1回につき1本）を引いて自動で計算します。予定の登録・打ち忘れ・見送り・曜日変更では減りません。履歴の修正・削除をすると、自動で計算し直されます。</p>
         ${
           stock.needsReview
             ? `<div class="inj-notice inj-notice-warn"><strong>在庫の確認が必要です。</strong><br />在庫の設定より前から、投与の記録があります。実際に使った分か、テスト用などの記録かは、アプリでは判別できません。確認が済むまで、次の記録は使用本数に数えず、残りは「要確認」にしています（初期在庫から自動で差し引いていません）。<br />「数える／数えない」は残り本数への算入だけを変える操作です。投与の履歴、前回の投与日、72時間の判定、次回の予定には影響しません。</div>
@@ -307,22 +334,13 @@ const InjectionUI = {
                <div class="inj-actions"><button class="btn-secondary" id="inj-stock-all-counts">すべて使用した分として数える</button><button class="btn-secondary" id="inj-stock-all-excluded">すべて数えない</button></div>`
             : ""
         }
-        ${StockUI.forecastHtml(state)}
-        ${StockUI.manageHtml(state)}
-        ${
-          adminList.length
-            ? `<details class="inj-details"><summary>投与記録ごとの数え方（${adminList.length}件）を確認・変更</summary>
-                 <p class="inj-sub"><strong>「数える／数えない」は、残り本数への算入だけを変えます。</strong>投与の履歴、前回の投与日、72時間の判定、次回の予定は変わりません。記録は消えません。</p>
-                 <ul class="inj-list">${toggleRows}</ul></details>`
-            : ""
-        }
+        ${StockUI.manageHtml(state, countsHtml)}
       </section>`;
 
-    // 履歴
+    // 注射履歴（月別。初期はすべて閉じる。新しい月が上）
     const closed = L.closed(state).slice().reverse();
-    const shown = closed.slice(0, this._historyLimit);
-    const rows = shown
-      .map((r) => {
+    this._histSnap = new Map(closed.map((r) => [String(r.id), this._histKey(r)]));
+    const rowHtml = (r) => {
         if (r.status === "administered") {
           const siteLabel = L.siteLabel(r.site); // 未記録・知らないIDは null（未記録として表示）
           return `<li class="inj-row" data-id="${r.id}">
@@ -342,13 +360,12 @@ const InjectionUI = {
             <div class="inj-row-sub">${this._skipLabel(r)}${r.comment ? `　${escapeHtml(r.comment)}` : ""}</div>
             <div class="inj-row-actions"><button class="btn-text" data-inj-delete="${r.id}">削除</button></div>
           </li>`;
-      })
-      .join("");
+    };
+    const groups = Calc.groupByMonth(closed.map((r) => ({ date: this._histDate(r), rec: r })));
     const historyCard = `
-      <section class="card inj-card">
-        <p class="card-title">${UI.lineIcon("records")}投与・見送りの履歴</p>
-        ${closed.length === 0 ? `<div class="placeholder-box">まだ記録がありません</div>` : `<ul class="inj-list">${rows}</ul>`}
-        ${closed.length > shown.length ? `<button class="btn-text" id="inj-more-btn">もっと見る（残り${closed.length - shown.length}件）</button>` : ""}
+      <section class="card inj-card" id="inj-history">
+        <p class="card-title">${UI.lineIcon("records")}注射履歴</p>
+        ${closed.length === 0 ? `<div class="placeholder-box">まだ記録がありません</div>` : MonthList.html(groups, this._openMonths, today, (g) => `<ul class="inj-list">${g.map((x) => rowHtml(x.rec)).join("")}</ul>`)}
       </section>`;
 
     el.innerHTML = `
@@ -395,6 +412,8 @@ const InjectionUI = {
   },
 
   _bind(state) {
+    // 注射履歴の月の開閉を覚える（描き直しても保つ。保存はしない）
+    MonthList.bind(document.getElementById("injection-root"), (open) => (this._openMonths = open));
     const on = (id, fn) => {
       const el = document.getElementById(id);
       if (el) el.addEventListener("click", fn);
@@ -411,10 +430,6 @@ const InjectionUI = {
     on("inj-weekday-btn2", () => this._openWeekdayChange());
     on("inj-basedose-btn", () => this._openBaseDose());
     on("inj-time-btn", () => this._openRegularTime(false));
-    on("inj-more-btn", () => {
-      this._historyLimit += 20;
-      this._reRender();
-    });
     on("inj-confirm-proposal-btn", () => {
       const p = InjectionLogic.suggestNext(state, this._now());
       if (p) this._openScheduleNext({ date: p.date, time: p.time || "", regularDate: p.regularDate, fromProposal: true });

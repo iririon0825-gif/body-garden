@@ -128,18 +128,75 @@ const StockUI = {
 
   // ============ 表示 ============
 
+  // v35.1: 在庫カードの主表示。残り・使用・前回の投与・次回予定・投与部位・最終投与予定日（現在庫）、
+  // 到着待ち（あるときだけ）と、常に出す警告（要確認・薬剤名が未設定・登録と記録の不一致）。
+  // 内訳・長い説明・管理の操作は detailHtml / manageHtml（詳細・管理）にある。
   summaryHtml(state) {
     const s = StockLogic.summary(state);
-    const parts = [`<p class="inj-big" id="stk-remaining">${s.needsReview ? "残り：要確認" : `残り ${s.remaining}本`}</p>`];
-    const adjust = s.adjusted !== 0 ? `　調整 ${s.adjusted > 0 ? "＋" : "−"}${Math.abs(s.adjusted)}本` : "";
-    parts.push(`<p class="inj-sub">初期在庫 ${s.initial}本　入庫 ${s.received}本${adjust}　使用済み ${s.used}本</p>`);
-    if (s.awaiting > 0) parts.push(`<p class="inj-sub">到着待ち ${s.awaiting}本（残りには含みません）</p>`);
-    if (!s.needsReview) {
-      const bd = StockLogic.breakdown(state);
-      if (bd.negative) parts.push(`<p class="inj-warn">在庫の登録と投与記録が合いません。内訳・入庫・投与記録を確認してください。</p>`);
-      parts.push(this._breakdownHtml(state, bd));
+    const parts = [
+      `<div class="stk-main"><p class="inj-big" id="stk-remaining">${s.needsReview ? "残り：要確認" : `残り ${s.remaining}本`}</p><p class="stk-used" id="stk-used">${s.needsReview ? "使用：要確認" : `使用 ${s.used}本`}</p></div>`,
+    ];
+    // 到着待ちは「残り」の直下（該当するときだけ）。残りには含めない
+    if (s.awaiting > 0) parts.push(`<p class="inj-sub stk-awaiting">到着待ち ${s.awaiting}本（残りには含みません）</p>`);
+    parts.push(this._factsHtml(state));
+    if (!s.needsReview && StockLogic.breakdown(state).negative) {
+      parts.push(`<p class="inj-warn">在庫の登録と投与記録が合いません。内訳・入庫・投与記録を確認してください。</p>`);
     }
     parts.push(this._unnamedHtml(state, s));
+    return parts.join("");
+  },
+
+  // 前回の投与・次回予定・投与部位・最終投与予定日。表示だけで、保存しない。薬剤名は推測せず、前回の記録の値をそのまま出す
+  _factsHtml(state) {
+    const L = InjectionLogic;
+    const now = this._now();
+    const fact = (label, value, id) => `<div class="stk-fact"${id ? ` id="${id}"` : ""}><dt>${label}</dt><dd>${value}</dd></div>`;
+    const sub = (t) => `<span class="stk-fact-sub">${t}</span>`;
+
+    const last = L.lastAdministered(state);
+    const lastText = last
+      ? `${this._name(state, last.productId)}　${this._dose(last.dose)}${sub(`（${this._date(last.administeredAt)}）`)}`
+      : `<span class="muted">投与の記録なし</span>`;
+
+    const h = L.homeSummary(state, now);
+    let next;
+    if (h.mode === "scheduled" || h.mode === "today") next = `${this._date(h.date)}　${h.time ? escapeHtml(h.time) : "時刻未設定"}`;
+    else if (h.mode === "proposal") next = `${this._date(h.date)}${sub("（提案・未確定）")}`;
+    else if (h.mode === "missed") {
+      // 記録のない回があっても、今後の予定が登録済みならそれを出す（「未設定」と言わない）
+      const fut = L.pendingFuture(state, h.today);
+      next = fut
+        ? `${this._date(fut.scheduledAt)}　${fut.scheduledTime ? escapeHtml(fut.scheduledTime) : "時刻未設定"}${sub("記録のない回があります")}`
+        : `<span class="muted">未設定</span>${sub(`${this._date(h.date)} の記録がありません`)}`;
+    }
+    else next = `<span class="muted">未設定</span>`;
+
+    const sug = L.suggestSite(state);
+    let site;
+    if (sug.reason === "ok") site = `次回候補：${escapeHtml(L.siteLabel(sug.site))}${sub(`（前回：${escapeHtml(L.siteLabel(sug.basisSite))}。目安です）`)}`;
+    else if (sug.reason === "basisSiteMissing") site = `<span class="muted">前回の部位が未記録のため、候補なし</span>`;
+    else site = `<span class="muted">投与の記録なし</span>`;
+
+    const f = StockLogic.forecast(state, now);
+    let end;
+    if (f.stop) end = `<span class="muted">試算できません</span>${sub(escapeHtml(f.stop.message))}${f.stop.code === "DOSE_UNCONFIRMED" && StockLogic.breakdown(state).doseReason !== "usageDose" ? sub("操作は「詳細・管理」の中にあります") : ""}`;
+    else if (f.current && f.current.ok) {
+      // 主表示の「残り」と食い違って読めないよう、試算に使った用量・本数と、含めなかった他の用量の在庫を併記する
+      const other = f.otherDosePens > 0 ? `。他の用量の在庫${f.otherDosePens}本は含みません` : "";
+      end = `<strong class="stk-date">${this._date(f.current.lastDate)}</strong>${sub(`${this._dose(f.doseMg)}・${f.current.pens}本で試算${other}`)}${sub("治療の終了日ではありません")}`;
+    }
+    else end = `<span class="muted">試算できません</span>${sub(escapeHtml(f.current ? f.current.message : ""))}`;
+
+    return `<dl class="stk-facts">${fact("前回の投与", lastText, "stk-last")}${fact("次回予定", next, "stk-next")}${fact("投与部位", site, "stk-site")}${fact("最終投与予定日（現在庫）", end, "stk-end")}</dl>`;
+  },
+
+  // 詳細・管理の中：初期在庫・入庫・調整・使用の内訳と、自動計算の説明
+  detailHtml(state) {
+    const s = StockLogic.summary(state);
+    const adjust = s.adjusted !== 0 ? `　調整 ${s.adjusted > 0 ? "＋" : "−"}${Math.abs(s.adjusted)}本` : "";
+    const parts = [`<p class="inj-sub">初期在庫 ${s.initial}本　入庫 ${s.received}本${adjust}　使用済み ${s.needsReview ? "要確認" : `${s.used}本`}</p>`];
+    if (!s.needsReview) parts.push(this._breakdownHtml(state, StockLogic.breakdown(state)));
+    parts.push(`<p class="inj-sub">残りは、初期在庫に入庫と調整を足し、投与を記録した回数（1回につき1本）を引いて自動で計算します。予定の登録・打ち忘れ・見送り・曜日変更では減りません。履歴の修正・削除をすると、自動で計算し直されます。</p>`);
     return parts.join("");
   },
 
@@ -223,7 +280,14 @@ const StockUI = {
     </li>`;
   },
 
-  manageHtml(state) {
+  // 詳細・管理の開閉は、画面を描き直しても閉じないよう、メモリにだけ持つ（保存しない）
+  _open: new Set(),
+  _details(key, summary, inner) {
+    return `<details class="inj-details" data-stk-open="${key}"${this._open.has(key) ? " open" : ""}><summary>${summary}</summary>${inner}</details>`;
+  },
+
+  // extraHtml: 詳細・管理の末尾に足す部品（投与記録ごとの数え方。ui-injection.js から渡す）
+  manageHtml(state, extraHtml) {
     const initial = state.injectionStock ? state.injectionStock.initialPens : null;
     const orders = StockLogic.orders(state).slice().sort((a, b) => b.id - a.id);
     const open = orders.filter((o) => StockLogic.awaitingPens(o) > 0);
@@ -238,27 +302,43 @@ const StockUI = {
         </li>`
       )
       .join("");
-    return `<div class="stk-manage">
-      <div class="inj-actions">
-        ${initial > 0 ? `<button class="btn-secondary" data-stk="opening">当初の${initial}本の内訳を${hasOpening ? "修正" : "設定"}<span class="stk-btn-note">（本数は増えません）</span></button>` : ""}
-        <button class="btn-primary" data-stk="add-order">追加の注文を登録</button>
-      </div>
-      ${open.length ? `<p class="stk-heading">到着待ちの注文</p><ul class="inj-list">${open.map((o) => this._orderHtml(state, o)).join("")}</ul>` : ""}
-      ${done.length ? `<details class="inj-details"><summary>到着待ちのない注文（${done.length}件）</summary><ul class="inj-list">${done.map((o) => this._orderHtml(state, o)).join("")}</ul></details>` : ""}
-      <details class="inj-details"><summary>在庫の調整（廃棄・数え違い）${adjustments.length ? `（${adjustments.length}件）` : ""}</summary>
-        <p class="inj-sub">破損や廃棄、数え違いで本数が合わないときに使います。入庫の入力誤りは、その入庫を取り消してください。</p>
+    const detail = `
+        ${this.detailHtml(state)}
+        ${this.forecastHtml(state)}
+        ${initial > 0 ? `<div class="inj-actions"><button class="btn-secondary" data-stk="opening">当初の${initial}本の内訳を${hasOpening ? "修正" : "設定"}<span class="stk-btn-note">（本数は増えません）</span></button></div>` : ""}
+        ${done.length ? this._details("history", `購入履歴（${done.length}件）`, `<ul class="inj-list">${done.map((o) => this._orderHtml(state, o)).join("")}</ul>`) : ""}
+        ${this._details(
+          "adjust",
+          `在庫の調整（廃棄・数え違い）${adjustments.length ? `（${adjustments.length}件）` : ""}`,
+          `<p class="inj-sub">破損や廃棄、数え違いで本数が合わないときに使います。入庫の入力誤りは、その入庫を取り消してください。</p>
         <div class="inj-actions"><button class="btn-secondary" data-stk="add-adjust">調整を登録</button></div>
-        ${adjustmentRows ? `<ul class="stk-receipts">${adjustmentRows}</ul>` : ""}
-      </details>
-      <details class="inj-details"><summary>薬剤名</summary>
-        <p class="inj-sub">処方された薬剤名は、ご自身で登録してください。投与の画面では、前回と同じ用量のとき、前回の薬剤名を選んだ状態で開きます。違う場合は選び直してください。</p>
+        ${adjustmentRows ? `<ul class="stk-receipts">${adjustmentRows}</ul>` : ""}`
+        )}
+        ${this._details(
+          "names",
+          "薬剤名",
+          `<p class="inj-sub">処方された薬剤名は、ご自身で登録してください。投与の画面では、前回と同じ用量のとき、前回の薬剤名を選んだ状態で開きます。違う場合は選び直してください。</p>
         <p class="inj-hint">${this._COUNT_NOTE}</p>
-        <div class="inj-actions"><button class="btn-secondary" data-stk="products">薬剤名の登録</button><button class="btn-secondary" data-stk="link">投与記録の薬剤名</button></div>
-      </details>
+        <div class="inj-actions"><button class="btn-secondary" data-stk="products">薬剤名の登録</button><button class="btn-secondary" data-stk="link">投与記録の薬剤名</button></div>`
+        )}
+        ${extraHtml || ""}`;
+    return `<div class="stk-manage">
+      <div class="inj-actions"><button class="btn-primary" data-stk="add-order">追加購入を登録</button></div>
+      ${open.length ? `<p class="stk-heading">到着待ちの注文</p><ul class="inj-list">${open.map((o) => this._orderHtml(state, o)).join("")}</ul>` : ""}
+      ${this._details("detail", "詳細・管理", detail)}
     </div>`;
   },
 
   bind(state) {
+    // 詳細・管理の開閉を覚える（描いた直後に届く toggle は、状態が変わっていないので無視する）
+    document.querySelectorAll("details[data-stk-open]").forEach((d) =>
+      d.addEventListener("toggle", () => {
+        const key = d.dataset.stkOpen;
+        if (d.open === this._open.has(key)) return;
+        if (d.open) this._open.add(key);
+        else this._open.delete(key);
+      })
+    );
     const handlers = {
       opening: () => this._openOpening(state),
       "add-order": () => this._openOrder(state, null),

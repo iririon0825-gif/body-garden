@@ -219,7 +219,8 @@ test("画面: 当初の内訳（本数は増えない）と追加の注文は別
   order(S, s, { productId: p.id, vendor: "<b>店</b>", memo: "<script>" });
   const html = ui.manageHtml(s) + ui.summaryHtml(s);
   assert.match(html, /当初の24本の内訳を修正<span class="stk-btn-note">（本数は増えません）/);
-  assert.match(html, /追加の注文を登録/);
+  assert.match(html, /追加購入を登録/);
+  assert.doesNotMatch(html, /追加の注文を登録/);
   assert.doesNotMatch(html, /<img|<script|<b>店/);
   assert.match(html, /&lt;img/);
 });

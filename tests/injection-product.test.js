@@ -182,7 +182,7 @@ test("在庫カード: 投与がすべて設定済みで在庫側が未設定な
   const s = withOpening(env, S);
   const p = product(S, s, "薬A");
   name(s, s.injections.map((r) => r.administeredAt), p.id);
-  let html = ui.summaryHtml(s);
+  let html = ui.summaryHtml(s) + ui.detailHtml(s);
   assert.match(html, /薬剤別の残り：未確定/);
   assert.match(html, /在庫（内訳・注文・調整）の薬剤名を確認してください/);
   assert.doesNotMatch(html, /薬剤名を設定</);

@@ -41,30 +41,33 @@ test("月ごとに分ける: 新しい順。年をまたいでも正しい。月
   assert.deepEqual(clone(Calc.groupByMonth([])), []);
 });
 
-test("最初に開く月: 当月があれば当月、無ければ最新の月。未来の記録があっても当月を開く", () => {
-  const { Calc } = loadUi();
-  const g = Calc.groupByMonth(rows("2027-01-05", "2026-12-05", "2026-11-05"));
-  assert.equal(Calc.initialOpenMonth(g, "2026-12-10"), "2026-12");
-  assert.equal(Calc.initialOpenMonth(g, "2027-03-01"), "2027-01");
-  assert.equal(Calc.initialOpenMonth([], "2026-12-10"), null);
+test("v35.1: 日付が読めない記録は「日付不明」にまとめて末尾に置く。同じ日付は渡された順のまま", () => {
+  const { Calc, M } = loadUi();
+  const g = Calc.groupByMonth([{ date: "" }, { date: "2026-12-05", n: 1 }, { date: undefined }, { date: "2026-12-05", n: 2 }, { date: "abc" }]);
+  assert.deepEqual(clone(g.map((x) => x.month)), ["2026-12", ""]);
+  assert.deepEqual(clone(g[0].rows.map((r) => r.n)), [1, 2]);
+  assert.equal(g[1].rows.length, 3);
+  assert.match(M.html(g, new Set([""]), "2026-12-10", () => ""), /<details class="month-group" data-month="" open><summary>日付不明（3件）<\/summary>/);
+  assert.equal(Calc.initialOpenMonth, undefined, "当月・最新月を自動で開く仕組みは無い");
 });
 
-test("折りたたみ: 見出しは「年月（件数）」。開閉していなければ初期の月だけ、開閉した後はその状態", () => {
+test("折りたたみ: 見出しは「年月（件数）」。開閉していなければすべて閉じる（当月も開かない）、開閉した後はその状態", () => {
   const { Calc, M } = loadUi();
   const g = Calc.groupByMonth(rows("2027-01-05", "2026-12-05", "2026-12-06"));
   const html = M.html(g, null, "2026-12-10", () => "");
   assert.match(html, /<summary>2027年1月（1件）<\/summary>/);
   assert.match(html, /<summary>2026年12月（2件）<\/summary>/);
-  assert.deepEqual(openMonthsIn(html), ["2026-12"]);
+  assert.deepEqual(openMonthsIn(html), [], "初期はすべて閉じる");
   assert.deepEqual(openMonthsIn(M.html(g, new Set(["2027-01"]), "2026-12-10", () => "")), ["2027-01"]);
   assert.deepEqual(openMonthsIn(M.html(g, new Set(), "2026-12-10", () => "")), [], "すべて閉じた状態は保つ");
 });
 
-test("折りたたみ: 月を開くとき、まだ開閉していなければ初期の月も開いたままにする", () => {
+test("折りたたみ: 月を開くとき、指定した月だけを開く。いま開いている月はそのまま", () => {
   const { Calc, M } = loadUi();
   const g = Calc.groupByMonth(rows("2026-12-05", "2026-11-05"));
-  assert.deepEqual([...M.withMonth(null, g, "2026-12-10", "2026-11")].sort(), ["2026-11", "2026-12"]);
+  assert.deepEqual([...M.withMonth(null, g, "2026-12-10", "2026-11")], ["2026-11"], "当月を一緒に開かない");
   assert.deepEqual([...M.withMonth(new Set(), g, "2026-12-10", "2026-11")], ["2026-11"]);
+  assert.deepEqual([...M.withMonth(new Set(["2026-12"]), g, "2026-12-10", "2026-11")].sort(), ["2026-11", "2026-12"]);
 });
 
 test("折りたたみ: 本人の開閉だけを知らせる（描いた直後の toggle は無視する）", () => {
@@ -108,12 +111,14 @@ test("体重の保存: 保存した日付の月を開く", () => {
   env.get("Storage").save = () => true;
   env.get("Logic").afterWeightSave = () => [];
   R.render(s);
+  R._openMonths = new Set(["2026-10"]); // 本人が開いていた月
   el("weight-date").value = "2026-08-15";
   el("weight-value").value = "66.5";
   R._handleSave(s);
   assert.ok(R._openMonths.has("2026-08"));
-  assert.ok(R._openMonths.has("2026-10"), "最初に開いていた月も開いたまま");
+  assert.ok(R._openMonths.has("2026-10"), "開いていた月も開いたまま");
   assert.match(el("records-root").innerHTML, /data-month="2026-08" open/);
+  assert.ok(!/data-month="2026-09" open/.test(el("records-root").innerHTML), "ほかの月は閉じたまま");
 });
 
 // ---------- 体組成の記録一覧 ----------
@@ -135,22 +140,22 @@ test("体組成の履歴: 件数を省くと全件。21件を超えても全部�
   C.render(s);
   assert.match(html(), /体組成の記録（全25件）/);
   assert.equal((html().match(/data-comp-detail=/g) || []).length, 25);
-  assert.deepEqual(openMonthsIn(html()), ["2026-12"]);
+  assert.deepEqual(openMonthsIn(html()), [], "初期はすべて閉じる");
 });
 
-test("体組成の削除: 削除した月は開いたまま", () => {
+test("体組成の削除: 削除した月は開いたまま（ほかの月は開かない）", () => {
   const { s, C, html } = compositionSetup([...comps("2026-11", 3), ...comps("2026-12", 3)]);
   C._delete(s, "2026-11-02");
-  assert.deepEqual(openMonthsIn(html()).sort(), ["2026-11", "2026-12"]);
+  assert.deepEqual(openMonthsIn(html()), ["2026-11"]);
   assert.match(html(), /2026年11月（2件）/);
 });
 
-test("体組成の削除: 月が0件になれば月ごと消える。開いた月が無くなれば初期の月を開く", () => {
+test("体組成の削除: 月が0件になれば月ごと消える。開いた月が無くなっても、ほかの月を勝手に開かない", () => {
   const { s, C, html } = compositionSetup([...comps("2026-10", 2), ...comps("2026-11", 1)]);
   C._openMonths = new Set(["2026-11"]);
   C._delete(s, "2026-11-01");
   assert.doesNotMatch(html(), /2026年11月/);
-  assert.deepEqual(openMonthsIn(html()), ["2026-10"]);
+  assert.deepEqual(openMonthsIn(html()), []);
 });
 
 test("体組成の削除: 他に開いている月があれば、その状態を保つ", () => {
@@ -176,7 +181,7 @@ test("体組成の取り込み: 保存した測定日の月を開く。体重も
   d.ack = true;
   assert.equal(d.weight, "set");
   C._save(s);
-  assert.deepEqual(openMonthsIn(html()).sort(), ["2026-10", "2026-12"]);
+  assert.deepEqual(openMonthsIn(html()), ["2026-10"], "保存した測定日の月だけが開く");
   assert.ok(R._openMonths.has("2026-10"));
 });
 
