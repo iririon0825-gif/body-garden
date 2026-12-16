@@ -108,7 +108,13 @@ const PROTECTED = {
 };
 
 test("変更範囲の外は v35.1 のまま: Apps Script・保存・バックアップ・同期・注射・在庫・Protein のロジック・記録タブの月経（差分0）", () => {
-  for (const [f, h] of Object.entries(PROTECTED)) assert.equal(sha(read(f)), h, `${f} は変更しない`);
+  // v35.3（承認済み）: injection-logic.js と ui-injection.js は、目印（v35.3+ 〜 v35.3-）で囲んだ追加だけ。
+  //   取り除くと v35.1 と完全に同じ（ui-injection.js は、履歴の行に差し込んだ ${revert} も取り除く）
+  const added = (f) =>
+    f === "js/injection-logic.js" || f === "js/ui-injection.js"
+      ? lf(read(f)).replace(/^[ \t]*\/\/ v35\.3\+\n[\s\S]*?^[ \t]*\/\/ v35\.3-\n/gm, "").replace("${revert}", "")
+      : read(f);
+  for (const [f, h] of Object.entries(PROTECTED)) assert.equal(sha(added(f)), h, `${f} は変更しない`);
   assert.deepEqual(fs.readdirSync(path.join(ROOT, "apps-script")).sort(), ["Code.gs", "appsscript.json"]);
 });
 
@@ -128,12 +134,12 @@ test("schema は 8、バックアップ形式は 1 のまま。新しい localSt
 
 // ---------- 版番号の整合・読み込み ----------
 
-test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 35.2 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
+test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 35.3 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
   const html = read("index.html");
-  assert.match(html, /<meta name="app-version" content="35\.2"/);
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "35\.2";/);
-  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v35\.2";/);
-  for (const f of ["done-logic", "ui-done", "ui-cycle-home"]) assert.equal([...html.matchAll(new RegExp(`js/${f}\\.js\\?t=\\d+`, "g"))].length, 1, f);
+  assert.match(html, /<meta name="app-version" content="35\.3"/);
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "35\.3";/);
+  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v35\.3";/);
+  for (const f of ["done-logic", "ui-done", "ui-cycle-home", "ui-injection-done"]) assert.equal([...html.matchAll(new RegExp(`js/${f}\\.js\\?t=\\d+`, "g"))].length, 1, f);
   // 読み込み順：どれも実行時に参照するだけ（読み込み時に呼ばない）ので、app.js より前に揃っていればよい
   const pos = (f) => html.indexOf(`js/${f}.js`);
   for (const f of ["done-logic", "ui-done", "ui-cycle-home", "cycle-logic"]) assert.ok(pos(f) > 0 && pos(f) < pos("app"), f);

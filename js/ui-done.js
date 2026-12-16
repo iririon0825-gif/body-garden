@@ -1,7 +1,7 @@
 // Body Garden — 「✓ Recorded／Undo」の表示部品（表示のみ。データには触れない）
 //
 // 共通化するのは操作体験（表示・フィードバック・アクセシビリティ）。記録できる条件や取り消しの中身は、各機能の adapter が持つ。
-// v35.2 は月経が使う範囲（Recorded の行・Undo の押下・操作後のフィードバック）。確認画面の骨組み・DONE! ボタンは v35.3 で足す。
+// Recorded の行・Undo の押下・操作後のフィードバックを、月経と注射で使う。注射の DONE! ボタンと確認画面は ui-injection-done.js が持つ。
 
 const DoneUI = {
   UNDO_MESSAGES: {
@@ -9,6 +9,14 @@ const DoneUI = {
     READ_ONLY: "いまは変更を保存できません。",
     CHANGED: "記録が変わったため、取り消せません。記録タブの履歴から直してください。",
     SAVE_FAILED: "保存できませんでした。何も変更していません。",
+  },
+
+  // 取り消しを案内する先は機能ごとに違う。指定の無い組み合わせは、上の UNDO_MESSAGES を使う
+  KIND_MESSAGES: {
+    injection: {
+      EXPIRED: "取り消せる時間（10分）を過ぎました。注射タブの履歴の「予定に戻す」または「修正」を使ってください。",
+      CHANGED: "記録が変わったため、取り消せません。注射タブの履歴の「予定に戻す」または「修正」を確認してください。",
+    },
   },
 
   // 「✓ Recorded」と Undo。kind は Undo ボタンに持たせる（data-done-undo）。note は1行の補足（任意）
@@ -29,8 +37,9 @@ const DoneUI = {
     return message ? `<p class="done-feedback" role="status" aria-live="polite">${escapeHtml(message)}</p>` : "";
   },
 
-  undoMessage(code) {
-    return this.UNDO_MESSAGES[code] || this.UNDO_MESSAGES.SAVE_FAILED;
+  undoMessage(code, kind) {
+    const own = this.KIND_MESSAGES[kind];
+    return (own && own[code]) || this.UNDO_MESSAGES[code] || this.UNDO_MESSAGES.SAVE_FAILED;
   },
 
   // root 内の Undo ボタンに handler(kind) を結びつける

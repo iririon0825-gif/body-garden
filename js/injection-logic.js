@@ -1039,4 +1039,48 @@ const InjectionLogic = {
     state.injectionSchedule = { ...sch, baseDoseMg };
     return { ok: true };
   },
+  // v35.3+
+
+  // ============ 投与を取り消して予定に戻す ============
+  // 予定から作られた最新の投与記録だけを、既存の項目だけで予定に戻す（新しい保存項目は無い）。
+  // 使えない理由のコードを返す（使えるときは null）。画面は、ボタンを出すかどうかにも同じ判定を使う。
+  revertBlock(state, id) {
+    const rec = state.injections.find((r) => String(r.id) === String(id));
+    if (!rec || rec.status !== "administered" || !this.isYmd(rec.scheduledAt)) return "NOT_REVERTIBLE";
+    // 予定日より後の投与は makeup に変わっていて、元の種別を復元できないので対象外
+    if (rec.kind !== "regular" && rec.kind !== "oneOffChange") return "NOT_REVERTIBLE";
+    // 投与のあとで定例の曜日・時刻を変えた記録は、古い定例のままの予定になるので戻せない
+    const regular = this.schedule(state).regular;
+    if (rec.scheduleVersionId === null || rec.scheduleVersionId === undefined || !regular || rec.scheduleVersionId !== regular.id) return "SCHEDULE_CHANGED";
+    const closed = this.closed(state);
+    if (closed[closed.length - 1] !== rec) return "NOT_LATEST";
+    const key = rec.regularDate || rec.scheduledAt;
+    // 実施日の順で最後でも、より後の回が記録済みなら戻さない（実施日を修正・遡って入力した場合。手前の予定が孤立する）
+    if (closed.some((o) => (o.regularDate || o.scheduledAt || "") > key)) return "NOT_LATEST";
+    if (closed.some((o) => o !== rec && (o.regularDate || o.scheduledAt) === key)) return "DUPLICATE_ROUND";
+    if (state.injections.some((r) => r.status === "scheduled")) return "HAS_SCHEDULED";
+    return null;
+  },
+  // 戻り値: { ok: true, record, wasCounted }。条件を満たさないときは、何も変えずに失敗を返す
+  applyRevertAdministration(state, id, now) {
+    const block = this.revertBlock(state, id);
+    if (block === "HAS_SCHEDULED") return this._fail(block, "先に次回の予定を取り消してください。");
+    if (block) return this._fail(block, "この記録は、予定に戻せません。直す場合は「修正」を使ってください。");
+    const rec = state.injections.find((r) => String(r.id) === String(id));
+    const wasCounted = StockLogic.isCounted(rec);
+    Object.assign(rec, {
+      status: "scheduled",
+      administeredAt: null,
+      administeredTime: null,
+      dose: null,
+      doseConfirmedDifferent: false,
+      skipReason: null,
+      stockCount: null,
+      site: null,
+      productId: null,
+      updatedAt: this._stamp(now),
+    });
+    return { ok: true, record: rec, wasCounted };
+  },
+  // v35.3-
 };

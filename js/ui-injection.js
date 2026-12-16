@@ -343,13 +343,18 @@ const InjectionUI = {
     const rowHtml = (r) => {
         if (r.status === "administered") {
           const siteLabel = L.siteLabel(r.site); // 未記録・知らないIDは null（未記録として表示）
+        // v35.3+
+        // 「予定に戻す」は、予定から作られた最新の記録だけに出す（次の予定があるときは、押すと取り消すよう案内する）
+        const block = L.revertBlock(state, r.id);
+        const revert = block === null || block === "HAS_SCHEDULED" ? `<button class="btn-text" data-inj-revert="${r.id}">予定に戻す</button>` : "";
+        // v35.3-
           return `<li class="inj-row" data-id="${r.id}">
             <div class="inj-row-main">
               <span class="inj-row-date">${this._dl(r.administeredAt, today)} ${r.administeredTime ? escapeHtml(r.administeredTime) : "<span class='muted'>時刻不明</span>"}</span>
               <span class="inj-row-label">投与 ${typeof r.dose === "number" ? r.dose + "mg" : "—"}</span>
             </div>
             <div class="inj-row-sub">${this._kindLabel(r, today)}${r.scheduledAt && r.scheduledAt !== r.administeredAt ? `　予定 ${this._dl(r.scheduledAt, today)}` : ""}　部位：${siteLabel ? escapeHtml(siteLabel) : "<span class='muted'>未記録</span>"}${r.comment ? `　${escapeHtml(r.comment)}` : ""}</div>
-            <div class="inj-row-actions"><button class="btn-text" data-inj-site="${r.id}">${siteLabel ? "部位を変更" : "部位を記録"}</button><button class="btn-text" data-inj-edit="${r.id}">修正</button><button class="btn-text" data-inj-delete="${r.id}">削除</button></div>
+            <div class="inj-row-actions"><button class="btn-text" data-inj-site="${r.id}">${siteLabel ? "部位を変更" : "部位を記録"}</button><button class="btn-text" data-inj-edit="${r.id}">修正</button>${revert}<button class="btn-text" data-inj-delete="${r.id}">削除</button></div>
           </li>`;
         }
         return `<li class="inj-row inj-row-skipped" data-id="${r.id}">
@@ -479,6 +484,9 @@ const InjectionUI = {
     document.querySelectorAll("[data-inj-cancel-id]").forEach((b) => b.addEventListener("click", () => this._confirmCancel(b.dataset.injCancelId)));
     document.querySelectorAll("[data-inj-edit]").forEach((b) => b.addEventListener("click", () => this._openAdminister({ editId: b.dataset.injEdit })));
     document.querySelectorAll("[data-inj-site]").forEach((b) => b.addEventListener("click", () => this._openSetSite(b.dataset.injSite)));
+    // v35.3+
+    document.querySelectorAll("[data-inj-revert]").forEach((b) => b.addEventListener("click", () => this._confirmRevert(b.dataset.injRevert)));
+    // v35.3-
     document.querySelectorAll("[data-inj-delete]").forEach((b) => b.addEventListener("click", () => this._confirmDeleteHistory(b.dataset.injDelete)));
   },
 
@@ -529,6 +537,43 @@ const InjectionUI = {
     else if (extraHtml) this._info("一部を記録できませんでした", extraHtml);
   },
 
+  // v35.3+
+  // ============ 投与を取り消して予定に戻す（履歴の行から） ============
+  _confirmRevert(id) {
+    if (!this._writable()) return;
+    const state = UI.state;
+    const L = InjectionLogic;
+    const block = L.revertBlock(state, id);
+    if (block) {
+      return this._info("予定に戻せません", block === "HAS_SCHEDULED" ? "先に次回の予定を取り消してください。" : "この記録は、予定に戻せません。直す場合は「修正」を使ってください。");
+    }
+    const counted = StockLogic.isCounted(state.injections.find((r) => String(r.id) === String(id)));
+    this._confirm({
+      title: "投与を取り消して予定に戻します",
+      body: `投与の記録（日時・用量・部位・薬剤名）が消え、予定に戻ります。${counted ? "在庫が1本戻ります。" : ""}<br />日時・用量・部位・薬剤名を直したいだけなら「修正」を使ってください。`,
+      okLabel: "予定に戻す",
+      onOk: () => this._revert(id),
+    });
+  },
+  // 保存に失敗したら、戻す前の状態に戻す（_finish は画面の変更を残すので、ここでは使わない）
+  _revert(id) {
+    if (!this._writable()) return;
+    const state = UI.state;
+    const before = JSON.stringify({ injections: state.injections, injectionSchedule: state.injectionSchedule });
+    const r = InjectionLogic.applyRevertAdministration(state, id, this._now());
+    if (!r.ok) return this._info("予定に戻せません", escapeHtml(r.message));
+    const saved = this._commit(state);
+    if (!saved) {
+      const b = JSON.parse(before);
+      state.injections = b.injections;
+      state.injectionSchedule = b.injectionSchedule;
+    }
+    this._close();
+    this._reRender();
+    if (!saved) this._info("保存できませんでした", "保存できませんでした。何も変更していません。");
+  },
+
+  // v35.3-
   // ============ 次回予定の登録・確定 ============
   // opts: { date, time, regularDate, fromProposal }。提案の確定も、見送り後の手動登録も、本人の操作でここを通る
   // 「次の定例まで72時間未満」の確認は、警告とチェックボックスを表示し続け、チェックが入ったときだけ確定できる。
@@ -703,6 +748,9 @@ const InjectionUI = {
     const longGap = L.isLongGap(state, today);
     const confirm = { dose: false, interval: false };
     const context = [];
+    // v35.3+
+    if (opts.fromDone) context.push("確認画面で選んだ用量・部位・薬剤名は引き継がれていません。ここで確かめてから記録してください。");
+    // v35.3-
     if (editing) context.push("実施日・時刻・用量・薬剤名・部位・メモを修正します。予定日や定例日は変わりません。");
     else if (opts.regularDate) context.push(`打ち忘れの回（${this._dl(opts.regularDate, today)}）の臨時投与として記録します。定例の投与曜日は変わりません。`);
     if (longGap && !editing) context.push("前回の投与記録から28日以上あいているため、用量は自動では選びません。処方元の指示を確認してください。");
@@ -889,6 +937,9 @@ const InjectionUI = {
         if (!sr.ok) failed.push(`${InjectionLogic.formatShortDate(s.regularDate, today)}：${sr.message}`);
       }
       this._finish(failed.length ? `投与は記録しましたが、次の回を見送りとして記録できませんでした。<br />${failed.map((f) => escapeHtml(f)).join("<br />")}` : "");
+      // v35.3+
+      if (opts.fromDone) UI.renderHome(); // HOME の確認画面から開いたときは、HOME も描き直す
+      // v35.3-
     });
     renderSite();
     renderProduct();

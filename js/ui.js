@@ -357,6 +357,7 @@ const UI = {
           <img class="injection-vase" src="${IMAGE_ASSETS.decoInjectionVase}" alt="" onerror="this.remove()" />
           <p class="card-title">${this.lineIcon("injection")}<span class="t-en">NEXT INJECTION</span><span class="t-jp">次回の注射</span></p>
           ${typeof InjectionUI !== "undefined" ? InjectionUI.homeCardInnerHtml(this.state) : ""}
+          ${typeof InjectionDoneUI !== "undefined" ? InjectionDoneUI.cardInnerHtml(this.state) : ""}
         </section>
 
         ${this._goalStatusCardHtml()}
@@ -377,6 +378,7 @@ const UI = {
     this._bindAchievementBannerButtons();
     ProteinHomeUI.bindCard(this.state);
     if (typeof InjectionUI !== "undefined") InjectionUI.bindHomeCard();
+    if (typeof InjectionDoneUI !== "undefined") InjectionDoneUI.bindCard(this.state);
     if (typeof ConditionUI !== "undefined") ConditionUI.bindHomeCard();
     if (typeof CycleHomeUI !== "undefined") CycleHomeUI.bindCard(this.state);
   },
