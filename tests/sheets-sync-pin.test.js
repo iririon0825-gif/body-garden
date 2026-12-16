@@ -10,7 +10,10 @@ const path = require("node:path");
 const vm = require("node:vm");
 const nodeCrypto = require("node:crypto");
 const { loadEnv, sampleState, exportText } = require("./helpers");
-const { readable, loadAppsScript, ENDPOINT, CONN_KEY } = require("./sheets-helpers");
+const { readable, loadAppsScript: loadCurrentAppsScript, ENDPOINT, CONN_KEY } = require("./sheets-helpers");
+// v35.4: ここは「上書き保護を入れる前の受け皿（v35.3 の Code.gs）」に対する確認。Apps Script を更新する前や、
+// 旧版へ戻した場合に、新しいアプリがこれまでどおり動くこと。保護ありの受け皿の確認は sync-guard.test.js。
+const loadAppsScript = (o = {}) => loadCurrentAppsScript({ ...o, file: "tests/fixtures/code-v35.3.gs" });
 
 const NEW_FILE = path.join(__dirname, "..", "js", "sheets-sync.js");
 const OLD_FILE = path.join(__dirname, "fixtures", "sheets-sync-v35.0.js"); // v35.0 の端末コード

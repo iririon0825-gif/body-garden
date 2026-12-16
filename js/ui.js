@@ -381,6 +381,7 @@ const UI = {
     if (typeof InjectionDoneUI !== "undefined") InjectionDoneUI.bindCard(this.state);
     if (typeof ConditionUI !== "undefined") ConditionUI.bindHomeCard();
     if (typeof CycleHomeUI !== "undefined") CycleHomeUI.bindCard(this.state);
+    if (typeof HomeNotice !== "undefined") HomeNotice.update(); // v35.4: 異常があるときだけ、最上部に知らせを足す
   },
 
   // 体重グラフの表示期間切替。状態はメモリ上のみ（保存データには書かない）

@@ -964,6 +964,10 @@ const Backup = {
 
     // schemaVersion を先頭に置いて保存する（Storage.save の版の判定が先頭の項目を見るため）
     const json = JSON.stringify({ schemaVersion: newState.schemaVersion, ...newState });
+    // v35.4+
+    // 復元した内容は、確認なしに Sheets を置き換えない（書き込みの前に切る）
+    if (typeof SheetsSync !== "undefined") SheetsSync.cutLineage();
+    // v35.4-
     try {
       localStorage.setItem(key, json);
       const back = localStorage.getItem(key);
@@ -1056,6 +1060,9 @@ const Backup = {
       this._restorePre(preSnap);
       return { ok: false, code: "PRE_RESTORE_FAILED", message: "入れ替えの準備に失敗しました（保存領域の不足など）。何も変更していません。", rolledBack: false };
     }
+    // v35.4+
+    if (typeof SheetsSync !== "undefined") SheetsSync.cutLineage();
+    // v35.4-
     try {
       localStorage.setItem(key, preRaw);
       if (localStorage.getItem(key) !== preRaw) throw new Error("書き込み内容が一致しません");

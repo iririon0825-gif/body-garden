@@ -11,6 +11,9 @@
 // - 確認できていない同じ内容を無限に送り直さないよう、回数（MAX_ATTEMPTS）と間隔（RETRY_WAIT_MS）に上限を置く。
 // - 送るスナップショットには、内容を保存した時刻から作る世代（snapshotCreatedAt。端末内で単調に増え、再送しても同じ）を付ける。
 //   サーバーは、いま保存されている世代より古いものでは latest_snapshot を上書きしない。
+// - 上書き保護（v35.4）: この端末が知っている内容（base＝確認できた内容、sent＝送ったが確認できていない内容。どれも ui を除く
+//   SHA-256）を送り、サーバーは、いまの内容がそのどれかのときだけ書く。違えば書かず（base_mismatch）、自動送信を止める。
+//   復元・復元前に戻す・初期状態の作り直しでは、この「知っている内容」を捨てる（cutLineage）。
 // - 接続キー・エンドポイントはこの端末の localStorage にだけ置く（ソース・バックアップJSONには含めない。URLにも入れない）。
 //   メインの state（bodyGarden.state）には何も足さない。
 // - スナップショットは、最上位キーごとに canonical JSON（キー順を固定）へ直して 35,000 文字以下に分割する。
@@ -28,6 +31,13 @@ const SheetsSync = {
   MAX_ATTEMPTS: 5,
   RETRY_WAIT_MS: [60 * 1000, 5 * 60 * 1000, 30 * 60 * 1000, 2 * 60 * 60 * 1000],
   CLOCK_TOLERANCE_MS: 5 * 60 * 1000,
+  GUARD_VERSION: 2,
+  MAX_SENT: 20,
+  SHA_PATTERN: /^[0-9a-f]{64}$/,
+  // 相手側の情報を返し、利用者の確認が必要になる拒否
+  CONFLICT_CODES: ["base_mismatch", "unknown_generation", "unknown_schema_floor"],
+  // サーバーが書き込みの前に断るコード。これ以外（internal・bad_response・http_5xx など）は、書き込んだ後にも返りうる
+  PRE_WRITE_CODES: ["base_mismatch", "stale_snapshot", "schema_downgrade", "unknown_schema_floor", "unknown_generation", "base_required", "unauthorized", "not_configured", "bad_body", "bad_json", "bad_version", "bad_guard", "bad_snapshot_created_at", "future_snapshot", "bad_sha", "bad_latest_record_date", "bad_rows", "bad_key", "bad_chunk", "bad_chunk_number", "bad_chunk_json", "chunk_mismatch", "chunk_missing", "no_schema_version", "schema_mismatch", "hash_mismatch", "busy", "archive_failed"],
   // 個人の記録を送るので、送信先は Apps Script の公開URLだけに限る（貼り間違い・書き換えで別のホストへ送らない）
   ENDPOINT_PATTERN: /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/,
   TOP_KEY_PATTERN: /^[A-Za-z][A-Za-z0-9_]{0,63}$/,
@@ -50,6 +60,12 @@ const SheetsSync = {
     pin: "bodyGarden.meta.sheets.pin", // v35.0.1: 世代ごとに固定した ui（{gen, ui} または {gen, noUi:true}）
     written: "bodyGarden.meta.sheets.written", // v35.0.1: サーバーが新しく書いたと応答した {at: syncedAt, gen}
     errorInfo: "bodyGarden.meta.sheets.errorInfo", // v35.0.1: lastError の対象 {gen, code, uiUnknown}
+    base: "bodyGarden.meta.sheets.base", // v35.4: Sheets にあると確認できた内容（ui を除く SHA-256）。"none"＝知っている内容が無い
+    sent: "bodyGarden.meta.sheets.sent", // v35.4: 送ったが確認できていない内容の SHA（送った順の配列）
+    epoch: "bodyGarden.meta.sheets.epoch", // v35.4: 復元などで変わる番号。送信中に変わったら、その応答で base を戻さない
+    conflict: "bodyGarden.meta.sheets.conflict", // v35.4: 上書きを断られたときの相手側の情報。ある間は自動送信を止める
+    guard: "bodyGarden.meta.sheets.guard", // v35.4: "1"＝受け皿が上書き保護に対応／"0"＝未対応
+    noticeSeen: "bodyGarden.meta.sheets.noticeSeen", // v35.4: HOME の知らせを閉じた異常。表示にだけ使う
   },
 
   _timer: null,
@@ -61,6 +77,7 @@ const SheetsSync = {
   _viewSha: null, // v35.0.1: 表示の根拠にする、いまの内容の SHA（ui を除く）。まだ計算していなければ null
   _viewCount: -1, // v35.0.1: _viewSha が、何回目の保存までを反映しているか
   onChange: null, // v35.0.1: 状態が変わったときの連絡先（設定画面の状態表示を描き直す）
+  onNotice: null, // v35.4: 同じく、HOME の知らせを描き直す連絡先
 
   _viewProblem: null, // v35.0.1: 状態を確かめられない理由（"noData" / "unreadable"）。確かめられたら null
   _setView(sha, count, reason = "sync") {
@@ -72,6 +89,13 @@ const SheetsSync = {
         this.onChange(reason);
       } catch (_) {
         // 表示の失敗で同期を止めない
+      }
+    }
+    if (typeof this.onNotice === "function") {
+      try {
+        this.onNotice();
+      } catch (_) {
+        // 同上
       }
     }
   },
@@ -121,8 +145,52 @@ const SheetsSync = {
     return this.getConfig().enabled && this.isConfigured();
   },
 
+  // ---------- 知っている内容（上書き保護の根拠） ----------
+
+  // 以前の版から引き継ぐ。base が無いときだけ、確認できた内容（confirmedSha）と送信中だった内容を使う
+  _initLineage() {
+    if (this._get(this.META.base) !== null) return;
+    const confirmed = this._get(this.META.confirmedSha);
+    this._set(this.META.base, confirmed && this.SHA_PATTERN.test(confirmed) ? confirmed : "none");
+    const attempted = this._get(this.META.attemptSha);
+    if (attempted && this.SHA_PATTERN.test(attempted)) this._addSent(attempted);
+  },
+
+  _sentList() {
+    const list = this._readJson(this.META.sent);
+    return Array.isArray(list) ? list.filter((v) => typeof v === "string" && this.SHA_PATTERN.test(v)) : [];
+  },
+
+  _saveSent(list) {
+    if (list.length === 0) this._del(this.META.sent);
+    else this._set(this.META.sent, JSON.stringify(list.slice(-this.MAX_SENT)));
+  },
+
+  _addSent(sha) {
+    this._saveSent([...this._sentList().filter((v) => v !== sha), sha]);
+  },
+
+  // 端末の内容が、Sheets と続きの関係でなくなった（復元・復元前に戻す・初期状態の作り直し）。
+  // このあとの送信は、Sheets の内容と同じでない限り断られ、利用者が確認して置き換える
+  cutLineage() {
+    // 先に消してから "none" を書く（書き込みが失敗しても、古い base が残らない。base が無ければ、起動時の引き継ぎが
+    // confirmedSha も無いので "none" にする）
+    for (const k of ["base", "sent", "confirmedSha", "attemptSha", "attemptCount", "lastAttemptAt", "lastError", "errorInfo", "written", "conflict", "noticeSeen"]) this._del(this.META[k]);
+    this._set(this.META.base, "none");
+    this._set(this.META.epoch, `${this._now()}-${Math.random().toString(36).slice(2, 10)}`);
+  },
+
+  conflictInfo() {
+    const c = this._readJson(this.META.conflict);
+    return c && typeof c.code === "string" ? c : null;
+  },
+
   // 送信の記録（試行・確認・回数・通信方式）を捨てる。送信先・キーが変わったとき用
   _resetSendState() {
+    this._initLineage(); // confirmedSha を消す前に引き継ぐ。base は消さない（照合はサーバー側なので、別の送信先でも安全）
+    this._del(this.META.conflict);
+    this._del(this.META.guard);
+    this._del(this.META.noticeSeen);
     // 送ったことのある内容なのに、この世代の ui の控え（pin）が無いとき（v35.0 から更新した直後など）は、記録を消す前に印を残す。
     // 印が無いと、入れ直しのあとの送信が「初回」と扱われ、いまの ui を控えとして固定して、別の端末の内容があると誤って表示してしまう。
     const stateAt = this._get(this.META.stateAt);
@@ -189,6 +257,8 @@ const SheetsSync = {
       // 再送が止まるのは、いまの内容が、上限まで送って確認できていない内容と同じときだけ（内容が違えば、自動で送る）
       retryStopped: attemptCount >= this.MAX_ATTEMPTS && this._viewSha !== null && this._viewSha === this._get(this.META.attemptSha),
       inFlight: this._inFlight,
+      guard: this._get(this.META.guard),
+      conflict: this.conflictInfo(),
       ...this._recordView(),
     };
   },
@@ -206,6 +276,7 @@ const SheetsSync = {
     const genKnown = cur !== null && cur === stateSha; // stateAt が、いまの内容の世代か
     let record;
     if (!this._active()) record = "off";
+    else if (this.conflictInfo()) record = "conflict"; // 「確認済み」より優先する
     else if (cur === null && this._viewProblem) record = this._viewProblem;
     else if (cur === null || this._viewCount !== this._saveCount) record = "checking"; // まだ判定していない（起動直後・保存直後）
     else if (genKnown && err && err.gen === stateAt && err.code !== "network") record = err.code === "stale_snapshot" ? (err.uiUnknown ? "mismatchUnknown" : "newerOnServer") : "rejected";
@@ -421,8 +492,11 @@ const SheetsSync = {
     this.schedule();
   },
 
-  buildPayload(snap, key, snapshotCreatedAt) {
+  // lineage: { bases: [...], replaceToken } を渡すと、上書き保護の項目を付ける
+  buildPayload(snap, key, snapshotCreatedAt, lineage = null) {
+    const guard = lineage ? { guard: this.GUARD_VERSION, baseContentSha256: lineage.bases, ...(lineage.replaceToken ? { replaceToken: lineage.replaceToken } : {}) } : {};
     return {
+      ...guard,
       v: this.PAYLOAD_VERSION,
       key,
       source: this.SOURCE,
@@ -485,8 +559,9 @@ const SheetsSync = {
 
   // 実際の送信。失敗しても例外は外へ出さない（保存・画面操作を止めない）。
   // force: 前回と同じ内容でも、再送の上限を超えていても送る（「今すぐ送信」）
+  // replaceToken: 利用者が相手側を確認して「置き換える」を選んだとき（v35.4）
   // 戻り値: confirmed=サーバーが受け付けたと確認できた ／ unconfirmed=送ったが確認できない ／ error=通信できなかった
-  async flush({ force = false } = {}) {
+  async flush({ force = false, replaceToken = null } = {}) {
     if (!this._active()) return { ok: false, skipped: "inactive" };
     if (Storage.readOnly) return { ok: false, skipped: "readOnly" };
     if (typeof navigator !== "undefined" && navigator.onLine === false) return { ok: false, skipped: "offline" };
@@ -495,6 +570,7 @@ const SheetsSync = {
       return { ok: false, skipped: "inFlight" };
     }
     this._inFlight = true;
+    this._initLineage();
     const seqAtStart = this._seq;
     let gen = null;
     let mode = null;
@@ -519,20 +595,25 @@ const SheetsSync = {
       if (snap === null) return { ok: false, skipped: "changing" };
       const viewCount = this._saveCount;
       // ↓ここから送信の準備が済むまで await を挟まない（途中に別の保存が割り込まない）
-      // 保存の外で内容が変わっていた場合（復元・使っていない間の保存・初回）は、いま気づいた時刻を世代にする
-      if (snap.contentSha256 !== this._get(this.META.stateSha)) {
+      // 保存の外で内容が変わっていた場合（復元・使っていない間の保存・初回）は、いま気づいた時刻を世代にする。
+      // 置き換えは、利用者が選んだ「いま」の世代にする（このあとの保存が、古い世代扱いにならないように）
+      if (replaceToken || snap.contentSha256 !== this._get(this.META.stateSha)) {
         this._set(this.META.stateAt, this._nextSnapshotAt());
         this._set(this.META.stateSha, snap.contentSha256);
       }
       this._viewSha = snap.contentSha256;
       this._viewCount = viewCount;
-      // 「同じ内容」を省くのは、サーバーが受け付けたと確認できた内容だけ（確認できていない内容は省かない）
+      // 上書きを断られている間は、自動では送らない（「今すぐ送信」と「置き換える」は送る）
+      if (!force && !replaceToken && this.conflictInfo()) return { ok: false, skipped: "conflict" };
+      // 「同じ内容」を省くのは、サーバーにあると確認できた内容で、ほかに送りかけた内容が無いときだけ
       const attemptShaNow = this._get(this.META.attemptSha);
-      if (!force && snap.contentSha256 === this._get(this.META.confirmedSha) && (attemptShaNow === null || attemptShaNow === snap.contentSha256)) {
+      const baseNow = this._get(this.META.base);
+      const sentNow = this._sentList();
+      if (!force && !replaceToken && snap.contentSha256 === baseNow && snap.contentSha256 === this._get(this.META.confirmedSha) && (attemptShaNow === null || attemptShaNow === snap.contentSha256) && sentNow.every((v) => v === snap.contentSha256)) {
         if (seqAtStart === this._seq) this._del(this.META.pending);
         return { ok: true, confirmed: true, skipped: "unchanged" };
       }
-      if (!force) {
+      if (!force && !replaceToken) {
         const gate = this._retryGate(snap.contentSha256);
         if (gate) return { ok: false, skipped: gate };
       }
@@ -552,8 +633,20 @@ const SheetsSync = {
         this._set(this.META.pin, JSON.stringify({ gen, ...snap.currentUi }));
       }
       this._recordAttempt(snap.contentSha256);
-      const res = await this._post(this.buildPayload(send, this.getConfig().key, gen));
+      const bases = [...new Set([baseNow, ...sentNow].filter((v) => typeof v === "string" && this.SHA_PATTERN.test(v)))];
+      const wasSent = sentNow.includes(snap.contentSha256);
+      this._addSent(snap.contentSha256);
+      const epoch = this._get(this.META.epoch);
+      const res = await this._post(this.buildPayload(send, this.getConfig().key, gen, { bases, replaceToken }));
+      // 送信中に復元などがあった場合は、この応答で「知っている内容」を戻さない
+      if (this._get(this.META.epoch) !== epoch) return { ok: false, skipped: "lineageChanged" };
       if (res.confirmed) {
+        const list = this._sentList();
+        this._saveSent(list.slice(list.indexOf(snap.contentSha256) + 1)); // この内容と、それより前に送った分を外す
+        this._set(this.META.base, snap.contentSha256);
+        this._del(this.META.conflict);
+        this._del(this.META.noticeSeen); // 解決したら、次の異常はあらためて知らせる
+        this._set(this.META.guard, res.guard === this.GUARD_VERSION ? "1" : "0");
         if (mode === "legacy") this._set(this.META.pin, JSON.stringify({ gen, ...snap.currentUi }));
         if (!res.duplicate && typeof res.syncedAt === "string" && /^\d{4}-\d{2}-\d{2}T/.test(res.syncedAt)) this._set(this.META.written, JSON.stringify({ at: res.syncedAt, gen }));
         this._del(this.META.errorInfo);
@@ -566,6 +659,12 @@ const SheetsSync = {
         return { ok: true, confirmed: true, duplicate: !!res.duplicate, written: !res.duplicate, mode, uiUnknown: mode === "legacy" };
       }
       // 送ったが、サーバーが受け付けたと確認できない。未確認のまま残す（未送信フラグも消さない）
+      // 書き込みの前に断られた内容は、Sheets には無い（前にも送っていた場合は、そのとき書けたかもしれないので残す）
+      if (!wasSent && this.PRE_WRITE_CODES.includes(res.serverError)) this._saveSent(this._sentList().filter((v) => v !== snap.contentSha256));
+      if (res.current && this.CONFLICT_CODES.includes(res.serverError)) {
+        this._set(this.META.guard, "1");
+        this._set(this.META.conflict, JSON.stringify({ code: res.serverError, ...res.current }));
+      }
       if (res.serverError) {
         this._set(this.META.lastError, `サーバーが受け付けませんでした（${res.serverError}）`);
         this._set(this.META.errorInfo, JSON.stringify({ gen, code: res.serverError, uiUnknown: mode === "legacy" }));
@@ -654,17 +753,40 @@ const SheetsSync = {
     } catch (_) {
       return { confirmed: false, readable: true, serverError: "bad_response" };
     }
-    if (res.ok && body && body.ok === true) return { confirmed: true, readable: true, duplicate: body.duplicate === true, syncedAt: typeof body.syncedAt === "string" ? body.syncedAt : null };
+    if (res.ok && body && body.ok === true) return { confirmed: true, readable: true, duplicate: body.duplicate === true, syncedAt: typeof body.syncedAt === "string" ? body.syncedAt : null, guard: body.guard };
     const code = body && typeof body.error === "string" ? body.error.replace(/[^A-Za-z0-9_]/g, "").slice(0, 40) : "";
-    return { confirmed: false, readable: true, serverError: code || `http_${res.status}` };
+    return { confirmed: false, readable: true, serverError: code || `http_${res.status}`, current: this._readCurrentInfo(body && body.current) };
+  },
+
+  // 相手側の情報は、形式を確かめた値だけを使う（画面に出すので）
+  _readCurrentInfo(v) {
+    if (!v || typeof v !== "object" || typeof v.replaceToken !== "string" || !this.SHA_PATTERN.test(v.replaceToken)) return null;
+    const counts = {};
+    for (const [k, n] of Object.entries(v.counts && typeof v.counts === "object" ? v.counts : {})) {
+      if (this.TOP_KEY_PATTERN.test(k) && Number.isInteger(n) && n >= 0) counts[k] = n;
+    }
+    return {
+      replaceToken: v.replaceToken,
+      at: typeof v.at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v.at) ? v.at : "",
+      schemaVersion: Number.isInteger(v.schemaVersion) ? v.schemaVersion : null,
+      counts,
+      readable: v.readable === true,
+    };
   },
 
   sendNow() {
     return this.flush({ force: true });
   },
 
+  // 相手側を確認した利用者が「この端末の内容で置き換える」を選んだ。見せた後に Sheets が変わっていれば、また断られる
+  replaceRemote(replaceToken) {
+    if (typeof replaceToken !== "string" || !this.SHA_PATTERN.test(replaceToken)) return Promise.resolve({ ok: false, skipped: "noToken" });
+    return this.flush({ force: true, replaceToken });
+  },
+
   // 起動時に一度だけ呼ぶ。保存後のフック・オンライン復帰・起動時の再送を結びつける。
   init() {
+    this._initLineage(); // 接続設定の変更が confirmedSha を消す前に、起動のたびに確かめる
     Storage.onSaved = () => this._onSaved();
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       window.addEventListener("online", () => {
@@ -705,6 +827,7 @@ const SheetsSync = {
     if (pend) return this.schedule();
     if (snap === null) return;
     const att = this._get(this.META.attemptSha);
-    if (snap.contentSha256 !== this._get(this.META.confirmedSha) || (att !== null && att !== snap.contentSha256)) this.schedule();
+    const sha = snap.contentSha256;
+    if (sha !== this._get(this.META.confirmedSha) || sha !== this._get(this.META.base) || (att !== null && att !== sha) || this._sentList().some((v) => v !== sha)) this.schedule();
   },
 };

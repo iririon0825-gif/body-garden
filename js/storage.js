@@ -418,6 +418,10 @@ const Storage = {
   // 初回起動時・復旧時の共通処理。startDateを今日にセットして保存する
   // （saveは内部でtry/catchしているため、保存自体が失敗しても例外は投げない）
   _seedFreshState() {
+    // v35.4+
+    // 初期状態を作り直すのは、初回か、保存データを読めなかったとき。この内容で Sheets を自動で置き換えないようにする
+    if (typeof SheetsSync !== "undefined") SheetsSync.cutLineage();
+    // v35.4-
     const fresh = createDefaultState();
     fresh.profile.startDate = todayISODate();
     this.save(fresh);

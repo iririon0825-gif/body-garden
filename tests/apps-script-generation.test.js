@@ -234,14 +234,15 @@ test("複数端末: 端末Aがオフラインで保存した古い内容を、�
   const viaOnline = await a.S.flush();
   assert.equal(JSON.parse(a.fetches[a.fetches.length - 1].opts.body).snapshotCreatedAt, aGeneration, "世代は、保存した時刻のまま");
   assert.equal(viaOnline.unconfirmed, true);
-  assert.equal(viaOnline.serverError, "stale_snapshot");
+  assert.equal(viaOnline.serverError, "base_mismatch"); // v35.4: 端末Aの知らない内容がある
   a.clock.t += 3 * 60 * 60 * 1000;
   await a.S._startupCheck();
   const viaStartup = await a.S.flush();
   assert.equal(JSON.parse(a.fetches[a.fetches.length - 1].opts.body).snapshotCreatedAt, aGeneration);
-  assert.equal(viaStartup.serverError, "stale_snapshot");
+  assert.equal(viaStartup.skipped, "conflict", "断られたあとは、自動では送らない");
   const forced = await a.S.flush({ force: true });
-  assert.equal(forced.serverError, "stale_snapshot", "「今すぐ送信」でも、世代は保存の時刻のまま");
+  assert.equal(forced.serverError, "base_mismatch", "「今すぐ送信」でも断られる");
+  assert.equal(JSON.parse(a.fetches[a.fetches.length - 1].opts.body).snapshotCreatedAt, aGeneration, "世代は保存の時刻のまま");
   assert.equal(canon(b, snapshotRowsOf(gs.snapshot)), b.S.canonicalJSON(stateB), "Bの新しい内容が、巻き戻されずに残る");
   assert.equal(a.S.status().lastConfirmedAt, null);
 });
@@ -257,14 +258,16 @@ test("クライアントとサーバーの結合: 古い世代・拒否を、ク
 
   // 別の端末が、より新しい世代を書いた（この端末の次の送信は、古い扱いになる）
   const other = stateWith(c, 4);
-  assert.equal(gs.post(await makePayload(c, other, CONN_KEY, new Date(c.clock.t + 60 * 1000).toISOString())).ok, true);
+  // 別の端末は、いまの内容を知ったうえで書いた（v35.4 の上書き保護の項目を付ける）
+  const otherPayload = await makePayload(c, other, CONN_KEY, new Date(c.clock.t + 60 * 1000).toISOString());
+  assert.equal(gs.post({ ...otherPayload, guard: 2, baseContentSha256: [await c.S.contentShaOf(s)] }).ok, true);
   s.dailyRecords.push({ date: "2026-10-09", weight: 65, comment: "" });
   c.env.Storage.save(s);
   const r = await c.S.flush();
   assert.equal(r.ok, false);
   assert.equal(r.unconfirmed, true);
-  assert.equal(r.serverError, "stale_snapshot");
-  assert.match(c.S.status().lastError, /stale_snapshot/);
+  assert.equal(r.serverError, "base_mismatch"); // v35.4: この端末が知らない内容があるので、世代を見る前に断る
+  assert.match(c.S.status().lastError, /base_mismatch/);
   assert.equal(c.S.status().pending, true, "確認できていないので、未確認のまま");
   assert.equal(canon(c, snapshotRowsOf(gs.snapshot)), c.S.canonicalJSON(other), "Sheets側は巻き戻っていない");
 

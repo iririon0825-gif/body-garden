@@ -96,14 +96,14 @@ const PROTECTED = {
   "js/storage.js": "dcf9d4494307e1c94710090734a3c83855c865aceb242604c72bfc256c2df3d4",
   "js/backup.js": "0eeb40263b09fae62aa32f373c04cdb19e9d892fa79cb5f479f48c2e7157cf5b",
   "js/data.js": "7bf744df6f6673f47074be3437aa37073e209e4e3d46b7504bc9a3c0d19670a6",
-  "js/sheets-sync.js": "400e32921869c02b5184be0d5ba6f6165a34dea25b222233f17ee823352f872d",
-  "js/ui-sheets-sync.js": "53187d2fa4893142c0c3f7503e8a3fb6beeab083a16339a0227119dab9a05369",
+  "js/sheets-sync.js": "cf4c60ef06e96652e34af7e6545e264bd0268aefc9a456b2d3706f0e35883c35", // v35.4（同期の上書き保護。承認済み）
+  "js/ui-sheets-sync.js": "99d6ce3d456c624679b6a07ca708715842892d05eaa20a5ce78a49b004898cc4", // v35.4（同期の上書き保護。承認済み）
   "js/ui-injection.js": "ccb2b7d51582d47421d120e2472b51a5eb6edd0595a841579789baf12b398cff",
   "js/ui-cycle.js": "10b5ae4c6b0d8394ee6d7c94d8fa8c6329602795d8853e4825c82aea8e442890",
   "js/protein-logic.js": "4f9ad3246b652f4d4e581aa26500581be59f9bb6a8eedcd1bfc5afd5fd371c06",
   "js/calc.js": "5e3548a98504445af6157276be0f2df5d5869ab3ef049ae1088b3ae68e58e0d0",
   "js/ui-stock.js": "ee6128e0a09dbccbbfd879da8657ba5e710c44b52c8399a1780084a4aed30941",
-  "apps-script/Code.gs": "f5977715901fa74c240d5566c649a052985ddab5387c74afec1daa5a384a967e",
+  "apps-script/Code.gs": "f688425ca4912741ed1a8f4eeb002ec3dc456058b0d68ccd5754b4014578f9f0", // v35.4（同期の上書き保護。承認済み）
   "apps-script/appsscript.json": "ce8f72650e7b380e214c1d9df1b6d1cca5840030bf6eaea992a9723f7c51099e",
 };
 
@@ -113,7 +113,9 @@ test("変更範囲の外は v35.1 のまま: Apps Script・保存・バックア
   const added = (f) =>
     f === "js/injection-logic.js" || f === "js/ui-injection.js"
       ? lf(read(f)).replace(/^[ \t]*\/\/ v35\.3\+\n[\s\S]*?^[ \t]*\/\/ v35\.3-\n/gm, "").replace("${revert}", "")
-      : read(f);
+      : f === "js/storage.js" || f === "js/backup.js"
+        ? lf(read(f)).replace(/^[ \t]*\/\/ v35\.4\+\n[\s\S]*?^[ \t]*\/\/ v35\.4-\n/gm, "") // v35.4（承認済み）: 目印で囲んだ追加だけ
+        : read(f);
   for (const [f, h] of Object.entries(PROTECTED)) assert.equal(sha(added(f)), h, `${f} は変更しない`);
   assert.deepEqual(fs.readdirSync(path.join(ROOT, "apps-script")).sort(), ["Code.gs", "appsscript.json"]);
 });
@@ -134,11 +136,11 @@ test("schema は 8、バックアップ形式は 1 のまま。新しい localSt
 
 // ---------- 版番号の整合・読み込み ----------
 
-test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 35.3 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
+test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 35.4 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
   const html = read("index.html");
-  assert.match(html, /<meta name="app-version" content="35\.3"/);
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "35\.3";/);
-  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v35\.3";/);
+  assert.match(html, /<meta name="app-version" content="35\.4"/);
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "35\.4";/);
+  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v35\.4";/);
   for (const f of ["done-logic", "ui-done", "ui-cycle-home", "ui-injection-done"]) assert.equal([...html.matchAll(new RegExp(`js/${f}\\.js\\?t=\\d+`, "g"))].length, 1, f);
   // 読み込み順：どれも実行時に参照するだけ（読み込み時に呼ばない）ので、app.js より前に揃っていればよい
   const pos = (f) => html.indexOf(`js/${f}.js`);

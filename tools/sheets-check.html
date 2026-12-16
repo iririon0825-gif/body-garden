@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 通信は一切できないようにする（読み込んだ記録を外へ送らない） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Body Garden — Sheets照合ツール（オフライン）</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 44rem; margin: 0 auto; padding: 16px; line-height: 1.7; color: #222; background: #fff; }
+  h1 { font-size: 1.2rem; }
+  label { display: block; margin: 12px 0; }
+  table { border-collapse: collapse; margin: 8px 0; }
+  th, td { border: 1px solid #ccc; padding: 4px 10px; text-align: left; }
+  .ok { color: #176b2c; font-weight: bold; }
+  .ng { color: #a02020; font-weight: bold; }
+  button { padding: 8px 16px; }
+</style>
+</head>
+<body>
+<h1>Body Garden — Sheets照合ツール</h1>
+<p>Googleスプレッドシートから書き出したCSVを、この端末の中だけで照合します。通信はしません。<br>
+CSVと書き出したJSONには記録の本文が入ります。共有フォルダやアプリのソースのフォルダには置かないでください。</p>
+<ol>
+  <li>調べるタブ（<code>latest_snapshot</code> または <code>archive_…</code>）を開き、「ファイル」→「ダウンロード」→「CSV」で保存します。</li>
+  <li><code>backup_log</code> タブも同じようにCSVで保存します。</li>
+  <li>保存したCSVは、表計算ソフトで開いて上書き保存しないでください（内容が変わります）。</li>
+</ol>
+<label>内容のCSV（latest_snapshot / archive_…）<br><input type="file" id="snapshot" accept=".csv,text/csv"></label>
+<label>記録のCSV（backup_log）<br><input type="file" id="log" accept=".csv,text/csv"></label>
+<div id="result" role="status"></div>
+<p><button id="download" hidden>照合できた内容をJSONで保存する</button></p>
+
+<script id="tool">
+// この中の処理は、アプリ本体（js/sheets-sync.js・js/backup.js）と同じ規則。tests/sheets-check.test.js で一致を確かめる。
+const SheetsCheck = {
+  COUNT_KEYS: ["dailyRecords", "proteinEntries", "conditionEntries", "cycleEntries", "injections", "proteinProducts", "registeredFoods", "stockProducts", "stockOrders", "stockAdjustments"],
+
+  // CSV（RFC 4180: "" は " 、引用符の中の改行・カンマは値の一部）
+  parseCSV(text) {
+    const s = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+    const rows = [];
+    let row = [];
+    let cell = "";
+    let quoted = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (quoted) {
+        if (ch === '"') {
+          if (s[i + 1] === '"') {
+            cell += '"';
+            i++;
+          } else quoted = false;
+        } else cell += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === ",") {
+        row.push(cell);
+        cell = "";
+      } else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && s[i + 1] === "\n") i++;
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = "";
+      } else cell += ch;
+    }
+    if (cell !== "" || row.length) {
+      row.push(cell);
+      rows.push(row);
+    }
+    return rows.filter((r) => r.some((v) => v !== ""));
+  },
+
+  // 見出し行で列を引く
+  table(text, required) {
+    const rows = this.parseCSV(text);
+    const header = rows.shift() || [];
+    for (const name of required) if (!header.includes(name)) throw new Error(`「${name}」の列がありません。選んだCSVを確かめてください。`);
+    return rows.map((r) => Object.fromEntries(header.map((h, i) => [h, r[i] === undefined ? "" : r[i]])));
+  },
+
+  canonicalJSON(value) {
+    if (value === null || typeof value !== "object") {
+      const s = JSON.stringify(value);
+      return s === undefined ? "null" : s;
+    }
+    if (Array.isArray(value)) return "[" + value.map((v) => this.canonicalJSON(v)).join(",") + "]";
+    return "{" + Object.keys(value).sort().map((k) => JSON.stringify(k) + ":" + this.canonicalJSON(value[k])).join(",") + "}";
+  },
+
+  // latest_snapshot の行を組み立てる
+  reconstruct(rows) {
+    if (rows.length === 0) throw new Error("内容の行がありません。");
+    const groups = new Map();
+    for (const r of rows) {
+      const idx = Number(r.chunk_index);
+      const cnt = Number(r.chunk_count);
+      if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(r.key) || !Number.isInteger(idx) || !Number.isInteger(cnt) || idx < 1 || idx > cnt) throw new Error("行の形式が正しくありません。");
+      const g = groups.get(r.key) || { count: cnt, parts: new Map() };
+      if (g.count !== cnt || g.parts.has(idx)) throw new Error(`「${r.key}」の行が重なっています。`);
+      g.parts.set(idx, r.json_chunk);
+      groups.set(r.key, g);
+    }
+    const state = {};
+    for (const [key, g] of groups) {
+      if (g.parts.size !== g.count) throw new Error(`「${key}」の行が欠けています。`);
+      let json = "";
+      for (let i = 1; i <= g.count; i++) json += g.parts.get(i);
+      try {
+        state[key] = JSON.parse(json);
+      } catch (_) {
+        throw new Error(`「${key}」を読み取れません。`);
+      }
+    }
+    if (!Number.isInteger(state.schemaVersion)) throw new Error("schemaVersion がありません。");
+    return state;
+  },
+
+  counts(state) {
+    const out = {};
+    for (const k of this.COUNT_KEYS) out[k] = Array.isArray(state[k]) ? state[k].length : 0;
+    return out;
+  },
+
+  async sha256Hex(str) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+  },
+
+  // 照合。matched が null でないときだけ、json を返す
+  async check(snapshotCSV, logCSV, now = new Date()) {
+    const rows = this.table(snapshotCSV, ["key", "chunk_index", "chunk_count", "json_chunk", "updated_at"]);
+    const log = this.table(logCSV, ["synced_at", "schema_version", "snapshot_sha256"]);
+    const state = this.reconstruct(rows);
+    const sha = await this.sha256Hex(this.canonicalJSON(state));
+    const index = log.map((r) => r.snapshot_sha256).lastIndexOf(sha);
+    const matched = index < 0 ? null : { syncedAt: log[index].synced_at, latest: index === log.length - 1 };
+    const json = matched
+      ? JSON.stringify({ app: "body-garden", kind: "full-backup", formatVersion: 1, schemaVersion: state.schemaVersion, exportedAt: now.toISOString(), counts: this.counts(state), state }, null, 2)
+      : null;
+    return { sha, matched, schemaVersion: state.schemaVersion, updatedAt: rows[0].updated_at, counts: this.counts(state), rows: rows.length, json };
+  },
+};
+
+if (typeof document !== "undefined") {
+  const $ = (id) => document.getElementById(id);
+  let json = null;
+  let name = "";
+  const show = (nodes) => {
+    $("result").replaceChildren(...nodes);
+  };
+  const p = (text, cls) => {
+    const e = document.createElement("p");
+    e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  };
+  const run = async () => {
+    json = null;
+    $("download").hidden = true;
+    const a = $("snapshot").files[0];
+    const b = $("log").files[0];
+    if (!a || !b) return show([]);
+    try {
+      if (!(window.crypto && crypto.subtle)) throw new Error("このブラウザでは照合できません。別のブラウザ（Chrome・Edge・Safari の新しい版）で開いてください。");
+      const r = await SheetsCheck.check(await a.text(), await b.text());
+      const table = document.createElement("table");
+      for (const [k, v] of [["データの版（schema）", r.schemaVersion], ["内容を保存した日時（updated_at）", r.updatedAt], ["行数", r.rows], ...Object.entries(r.counts).map(([k, v]) => [`${k} の件数`, v])]) {
+        const tr = table.insertRow();
+        const th = document.createElement("th");
+        th.textContent = k;
+        tr.appendChild(th);
+        tr.insertCell().textContent = String(v);
+      }
+      const verdict = r.matched
+        ? p(`一致しました。backup_log の ${r.matched.syncedAt} の記録と同じ内容です${r.matched.latest ? "（いちばん新しい行）" : "（いちばん新しい行ではありません）"}。`, "ok")
+        : p("一致しません。backup_log のどの行とも同じ内容ではありません。CSVを取り直してください。JSONは出力しません。", "ng");
+      show([verdict, table]);
+      if (r.matched) {
+        json = r.json;
+        name = `body-garden-from-sheets-v${r.schemaVersion}.json`;
+        $("download").hidden = false;
+      }
+    } catch (e) {
+      show([p(`照合できませんでした：${e.message}`, "ng")]);
+    }
+  };
+  $("snapshot").addEventListener("change", run);
+  $("log").addEventListener("change", run);
+  $("download").addEventListener("click", () => {
+    if (!json) return;
+    const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  });
+}
+</script>
+</body>
+</html>

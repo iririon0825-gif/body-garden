@@ -154,6 +154,18 @@ class FakeSheet {
       },
     };
   }
+  // 同じスプレッドシートへのタブの複製（控えタブ）。ss.copies に積む
+  copyTo(ss) {
+    if (ss.failCopy) throw new Error("copy failed (fake)");
+    const copy = new FakeSheet(`${this.name} のコピー`, null, this.maxRows);
+    copy.rows = this.rows.map((r) => (r ? r.slice() : r));
+    copy.setName = (n) => {
+      copy.name = n;
+      return copy;
+    };
+    ss.copies.push(copy);
+    return copy;
+  }
   // 2行目以降の、空でない行だけ
   dataRows() {
     return this.rows.slice(1).filter((r) => r && r.some((v) => v !== "" && v !== undefined));
@@ -167,11 +179,16 @@ const LOG_HEADER = [
 ];
 
 // Apps Script（apps-script/Code.gs）を、偽の SpreadsheetApp / LockService / PropertiesService つきで読み込む
-function loadAppsScript({ props = { BG_SYNC_KEY: CONN_KEY, SPREADSHEET_ID: "test-spreadsheet-id" }, lockOk = true, sheets } = {}) {
+function loadAppsScript({ props = { BG_SYNC_KEY: CONN_KEY, SPREADSHEET_ID: "test-spreadsheet-id" }, lockOk = true, sheets, file = "apps-script/Code.gs" } = {}) {
   const snapshot = sheets && sheets.snapshot ? sheets.snapshot : new FakeSheet("latest_snapshot", SNAPSHOT_HEADER);
   const log = sheets && sheets.log ? sheets.log : new FakeSheet("backup_log", LOG_HEADER);
   const calls = { opened: [], tryLock: 0, release: 0, flush: 0 };
   const lock = { ok: lockOk }; // テストの途中で、ロックを取れる／取れないを切り替えられる
+  const book = {
+    copies: [], // 控えタブ（archive_…）
+    failCopy: false,
+    getSheetByName: (n) => (n === "latest_snapshot" ? snapshot : n === "backup_log" ? log : null),
+  };
   const ctx = vm.createContext({
     console: { log() {}, warn() {}, error() {} },
     SpreadsheetApp: {
@@ -180,7 +197,7 @@ function loadAppsScript({ props = { BG_SYNC_KEY: CONN_KEY, SPREADSHEET_ID: "test
       },
       openById(id) {
         calls.opened.push(id);
-        return { getSheetByName: (n) => (n === "latest_snapshot" ? snapshot : n === "backup_log" ? log : null) };
+        return book;
       },
     },
     LockService: {
@@ -212,13 +229,13 @@ function loadAppsScript({ props = { BG_SYNC_KEY: CONN_KEY, SPREADSHEET_ID: "test
       computeDigest: (_alg, str) => Array.from(nodeCrypto.createHash("sha256").update(str, "utf8").digest(), (b) => (b > 127 ? b - 256 : b)),
     },
   });
-  const source = fs.readFileSync(path.join(ROOT, "apps-script", "Code.gs"), "utf8");
+  const source = fs.readFileSync(path.join(ROOT, file), "utf8");
   vm.runInContext(source, ctx, { filename: "Code.gs" });
   const post = (payloadOrText) => {
     const contents = typeof payloadOrText === "string" ? payloadOrText : JSON.stringify(payloadOrText);
     return JSON.parse(vm.runInContext("doPost", ctx)({ postData: { contents } }).getContent());
   };
-  return { ctx, snapshot, log, calls, lock, post, source, props };
+  return { ctx, snapshot, log, calls, lock, post, source, props, book };
 }
 
 module.exports = { setupClient, readable, waitFor, FakeSheet, loadAppsScript, ENDPOINT, CONN_KEY, SNAPSHOT_HEADER, LOG_HEADER, ROOT };

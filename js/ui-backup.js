@@ -31,6 +31,7 @@ const BackupUI = {
           ときどきファイルへ書き出してください。<strong>外部ファイルへの書き出しが基本の保護です。</strong><br />
           書き出し後は「ファイル」アプリで保存を確認してください。
         </p>
+        ${typeof HomeNotice !== "undefined" ? HomeNotice.dataDetailHtml() : ""}
         <div class="backup-actions">
           <button class="btn-primary" id="backup-export-btn">バックアップを書き出す</button>
           <button class="btn-secondary" id="backup-import-btn">バックアップから復元</button>
@@ -53,6 +54,7 @@ const BackupUI = {
           <button class="btn-text" id="backup-paste-btn">テキストを貼り付けて復元</button>
         </div>
         ${typeof SheetsSyncUI !== "undefined" ? SheetsSyncUI.html() : ""}
+        ${this._storageUsageHtml()}
         ${
           pre
             ? `<div class="backup-pre">
@@ -76,6 +78,58 @@ const BackupUI = {
     const rb = document.getElementById("backup-rollback-btn");
     if (rb) rb.addEventListener("click", () => this._confirmRollback());
     if (typeof SheetsSyncUI !== "undefined") SheetsSyncUI.bind();
+    if (typeof HomeNotice !== "undefined") HomeNotice.bindDataDetail(() => this.render(state));
+  },
+
+  // ---------- 保存容量の表示（v35.4。読み取りだけで、何も書き換えない） ----------
+
+  STORAGE_LIMIT_CHARS: 5000000, // ブラウザの保存領域の上限の目安（文字数）
+
+  // この端末のブラウザの保存領域の使用量（文字数）。同じサイトの他のアプリの分も合算する（上限を分け合うため）
+  storageUsage(storage) {
+    const out = { state: 0, preMigration: 0, preRestore: 0, corrupted: 0, otherBodyGarden: 0, otherApps: 0, total: 0 };
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k === null) continue;
+      const n = k.length + (storage.getItem(k) || "").length;
+      let group = "otherApps";
+      if (k === STORAGE_KEY) group = "state";
+      else if (k.startsWith(`${STORAGE_KEY}.preMigration.`)) group = "preMigration";
+      else if (k === Backup.PRE_RESTORE_KEY || k === Backup.PRE_RESTORE_AT_KEY) group = "preRestore";
+      else if (k.startsWith(`${STORAGE_KEY}.corrupted.`)) group = "corrupted";
+      else if (k.startsWith("bodyGarden")) group = "otherBodyGarden";
+      out[group] += n;
+      out.total += n;
+    }
+    return out;
+  },
+
+  _storageUsageHtml() {
+    let u;
+    try {
+      u = this.storageUsage(localStorage);
+    } catch (_) {
+      return "";
+    }
+    const n = (v) => `${v.toLocaleString("ja-JP")} 文字`;
+    const rows = [
+      ["記録の本体", u.state],
+      ["データ形式の更新前の控え", u.preMigration],
+      ["復元前の控え", u.preRestore],
+      ["読み込めなかったデータの控え", u.corrupted],
+      ["Body Gardenの設定など", u.otherBodyGarden],
+      ["同じサイトの他のアプリ", u.otherApps],
+    ]
+      .filter(([, v]) => v > 0)
+      .map(([label, v]) => `<tr><th scope="row">${label}</th><td>${n(v)}</td></tr>`)
+      .join("");
+    const pct = Math.round((u.total / this.STORAGE_LIMIT_CHARS) * 100);
+    return `
+        <details class="storage-usage">
+          <summary class="backup-meta">この端末の保存容量：${n(u.total)}（上限の目安の${pct < 1 ? "1%未満" : `約${pct}%`}）</summary>
+          <table class="backup-compare"><tbody>${rows}</tbody></table>
+          <p class="backup-meta">上限はおよそ500万文字が目安で、端末やブラウザによって違います。ここでは読み取るだけで、何も消しません。</p>
+        </details>`;
   },
 
   // 保存データが新しい版のとき、通常画面の代わりに出す案内。保存データには一切触れない。

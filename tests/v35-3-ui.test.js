@@ -257,7 +257,7 @@ test("同期: 送信中に Undo しても、新しい世代で送り直す。遅
   const server = loadAppsScript();
   assert.equal(server.post(b).ok, true);
   const stored = JSON.stringify(server.snapshot.rows);
-  assert.equal(server.post(a).error, "stale_snapshot");
+  assert.equal(server.post(a).error, "base_mismatch"); // v35.4: 送った端末が知らない内容は、世代を見る前に断る
   assert.equal(JSON.stringify(server.snapshot.rows), stored);
 });
 
@@ -282,7 +282,7 @@ test("版番号 35.3: 更新の判定で 35.2 より新しい。変えたファ�
   require("node:vm").runInContext(read("js/update-logic.js"), env.ctx);
   assert.equal(env.get("UpdateLogic").compare("35.3", "35.2"), 1);
   const html = read("index.html");
-  for (const s of ["css/style.css?t=91", "js/ui.js?t=56", "js/injection-logic.js?t=9", "js/ui-done.js?t=2", "js/ui-injection.js?t=11", "js/ui-injection-done.js?t=1", "js/ui-cycle-home.js?t=2"]) {
+  for (const s of ["css/style.css?t=92", "js/ui.js?t=57", "js/injection-logic.js?t=9", "js/ui-done.js?t=2", "js/ui-injection.js?t=11", "js/ui-injection-done.js?t=1", "js/ui-cycle-home.js?t=2"]) {
     assert.equal(html.split(s).length, 2, s);
   }
   assert.ok(html.indexOf("js/ui-injection.js") < html.indexOf("js/ui-injection-done.js"));

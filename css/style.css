@@ -2312,3 +2312,27 @@ body:has([data-screen="settings"]:not([hidden])) {
 .inj-done-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin: 0 0 8px; font-size: 0.85rem; font-weight: 600; overflow-wrap: anywhere; }
 #inj-done-summary { white-space: pre-line; }
 .inj-done-summary .btn-text { min-height: 44px; }
+
+/* ============ v35.4：異常があるときだけ出る HOME の知らせ（正常時は要素そのものが無い） ============ */
+.home-notices { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.home-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid #c98a12;
+  border-radius: 14px;
+  background: #fdf0cc;
+  color: #4a3300;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.home-notice-go { margin-left: auto; font-weight: 500; text-decoration: underline; white-space: nowrap; }
