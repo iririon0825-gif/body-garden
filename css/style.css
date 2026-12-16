@@ -1039,8 +1039,8 @@ nav.bottom-nav button.is-active .nav-icon-svg { color: var(--tab-ink); }
   .home-lower[data-layout="v1"] {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    grid-template-areas: "con pro" "inj pro" "goal pro";
-    grid-template-rows: auto auto 1fr;
+    grid-template-areas: "con pro" "inj pro" "goal pro" "goal cyc";
+    grid-template-rows: auto auto 1fr auto;
     align-items: start;
     gap: 8px;
     margin-bottom: 8px;
@@ -1050,6 +1050,7 @@ nav.bottom-nav button.is-active .nav-icon-svg { color: var(--tab-ink); }
   .home-lower[data-layout="v1"] .injection-card { grid-area: inj; }
   .home-lower[data-layout="v1"] .protein-card { grid-area: pro; }
   .home-lower[data-layout="v1"] .goal-status-card { grid-area: goal; }
+  .home-lower[data-layout="v1"] .cycle-home-card { grid-area: cyc; }
 }
 
 /* HOME画面のみ、完成モックの面積配分に合わせてコンテナ幅を広げる。
@@ -1467,7 +1468,9 @@ nav.bottom-nav button.is-active .nav-icon-svg { color: var(--tab-ink); }
   /* 左右を独立した縦stackにする：左＝体調→次回注射→Goal、右＝Protein。Proteinが食品の追加で伸びても、
      注射・Goalの開始位置は引っ張られない（行ごとのgridだと、行の高さが背の高い側に揃い、左に空白ができる）。
      Proteinは3行ぶんをまたぎ、余った高さは最後の1fr行（Goalの行）が吸収する */
-  .home-lower[data-layout="v1"] { grid-template-areas: "con pro" "inj pro" "goal pro"; grid-template-rows: auto auto 1fr; align-items: start; }
+  .home-lower[data-layout="v1"] { grid-template-areas: "con pro" "inj pro" "goal pro" "goal cyc"; grid-template-rows: auto auto 1fr auto; align-items: start; }
+  /* v35.2：月経カードは、Protein の下・Goal の右。V1 のときだけ領域を割り当てる（V2 に cyc は無く、割り当てると暗黙の列ができる） */
+  .home-lower[data-layout="v1"] .cycle-home-card { grid-area: cyc; }
   .home-lower[data-layout="v2"] { grid-template-areas: "inj con" "pro pro" "goal goal"; }
   /* Goalカードだけは、同じ行の体調カードの高さに合わせて伸ばし、中身を縦中央に寄せる
      （内容を増やさず、短いカードが取り残されて見える段差だけを解消する） */
@@ -2127,3 +2130,142 @@ body:has([data-screen="settings"]:not([hidden])) {
 .inj-product-note:empty { display: none; }
 .stk-unnamed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin: 4px 0 8px; }
 .stk-unnamed .inj-sub { margin: 0; min-width: 0; }
+
+/* ============ v35.2：HOME 下段の月経カード・Protein 補給習慣・共通の「Recorded／Undo」・セクション別アクセント ============
+   アクセントは「左の細い帯（inset の影。::before は使わない＝配置・overflow・花飾りと干渉しない）」と「見出しの点」だけ。
+   文字色・カードの背景は変えない。紫の基調と HOME の背景・Hero・人物・花瓶などの装飾には触れない。 */
+.home-lower .condition-card { --acc: #488368; }
+.home-lower .injection-card { --acc: #7060d0; }
+.home-lower .goal-status-card { --acc: #3f7fc0; }
+.home-lower .protein-card { --acc: #a46c17; }
+.home-lower .cycle-home-card,
+.cycle-card { --acc: #c8507f; }
+.home-lower .card,
+.cycle-card { box-shadow: inset 4px 0 0 var(--acc), var(--shadow-glass); }
+.home-lower .card-title::before,
+.cycle-card .card-title::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--acc);
+}
+/* 点の分だけ見出しの幅が増えるので、アイコンとの間を詰める（375px で「Goal 1 / モード」が折り返さないように） */
+.home-lower .title-icon-svg { margin-right: 4px; }
+.nowrap { white-space: nowrap; }
+
+/* 夜景（≥700px）の月経カードの色。既存のカード（注射・Protein・体調・Goal）と同じ宣言を、月経カード専用にここへ置く
+   （既存の夜景カード配色のブロックには手を入れない） */
+@media (min-width: 700px) {
+  [data-screen="home"][data-bg="magic"] .cycle-home-card {
+    background: linear-gradient(135deg, rgba(253, 248, 249, 0.93), rgba(242, 232, 245, 0.89));
+    border-color: rgba(255, 255, 255, 0.8);
+    color: #2e2468;
+  }
+  [data-screen="home"][data-bg="magic"] .cycle-home-card .card-title { color: #2e2468; }
+}
+.cycle-home-card { min-width: 0; color: #2e2468; }
+.cycle-home-big { margin: 0; font-size: 1.05rem; font-weight: 700; color: var(--hp-text, #2e2468); }
+.cycle-home-sub { margin: 1px 0 0; font-size: 0.72rem; color: var(--hp-text-mute, #5b4f93); overflow-wrap: anywhere; }
+.cycle-home-chip {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 9px;
+  font-size: 0.64rem;
+  line-height: 1.5;
+  background: var(--hp-inset, rgba(255, 255, 255, 0.46));
+}
+.cycle-home-chip.is-est { border-style: dashed; }
+.cycle-home-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border: 1.5px solid var(--acc);
+  border-radius: 999px;
+  background: var(--hp-inset, rgba(255, 255, 255, 0.46));
+  color: var(--hp-text, #2e2468);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cycle-home-btn:disabled { opacity: 0.55; cursor: default; }
+.cycle-home-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: none;
+  color: var(--hp-text-mute, #5b4f93);
+  font: inherit;
+  font-size: 0.72rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.cycle-home-link:disabled { opacity: 0.55; cursor: default; }
+.cycle-home-links { display: flex; flex-wrap: wrap; column-gap: 12px; }
+.cycle-home-date { display: block; margin-top: 6px; font-size: 0.72rem; color: var(--hp-text-mute, #5b4f93); }
+.cycle-home-date input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--acc);
+  border-radius: 10px;
+  background: #fff;
+  color: #2e2468;
+  font: inherit;
+  font-size: 0.82rem;
+}
+
+/* 共通：✓ Recorded と Undo（月経。v35.3 の DONE! も同じ部品を使う） */
+.done-recorded {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 12px;
+  background: var(--hp-inset, rgba(255, 255, 255, 0.46));
+  color: #2f6e53;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.done-recorded-label { min-width: 0; white-space: nowrap; }
+.done-undo {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid #5b4f93;
+  border-radius: 999px;
+  background: #fff;
+  color: #2e2468;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.done-recorded-sub { margin: 2px 0 0; font-size: 0.72rem; color: var(--hp-text-mute, #5b4f93); overflow-wrap: anywhere; }
+.done-feedback { margin: 4px 0 0; font-size: 0.72rem; font-weight: 600; color: var(--hp-text, #2e2468); overflow-wrap: anywhere; }
+
+/* Protein：主表示を「補給習慣」へ（回数と今日の補給量。75g の達成率は HOME の主表示から外す。設定値・グラフ・集計は変えない） */
+.protein-habit { margin: 2px 0 4px; padding: 0; list-style: none; }
+.protein-habit-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 0.78rem; line-height: 1.7; }
+.protein-habit-name { min-width: 0; color: var(--hp-text-mute, #5b4f93); }
+.protein-habit-val { flex: none; font-weight: 700; color: var(--hp-text, #2e2468); }
+.protein-habit-val.is-done { color: #2f6e53; }
+.protein-supply { margin: 2px 0 0; font-size: 0.78rem; color: var(--hp-text, #2e2468); }
+.protein-supply strong { font-weight: 700; }
+.protein-supply-note { display: block; font-size: 0.68rem; color: var(--hp-text-mute, #5b4f93); }
+.protein-meal-note { margin: 2px 0 0; font-size: 0.7rem; color: var(--hp-text-mute, #5b4f93); }

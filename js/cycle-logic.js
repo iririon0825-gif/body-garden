@@ -305,4 +305,48 @@ const CycleLogic = {
 
     return out;
   },
+
+  // ============ HOMEの月経カード用の表示まとめ（表示専用。stateを変えない・保存しない） ============
+  // 実測＝本人が記録した月経期（period/recorded）。卵胞期・黄体期は、完了周期が3件以上あっても常に「推定」と表示する
+  // （推定を確定情報として扱わない）。予測した次回開始日は保存しない（表示のたびに計算する）。
+  // 不正な状態（バックアップの復元で入り得る重なり、最新でない記録が月経中のまま、未来の日付）でも例外にしない。
+  //   優先順：月経中の記録（複数あれば開始日が最新のもの）→ 無ければ最新の開始日の記録
+  // 戻り値: { status: "none"|"between"|"period", entryId, startDate, day, phase, phaseNote, nextDate }
+  //   phase: null | { key: "period"|"follicular"|"luteal", source: "recorded"|"estimated" }
+  //   phaseNote（phaseがnullのとき）: "few"（完了周期が3件未満）| "due"（予測日当日）| "overdue"（予測日を過ぎている）| null
+  homeSummary(state, now = new Date()) {
+    const today = this._ymd(now);
+    const sorted = this.sorted(state).filter((e) => e && this.isRealDate(e.startDate));
+    if (sorted.length === 0) return { status: "none", entryId: null, startDate: null, day: null, phase: null, phaseNote: null, nextDate: null };
+    const opens = sorted.filter((e) => e.endDate == null);
+    const open = opens.length ? opens[opens.length - 1] : null;
+    const base = open || sorted[sorted.length - 1];
+    const rawDay = this._diffDays(base.startDate, today) + 1;
+    const day = rawDay >= 1 ? rawDay : null; // 未来の開始日（不正な状態）は日数を出さない
+    const out = { status: open ? "period" : "between", entryId: base.id, startDate: base.startDate, day, phase: null, phaseNote: null, nextDate: null };
+
+    const estLen = this.estimateCycleLength(state);
+    const predicted = estLen != null && !open ? this._addDays(base.startDate, Math.round(estLen)) : null;
+    if (!open && predicted) out.nextDate = predicted;
+
+    // 今日を含む帯。月経期が最優先（同じ日に複数あるときは、月経期→黄体期→卵胞期の順）
+    const rank = { period: 0, luteal: 1, follicular: 2 };
+    const hit = this.bands(state, now)
+      .filter((b) => b.from <= today && today <= b.to)
+      .sort((a, b) => rank[a.phase] - rank[b.phase])[0];
+    if (open) {
+      out.phase = { key: "period", source: "recorded" };
+    } else if (hit && hit.phase === "period") {
+      out.phase = { key: "period", source: "recorded" };
+    } else if (hit) {
+      out.phase = { key: hit.phase, source: "estimated" };
+    } else if (estLen == null) {
+      out.phaseNote = "few";
+    } else if (today > predicted) {
+      out.phaseNote = "overdue";
+    } else if (today === predicted) {
+      out.phaseNote = "due";
+    }
+    return out;
+  },
 };

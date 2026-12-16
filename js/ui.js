@@ -361,6 +361,14 @@ const UI = {
 
         ${this._goalStatusCardHtml()}
       </div>
+
+      ${
+        typeof CycleHomeUI !== "undefined"
+          ? `<div class="home-grid-2col">
+        <section class="card cycle-home-card">${CycleHomeUI.cardInnerHtml(this.state)}</section>
+      </div>`
+          : ""
+      }
       </div>
     `;
 
@@ -370,6 +378,7 @@ const UI = {
     ProteinHomeUI.bindCard(this.state);
     if (typeof InjectionUI !== "undefined") InjectionUI.bindHomeCard();
     if (typeof ConditionUI !== "undefined") ConditionUI.bindHomeCard();
+    if (typeof CycleHomeUI !== "undefined") CycleHomeUI.bindCard(this.state);
   },
 
   // 体重グラフの表示期間切替。状態はメモリ上のみ（保存データには書かない）

@@ -29,11 +29,41 @@ const ProteinHomeUI = {
     return `<img class="protein-food-thumb" src="${src}" alt="" onerror="${fallback}" />`;
   },
 
+  // v35.2: HOMEの主表示は「補給習慣」（プロテイン・オイコス等の補給記録の回数と、今日の補給量）。
+  // 回数は記録の件数（ホエイの数量はスプーン数なので使わない）。補給量は whey＋food の合計だけで、食事（meal）は含めない
+  // （mealがある日だけ、別の1行で補足する）。記録タブ・グラフ・週刊月刊・CSVが読む合計（Calc.proteinTotalForDate）は変えない。
+  // 「未記録」と「今日は摂らなかった」は区別できない（schema 9 で対応する候補）ため、割合による評価は出さない
+  habitSummary(state, date) {
+    const out = { wheyCount: 0, oikosCount: 0, otherCount: 0, mealCount: 0, supplyG: 0, mealG: 0 };
+    for (const e of state.proteinEntries || []) {
+      if (!e || e.date !== date) continue;
+      const g = typeof e.proteinTotal === "number" ? e.proteinTotal : 0;
+      if (e.sourceType === "whey") {
+        out.wheyCount += 1;
+        out.supplyG += g;
+      } else if (e.sourceType === "food") {
+        if (e.sourceId === "food-oikos" || e.foodId === "food-oikos") out.oikosCount += 1;
+        else out.otherCount += 1;
+        out.supplyG += g;
+      } else if (e.sourceType === "meal") {
+        out.mealCount += 1;
+        out.mealG += g;
+      }
+    }
+    out.supplyG = Calc.round1(out.supplyG);
+    out.mealG = Calc.round1(out.mealG);
+    return out;
+  },
+
+  _habitRow(label, count) {
+    return `<li class="protein-habit-row"><span class="protein-habit-name">${escapeHtml(label)}</span><span class="protein-habit-val${count > 0 ? " is-done" : ""}">${count > 0 ? `✓ ${count}回` : "未記録"}</span></li>`;
+  },
+
   cardInnerHtml(state) {
-    const total = Calc.proteinTotalForDate(todayISODate(), state.proteinEntries);
-    const target = state.profile.proteinTarget;
-    const pct = target > 0 ? Math.min(100, (total / target) * 100) : 0;
+    const habit = this.habitSummary(state, todayISODate());
     const foods = ProteinLogic.activeFoods(state);
+    const showOikos = habit.oikosCount > 0 || foods.some((f) => f.id === "food-oikos");
+    const grams = (g) => (g === 0 ? "0" : fmt(g, 1));
     const lockAttrFor = (key) => (this._isLocked(key) ? " disabled" : "");
 
     // 既定のホエイ商品があれば、その「いつもの量」で1タップ登録するボタン。商品が未登録のときは、従来どおり案内を開く
@@ -48,9 +78,14 @@ const ProteinHomeUI = {
     }
 
     return `
-      <p class="card-title">${UI.lineIcon("protein")}<span class="t-en">TODAY'S PROTEIN</span><span class="t-jp">今日のたんぱく質</span></p>
-      <p class="protein-value">${fmt(total, 1)} / ${target} g</p>
-      <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+      <p class="card-title">${UI.lineIcon("protein")}<span class="t-en">TODAY'S PROTEIN</span><span class="t-jp"><span class="nowrap">今日の</span><span class="nowrap">たんぱく質補給</span></span></p>
+      <ul class="protein-habit">
+        ${this._habitRow("プロテイン", habit.wheyCount)}
+        ${showOikos ? this._habitRow("オイコス", habit.oikosCount) : ""}
+        ${habit.otherCount > 0 ? this._habitRow("その他の補給食品", habit.otherCount) : ""}
+      </ul>
+      <p class="protein-supply">今日の補給量 <strong>約${grams(habit.supplyG)}g</strong><span class="protein-supply-note">（商品設定の目安）</span></p>
+      ${habit.mealCount > 0 ? `<p class="protein-meal-note">食事の記録 ${habit.mealCount}件・約${grams(habit.mealG)}g</p>` : ""}
       <div class="protein-chip-row">
         ${wheyChip}
         ${foods
