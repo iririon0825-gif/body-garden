@@ -97,7 +97,7 @@ const PlacentaUI = {
       const month = this.monthSummary(state, this._today().slice(0, 7));
       body = `<p class="cycle-home-big">前回 ${escapeHtml(this._md(last.date))}</p>
         <p class="cycle-home-sub">${escapeHtml(this._daysAgo(last.date))}・${escapeHtml(last.productName)} ${escapeHtml(last.ampoules)}A</p>
-        <p class="cycle-home-sub">今月 ${month.count}回・計${month.ampoules}A</p>`;
+        <p class="cycle-home-sub">今月：記録${month.count}件・${month.ampoules}A</p>`;
     }
 
     let action;
@@ -260,6 +260,8 @@ ${escapeHtml(init.memo)}</textarea></label>
       return;
     }
     this._bindRecords(el, state);
+    const yearly = el.querySelector && el.querySelector('[data-yearly="placenta"]');
+    if (yearly) YearlyUI.bind(yearly, PlacentaYearly.group, state, this._today());
   },
 
   // id は削除後に再利用されるので、画面のボタンは作成時刻も持ち、両方で照合する
@@ -308,10 +310,11 @@ ${escapeHtml(init.memo)}</textarea></label>
     return `
       <section class="card placenta-records" id="placenta-section">
         <p class="card-title">${UI.lineIcon("ampoule")}プラセンタ</p>
-        <p class="cond-note">今月：${now.count}回・計${now.ampoules}A</p>
+        <p class="cond-note">今月：記録${now.count}件・${now.ampoules}A</p>
         ${this._recordsMsg ? `<p class="cond-msg" role="status">${escapeHtml(this._recordsMsg)}</p>` : ""}
         ${writable ? "" : `<p class="cond-note">いまは変更を保存できません（画面上部の案内を確認してください）。</p>`}
         <div class="cond-actions"><button type="button" class="btn-secondary" data-placenta-add${writable ? "" : " disabled"}>記録を追加</button><button type="button" class="btn-text" data-placenta-import${writable ? "" : " disabled"}>過去の記録を取り込む</button></div>
+        ${typeof YearlyUI !== "undefined" ? YearlyUI.html(PlacentaYearly.group, state, this._today()) : ""}
         <details class="bowel-details" data-placenta-open${this._open ? " open" : ""}>
           <summary>これまでの記録を見る・直す</summary>
           ${months.size ? history : `<p class="cond-note">まだ記録がありません。</p>`}

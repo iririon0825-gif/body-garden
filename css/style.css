@@ -2082,8 +2082,9 @@ body:has([data-screen="settings"]:not([hidden])) {
 .home-lower .protein-card { --acc: #a46c17; }
 .home-lower .cycle-home-card,
 .cycle-card { --acc: #c8507f; }
-/* v36.1.1: HOME のカードの左の色線は撤去（本人・管理指示）。記録タブの月経カードはそのまま */
-.cycle-card { box-shadow: inset 4px 0 0 var(--acc), var(--shadow-glass); }
+/* v36.1.1: HOME のカードの左の色線は撤去（本人・管理指示） */
+/* v36.3: 記録タブの月経カードも左の色線を撤去し、背景を淡い桜色にする。小さい文字は少し濃くして読みやすさを保つ */
+[data-screen="records"] .cycle-card { background: #fcecf1; --text-lo: #665f5a; }
 .home-lower .card-title::before,
 .cycle-card .card-title::before {
   content: "";
@@ -2476,3 +2477,47 @@ body:has([data-screen="settings"]:not([hidden])) {
 
 /* 週刊の「先週／今週」 */
 .hl-week-pick { margin: 8px 0 0; }
+
+/* ============ v36.3: 年ごとの比較（記録タブ。部品は ui-yearly.js） ============ */
+.yearly { margin: 12px 0; padding-top: 10px; border-top: 1px solid rgba(90, 80, 130, 0.18); min-width: 0; }
+.yearly-title { margin: 0 0 8px; font-size: 0.85rem; font-weight: 700; }
+.yearly-controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.yearly-seg { display: inline-flex; border: 1px solid rgba(90, 80, 130, 0.3); border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.7); }
+.yearly-seg button { border: 0; background: none; min-width: 44px; min-height: 44px; padding: 0 12px; font-family: var(--font-body); font-size: 0.78rem; color: var(--text-hi); cursor: pointer; }
+.yearly-seg button[aria-pressed="true"] { background: var(--lavender-soft); color: var(--home-heading); font-weight: 700; }
+.yearly-seg button:disabled { opacity: 0.4; cursor: default; }
+.yearly-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.yearly-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 8px; border: 2px solid #6a55b5; border-radius: 999px; background: var(--lavender-soft); font-family: var(--font-body); font-size: 0.82rem; font-weight: 700; color: var(--home-heading); cursor: pointer; }
+.yearly-chip[aria-pressed="false"] { border: 2px dashed rgba(90, 80, 130, 0.35); background: #fff; font-weight: 400; color: #5f5953; }
+.yearly-chip[aria-pressed="false"] .yearly-swatch { opacity: 0.4; }
+.yearly-check { font-size: 0.8rem; line-height: 1; }
+.yearly-swatch { width: 10px; height: 10px; flex: none; margin-right: 4px; }
+.yearly-chip .yearly-swatch { margin-right: 0; }
+.yearly-swatch * { stroke: none; }
+.yearly-msg { margin: 0 0 6px; font-size: 0.75rem; color: #8a3148; }
+.yearly-chart { display: block; width: 100%; max-width: 440px; height: auto; margin: 0 auto; background: #fbf9fb; border-radius: var(--radius-md); touch-action: manipulation; }
+.yearly-readout { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 6px 0; padding: 7px 10px; border-radius: var(--radius-md); background: rgba(222, 214, 238, 0.45); font-size: 0.8rem; }
+.yearly-readout span, .yearly-same span { display: inline-flex; align-items: center; white-space: nowrap; }
+.yearly-note { margin: 4px 0 10px; font-size: 0.75rem; line-height: 1.6; color: #5f5953; }
+.yearly-key { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 4px 0 10px; padding: 0; list-style: none; font-size: 0.75rem; line-height: 1.6; color: #4f4a45; }
+.yearly-key li { display: flex; align-items: center; gap: 3px; max-width: 100%; }
+.yearly-key svg { width: 18px; height: 12px; flex: none; }
+.yearly-same { margin: 0 0 8px; font-size: 0.8rem; }
+.yearly-same p { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; }
+.yearly-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.yearly-table th, .yearly-table td { padding: 5px 3px; border-bottom: 1px solid rgba(90, 80, 130, 0.14); text-align: right; vertical-align: top; font-weight: 400; }
+.yearly-table th:first-child, .yearly-table td:first-child { text-align: left; }
+.yearly-table thead th { font-size: 0.72rem; color: #5f5953; }
+.yearly-table small { display: block; font-size: 0.7rem; color: #5f5953; white-space: nowrap; }
+.yearly-table thead th { white-space: nowrap; }
+.yearly-table td.yearly-dim { text-align: right; color: #5f5953; }
+.yearly-detail summary { display: flex; align-items: center; gap: 6px; min-height: 44px; font-size: 0.82rem; cursor: pointer; }
+.yearly-detail summary::before { content: "›"; font-size: 1.1rem; }
+.yearly-detail[open] > summary::before { transform: rotate(90deg); }
+.yearly-detail summary::-webkit-details-marker { display: none; }
+.yearly-detail .yearly-table { margin-bottom: 8px; }
+.yearly-info { margin: 6px 0; font-size: 0.75rem; line-height: 1.6; color: #4f4a45; }
+.yearly-info summary { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; }
+.yearly-info summary::-webkit-details-marker { display: none; }
+.yearly-info p { margin: 4px 0 0; font-weight: 700; }
+.yearly-info ul { margin: 0 0 6px; padding-left: 1.2em; }

@@ -158,13 +158,13 @@ test("履歴が無いとき: 量は未選択で、本人が選ぶまで記録で
 test("前回があるとき: 前回の日付・製剤名・A数と今月の回数・合計を出し、確認画面は前回の量を初期値にする（変更できる）", () => {
   const x = setup({ entries: [{ date: "2026-11-30", ampoules: 1 }, { date: "2026-12-01", ampoules: 2 }, { date: "2026-12-14", ampoules: 3 }] });
   assert.match(x.html(), /前回 12\/14 7日前・ラエンネック 3A/);
-  assert.match(x.html(), /今月 2回・計5A/);
+  assert.match(x.html(), /今月：記録2件・5A/);
   x.open();
   assert.equal(x.modal.byId("placenta-ampoules").value, "3");
   x.choose(4);
   x.ok();
   assert.equal(x.s.placentaEntries.at(-1).ampoules, 4);
-  assert.match(x.html(), /今月 3回・計9A/);
+  assert.match(x.html(), /今月：記録3件・9A/);
 });
 
 test("2タップで記録し、Recorded と Undo を出す。注射・在庫・Protein などほかの記録は変わらない", () => {
@@ -299,7 +299,7 @@ test("プラセンタの画面は注射・在庫を読み書きせず、直接�
   const code = read("js/ui-placenta.js").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
   assert.doesNotMatch(code, /injection|stock|InjectionLogic|StockLogic|localStorage|STORAGE_KEY|\.setItem\(/i);
   const html = read("index.html");
-  assert.equal([...html.matchAll(/js\/ui-placenta\.js\?t=2/g)].length, 1);
+  assert.equal([...html.matchAll(/js\/ui-placenta\.js\?t=3/g)].length, 1);
   assert.match(html, /<div id="placenta-root"><\/div>/);
   assert.match(read("js/ui-highlight.js"), /"placenta-root"/);
 });
