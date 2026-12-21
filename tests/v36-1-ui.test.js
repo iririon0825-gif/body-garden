@@ -1,0 +1,385 @@
+// v36.1: プラセンタの画面と、Protein カードの2ボタン化。DOM は最小の代役。すべてダミー。
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const { loadEnv, sampleState, clone } = require("./helpers");
+
+const ROOT = path.join(__dirname, "..");
+const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/\r\n/g, "\n");
+const D = (day, h = 12, m = 0) => new Date(2026, 11, day, h, m, 0);
+const TODAY = "2026-12-21";
+
+// 描いた HTML から、id と data-* を持つ代役の要素を作る
+function makeRoot() {
+  let html = "";
+  let elements = [];
+  const root = {
+    hidden: false,
+    querySelectorAll(sel) {
+      const wanted = [...sel.matchAll(/\[(data-[a-z-]+)(?:="([^"]*)")?\]/g)];
+      return elements.filter((el) => wanted.some(([, n, v]) => n in el.attrs && (v === undefined || el.attrs[n] === v)));
+    },
+    byId: (id) => elements.find((el) => el.attrs.id === id) || null,
+  };
+  Object.defineProperty(root, "innerHTML", {
+    get: () => html,
+    set: (v) => {
+      html = v;
+      elements = [...v.matchAll(/<(button|details|input|select|p)\b([^>]*)>/g)].map((m) => {
+        const [whole, tag, raw] = m;
+        const attrs = {};
+        for (const [, k, val] of raw.replace(/\saria-label="[^"]*"/g, "").matchAll(/([a-z][a-z-]*)(?:="([^"]*)")?/g)) attrs[k] = val === undefined ? "" : val;
+        const dataset = {};
+        for (const [k, val] of Object.entries(attrs)) if (k.startsWith("data-")) dataset[k.slice(5).replace(/-(.)/g, (_, c) => c.toUpperCase())] = val;
+        let value = attrs.value || "";
+        if (tag === "select") {
+          const body = v.slice(m.index + whole.length, v.indexOf("</select>", m.index));
+          value = (body.match(/<option value="([^"]*)" selected/) || [, ""])[1];
+        }
+        return {
+          attrs,
+          dataset,
+          value,
+          textContent: "",
+          hidden: "hidden" in attrs,
+          disabled: "disabled" in attrs,
+          handlers: {},
+          addEventListener(type, fn) {
+            this.handlers[type] = fn;
+          },
+          click() {
+            if (!this.disabled && this.handlers.click) this.handlers.click();
+          },
+          set(next) {
+            this.value = next;
+            for (const t of ["input", "change"]) if (this.handlers[t]) this.handlers[t]();
+          },
+        };
+      });
+    },
+  });
+  return root;
+}
+
+function setup({ entries = [], now = D(21, 9) } = {}) {
+  const env = loadEnv();
+  const s = sampleState(env);
+  s.placentaEntries = entries.map((e, i) => ({ id: i + 1, time: null, productName: "ラエンネック", memo: "", source: "app", externalKey: null, createdAt: `2026-12-0${i + 1}T00:00:00.000Z`, updatedAt: `2026-12-0${i + 1}T00:00:00.000Z`, ...e }));
+  env.ls.map.set(env.STORAGE_KEY, JSON.stringify(s));
+  const card = makeRoot();
+  const modal = makeRoot();
+  const records = makeRoot();
+  vm.runInContext(
+    `function escapeHtml(s){return String(s).replace(/[&<>"']/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;","'":"&#39;"}[c]));}
+     function fmt(v,d){ return v == null || Number.isNaN(v) ? "—" : v.toFixed(d); }
+     function todayISODate(){ return "${TODAY}"; }
+     const setTimeout = () => 1;
+     const clearTimeout = () => {};
+     const __t = { home: 0, open: false, screens: [], card: null, modal: null, records: null };
+     const UI = { lineIcon(){ return ""; }, showModal(h){ __t.open = true; __t.modal.innerHTML = h; }, hideModal(){ __t.open = false; __t.modal.innerHTML = ""; }, switchScreen(n){ __t.screens.push(n); }, renderHome(){ __t.home++; __t.render(); } };
+     const document = {
+       querySelector(sel){ if (sel === ".placenta-card") return __t.card; if (sel === '[data-screen="records"]') return { hidden: !__t.onRecords }; return null; },
+       querySelectorAll(){ return []; },
+       getElementById(id){ return id === "placenta-root" ? __t.records : __t.modal.byId(id); },
+     };`,
+    env.ctx
+  );
+  for (const f of ["done-logic.js", "ui-done.js", "ui-placenta.js"]) vm.runInContext(read("js/" + f), env.ctx, { filename: f });
+  const ui = env.get("PlacentaUI");
+  const t = env.get("__t");
+  Object.assign(t, { card, modal, records });
+  const clock = { t: now.getTime() };
+  ui._now = () => new Date(clock.t);
+  ui._nowMs = () => clock.t;
+  env.get("DoneLogic")._now = () => clock.t;
+  t.render = () => {
+    card.innerHTML = ui.cardInnerHtml(s);
+    ui.bindCard(s);
+  };
+  t.render();
+  const press = (root, sel) => root.querySelectorAll(sel)[0].click();
+  const x = {
+    env,
+    s,
+    ui,
+    t,
+    card,
+    modal,
+    records,
+    clock,
+    open: () => press(card, '[data-placenta="record"]'),
+    ok: () => modal.byId("placenta-ok").click(),
+    choose: (n) => modal.byId("placenta-ampoules").set(String(n)),
+    undo: () => press(card, "[data-done-undo]"),
+    wait: (ms = 2000) => {
+      clock.t += ms;
+      t.render();
+    },
+    stored: () => JSON.parse(env.ls.map.get(env.STORAGE_KEY)),
+    html: () => card.innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
+    renderRecords() {
+      t.onRecords = true;
+      ui.renderRecords(s);
+    },
+  };
+  return x;
+}
+
+const others = (state) => {
+  const c = clone(state);
+  delete c.placentaEntries;
+  return c;
+};
+
+test("履歴が無いとき: 量は未選択で、本人が選ぶまで記録できない", () => {
+  const x = setup();
+  assert.match(x.html(), /まだ記録がありません/);
+  x.open();
+  assert.equal(x.modal.byId("placenta-ampoules").value, "");
+  assert.equal(x.modal.byId("placenta-ok").disabled, true);
+  assert.equal(x.modal.byId("placenta-name").value, "ラエンネック");
+  assert.equal(x.modal.byId("placenta-date").value, TODAY);
+  x.ok();
+  assert.equal(x.s.placentaEntries.length, 0);
+  x.choose(2);
+  assert.equal(x.modal.byId("placenta-ok").disabled, false);
+  x.ok();
+  assert.equal(x.s.placentaEntries.length, 1);
+  assert.equal(x.s.placentaEntries[0].ampoules, 2);
+});
+
+test("前回があるとき: 前回の日付・製剤名・A数と今月の回数・合計を出し、確認画面は前回の量を初期値にする（変更できる）", () => {
+  const x = setup({ entries: [{ date: "2026-11-30", ampoules: 1 }, { date: "2026-12-01", ampoules: 2 }, { date: "2026-12-14", ampoules: 3 }] });
+  assert.match(x.html(), /前回 12\/14 7日前・ラエンネック 3A/);
+  assert.match(x.html(), /今月 2回・計5A/);
+  x.open();
+  assert.equal(x.modal.byId("placenta-ampoules").value, "3");
+  x.choose(4);
+  x.ok();
+  assert.equal(x.s.placentaEntries.at(-1).ampoules, 4);
+  assert.match(x.html(), /今月 3回・計9A/);
+});
+
+test("2タップで記録し、Recorded と Undo を出す。注射・在庫・Protein などほかの記録は変わらない", () => {
+  const x = setup({ entries: [{ date: "2026-12-14", ampoules: 2 }] });
+  const before = others(x.s);
+  x.open(); // 1タップ目
+  assert.equal(x.s.placentaEntries.length, 1, "確認画面を開いただけでは保存しない");
+  x.ok(); // 2タップ目
+  assert.equal(x.s.placentaEntries.length, 2);
+  assert.equal(x.stored().placentaEntries.length, 2);
+  assert.match(x.html(), /Recorded/);
+  assert.equal(x.card.querySelectorAll('[data-placenta="record"]').length, 0, "記録直後は記録ボタンを出さない");
+  assert.deepEqual(others(x.s), before);
+  assert.equal(x.s.schemaVersion, 9);
+});
+
+test("連打: 「記録する」を続けて押しても1件。記録直後のボタンは短時間押せない", () => {
+  const x = setup({ entries: [{ date: "2026-12-14", ampoules: 2 }] });
+  x.open();
+  const ok = x.modal.byId("placenta-ok");
+  ok.click();
+  ok.click();
+  assert.equal(x.s.placentaEntries.length, 2);
+  x.undo(); // ロック中は効かない
+  assert.equal(x.s.placentaEntries.length, 2);
+});
+
+test("取り消す: 直前の1件だけを戻して保存する。ほかで変わった後は戻さない", () => {
+  const x = setup({ entries: [{ date: "2026-12-14", ampoules: 2 }] });
+  const before = clone(x.s.placentaEntries);
+  x.open();
+  x.ok();
+  x.wait();
+  x.undo();
+  assert.deepEqual(x.s.placentaEntries, before);
+  assert.deepEqual(x.stored().placentaEntries, before);
+
+  x.wait();
+  x.open();
+  x.ok();
+  x.s.placentaEntries[0].memo = "あとで直した";
+  x.wait();
+  assert.equal(x.card.querySelectorAll("[data-done-undo]").length, 0, "変わった後は Undo を出さない");
+  assert.equal(x.s.placentaEntries.length, 2);
+});
+
+test("保存に失敗したら、記録は増えず、Recorded も Undo も出さず、エラーを示す", () => {
+  const x = setup({ entries: [{ date: "2026-12-14", ampoules: 2 }] });
+  x.open();
+  x.env.ls.failAllSet = true;
+  x.ok();
+  assert.equal(x.s.placentaEntries.length, 1);
+  assert.equal(x.stored().placentaEntries.length, 1);
+  assert.equal(x.modal.byId("placenta-error").hidden, false);
+  assert.equal(x.env.get("DoneLogic").peek("placenta"), null);
+  x.env.ls.failAllSet = false;
+  x.ok(); // 同じ画面からやり直せる
+  assert.equal(x.s.placentaEntries.length, 2);
+});
+
+test("同じ内容は確認してから。内容を変えたら確認し直す", () => {
+  const x = setup({ entries: [{ date: TODAY, ampoules: 2 }] });
+  assert.match(x.html(), /もう1回記録する/);
+  x.open();
+  x.ok();
+  assert.equal(x.s.placentaEntries.length, 1);
+  assert.match(x.modal.byId("placenta-error").textContent, /もう一度押すと記録します/);
+  x.choose(2); // 入力し直すと確認は取り消し
+  x.ok();
+  assert.equal(x.s.placentaEntries.length, 1);
+  x.ok();
+  assert.equal(x.s.placentaEntries.length, 2);
+});
+
+test("保存すると自動バックアップへの通知が出る（記録・取り消しとも）。書き出しにも含まれる", () => {
+  const x = setup({ entries: [{ date: "2026-12-14", ampoules: 2 }] });
+  let saved = 0;
+  x.env.Storage.onSaved = () => saved++;
+  x.open();
+  x.ok();
+  assert.equal(saved, 1);
+  assert.match(x.env.Backup.serialize(x.s, D(21)), /"2026-12-21"/);
+  x.wait();
+  x.undo();
+  assert.equal(saved, 2);
+});
+
+test("読み取り専用のときは、記録画面を開かず、保存もしない", () => {
+  const x = setup({ entries: [{ date: "2026-12-14", ampoules: 2 }] });
+  x.env.Storage.readOnly = true;
+  x.t.render();
+  assert.equal(x.card.querySelectorAll('[data-placenta="record"]')[0].disabled, true);
+  x.ui._openSheet(x.s, null);
+  assert.equal(x.t.open, false);
+});
+
+test("製剤名とメモはエスケープする", () => {
+  const x = setup({ entries: [{ date: "2026-12-14", ampoules: 2, productName: '<img src=x onerror="a">', memo: "<b>m</b>" }] });
+  x.renderRecords();
+  for (const html of [x.card.innerHTML, x.records.innerHTML]) assert.doesNotMatch(html, /<img src=x|<b>m<\/b>/);
+});
+
+test("記録タブ: 月ごとの回数と合計。修正は同じ記録を直し、取消は確認のあとその1件だけ消す", () => {
+  const x = setup({ entries: [{ date: "2026-11-30", ampoules: 1 }, { date: "2026-12-14", ampoules: 2 }] });
+  x.renderRecords();
+  assert.match(x.records.innerHTML, /2026年12月（1回・計2A）/);
+  assert.match(x.records.innerHTML, /2026年11月（1回・計1A）/);
+
+  x.records.querySelectorAll('[data-placenta-edit="2"]')[0].click();
+  x.choose(3);
+  x.ok();
+  assert.equal(x.s.placentaEntries.find((e) => e.id === 2).ampoules, 3);
+  assert.equal(x.s.placentaEntries.length, 2);
+
+  x.records.querySelectorAll('[data-placenta-del="2"]')[0].click();
+  assert.equal(x.s.placentaEntries.length, 2, "確認するまで消さない");
+  x.modal.byId("placenta-del-ok").click();
+  assert.deepEqual(x.stored().placentaEntries.map((e) => e.id), [1]);
+});
+
+test("記録タブ: 画面を開いた後で変わった記録は、直さない・消さない", () => {
+  const x = setup({ entries: [{ date: "2026-12-14", ampoules: 2 }] });
+  x.renderRecords();
+  x.records.querySelectorAll('[data-placenta-edit="1"]')[0].click();
+  x.s.placentaEntries[0].updatedAt = "2026-12-21T00:00:00.000Z";
+  x.choose(5);
+  x.ok();
+  assert.equal(x.s.placentaEntries[0].ampoules, 2);
+});
+
+test("プラセンタの画面は注射・在庫を読み書きせず、直接保存もしない", () => {
+  const code = read("js/ui-placenta.js").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.doesNotMatch(code, /injection|stock|InjectionLogic|StockLogic|localStorage|STORAGE_KEY|\.setItem\(/i);
+  const html = read("index.html");
+  assert.equal([...html.matchAll(/js\/ui-placenta\.js\?t=1/g)].length, 1);
+  assert.match(html, /<div id="placenta-root"><\/div>/);
+  assert.match(read("js/ui-highlight.js"), /"placenta-root"/);
+});
+
+// ---------- Protein ----------
+
+function protein() {
+  const env = loadEnv();
+  const s = sampleState(env);
+  s.proteinEntries = [];
+  env.ls.map.set(env.STORAGE_KEY, JSON.stringify(s));
+  vm.runInContext(
+    `function escapeHtml(v){return String(v).replace(/[&<>"']/g,"_");}
+     function fmt(v,d){ return v == null || Number.isNaN(v) ? "—" : v.toFixed(d); }
+     function todayISODate(){ return "${TODAY}"; }
+     function nowTimeString(){ return "09:00"; }
+     const setTimeout = () => 1;
+     const clearTimeout = () => {};
+     const __t = { toasts: [], home: 0 };
+     const UI = { lineIcon(){ return ""; }, showModal(){}, hideModal(){}, renderHome(){ __t.home++; } };
+     const document = { querySelectorAll(){ return []; }, getElementById(){ return null; } };`,
+    env.ctx
+  );
+  vm.runInContext(read("js/ui-protein-home.js"), env.ctx, { filename: "ui-protein-home.js" });
+  const ui = env.get("ProteinHomeUI");
+  const t = env.get("__t");
+  ui.showToast = (m) => t.toasts.push(m);
+  const press = (action, extra = {}) => ui._handleAction(s, { dataset: { proteinAction: action, date: TODAY, ...extra } });
+  return { env, s, ui, t, press };
+}
+
+test("Protein: オイコスが停止中なら2つ目のボタンを出さず、ほかの食品も置かない。今日の記録があれば1行で出す", () => {
+  const x = protein();
+  x.s.registeredFoods.find((f) => f.id === "food-oikos").status = "archived";
+  let html = x.ui.cardInnerHtml(x.s);
+  assert.doesNotMatch(html, /data-food-id=|オイコス/);
+  assert.equal([...html.matchAll(/class="chip-btn protein-main"/g)].length, 1);
+  x.s.proteinEntries.push({ id: 1, date: TODAY, sourceType: "food", sourceId: "food-oikos", proteinTotal: 10 });
+  html = x.ui.cardInnerHtml(x.s);
+  assert.match(html, /オイコス ✓ 1回/);
+});
+
+test("Protein: ワンタップの保存に失敗したら、記録も確認表示も残さない", () => {
+  const x = protein();
+  x.env.ls.failAllSet = true;
+  x.press("food-quick", { foodId: "food-oikos" });
+  assert.equal(x.s.proteinEntries.length, 0);
+  assert.match(x.t.toasts.join(), /保存できませんでした/);
+  assert.doesNotMatch(x.t.toasts.join(), /記録しました/);
+  x.env.ls.failAllSet = false;
+  x.press("food-quick", { foodId: "food-oikos" });
+  assert.equal(x.s.proteinEntries.length, 1, "失敗はロックを残さない");
+});
+
+test("Protein: 画面に出していた日と押した日が違うときは記録しない", () => {
+  const x = protein();
+  x.press("food-quick", { foodId: "food-oikos", date: "2026-12-20" });
+  assert.equal(x.s.proteinEntries.length, 0);
+  assert.match(x.t.toasts.join(), /日付が変わりました/);
+});
+
+test("Protein: 「詳細」に、有効な登録食品がすべて1タップで並ぶ", () => {
+  const x = protein();
+  x.s.registeredFoods.push({ id: "food-2", name: "テスト食品", unit: "個", proteinPerUnit: 5, status: "active" });
+  const detail = x.ui._todayListHtml([], x.s);
+  const active = x.env.get("ProteinLogic").activeFoods(x.s);
+  assert.ok(active.length >= 2);
+  for (const f of active) assert.ok(detail.includes(`data-food-id="${f.id}"`), f.id);
+});
+
+test("Protein: 「詳細」を描き直した直後の二度押しは、削除などに当たらない", () => {
+  const x = protein();
+  x.s.proteinEntries.push({ id: 1, date: TODAY, sourceType: "food", sourceId: "food-oikos", sourceName: "オイコス", quantity: 1, proteinTotal: 10 });
+  const handlers = {};
+  const del = { dataset: { entryDelete: "1" }, addEventListener: (_, fn) => (handlers.del = fn) };
+  x.env.ctx.__root = { querySelectorAll: (sel) => (sel === "[data-entry-delete]" ? [del] : []) };
+  vm.runInContext("document.getElementById = () => __root;", x.env.ctx);
+  let now = 1000;
+  x.ui._now = () => now;
+  x.ui._openTodayListModal(x.s);
+  now += 300;
+  handlers.del();
+  assert.equal(x.s.proteinEntries.length, 1, "直後の二度押しでは消さない");
+  now += 1000;
+  handlers.del();
+  assert.equal(x.s.proteinEntries.length, 0, "少し待てば、これまでどおり削除できる");
+});

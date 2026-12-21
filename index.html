@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8" />
-<meta name="app-version" content="36.0" />
+<meta name="app-version" content="36.1" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Body Garden</title>
 <meta name="description" content="体重・体組成・タンパク質・注射・体調を静かに整えて記録するセルフマネジメントアプリ" />
@@ -12,13 +12,13 @@
 <meta name="apple-mobile-web-app-title" content="Body Garden" />
 <link rel="manifest" href="manifest.json" />
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png" />
-<link rel="stylesheet" href="css/style.css?t=93" />
+<link rel="stylesheet" href="css/style.css?t=94" />
 </head>
 <body>
 <main>
   <section data-screen="home"><!-- UI.renderHome() が内容を描画 --></section>
 
-  <section data-screen="records" hidden><div id="highlight-root"></div><div id="records-root"></div><div id="protein-trend-root"></div><div id="supplement-mark-root"></div><div id="cycle-root"></div><div id="condition-root"></div><div id="bowel-root"></div></section>
+  <section data-screen="records" hidden><div id="highlight-root"></div><div id="records-root"></div><div id="protein-trend-root"></div><div id="supplement-mark-root"></div><div id="cycle-root"></div><div id="condition-root"></div><div id="bowel-root"></div><div id="placenta-root"></div></section>
 
   <section data-screen="injection" hidden><div id="injection-root"></div></section>
 
@@ -57,14 +57,14 @@
 <div id="modal-root" class="modal-root" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="js/icons.js?t=9"></script>
+<script src="js/icons.js?t=10"></script>
 <script src="js/data.js?t=32"></script>
 <script src="js/calc.js?t=11"></script>
 <script src="js/storage.js?t=20"></script>
 <script src="js/logic.js?t=9"></script>
 <script src="js/charts.js?t=37"></script>
 <script src="js/ocr.js?t=9"></script>
-<script src="js/ui.js?t=58"></script>
+<script src="js/ui.js?t=59"></script>
 <script src="js/protein-logic.js?t=12"></script>
 <script src="js/stock-logic.js?t=2"></script>
 <script src="js/injection-logic.js?t=9"></script>
@@ -81,7 +81,7 @@
 <script src="js/ui-settings.js?t=11"></script>
 <script src="js/ui-protein-settings.js?t=11"></script>
 <script src="js/ui-done.js?t=2"></script>
-<script src="js/ui-protein-home.js?t=26"></script>
+<script src="js/ui-protein-home.js?t=27"></script>
 <script src="js/ui-protein-trend.js?t=1"></script>
 <script src="js/ui-records.js?t=10"></script>
 <script src="js/ui-stock.js?t=3"></script>
@@ -89,17 +89,18 @@
 <script src="js/ui-injection-done.js?t=1"></script>
 <script src="js/ui-composition.js?t=4"></script>
 <script src="js/ui-bowel.js?t=1"></script>
-<script src="js/ui-condition.js?t=5"></script>
+<script src="js/ui-placenta.js?t=1"></script>
+<script src="js/ui-condition.js?t=6"></script>
 <script src="js/ui-cycle.js?t=1"></script>
-<script src="js/ui-cycle-home.js?t=2"></script>
-<script src="js/ui-highlight.js?t=13"></script>
+<script src="js/ui-cycle-home.js?t=3"></script>
+<script src="js/ui-highlight.js?t=14"></script>
 <script src="js/ui-csv.js?t=4"></script>
 <script src="js/backup.js?t=15"></script>
 <script src="js/sheets-sync.js?t=3"></script>
 <script src="js/ui-sheets-sync.js?t=5"></script>
 <script src="js/ui-backup.js?t=15"></script>
 <script src="js/ui-home-notice.js?t=1"></script>
-<script src="js/update-logic.js?t=360"></script>
+<script src="js/update-logic.js?t=361"></script>
 <script src="js/ui-update.js?t=1"></script>
 <script src="js/app.js?t=17"></script>
 </body>

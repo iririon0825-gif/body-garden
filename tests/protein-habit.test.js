@@ -28,8 +28,8 @@ const plain = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 test("未記録: プロテイン・オイコスとも「未記録」。補給量は約0g。食事の行は出ない", () => {
   const { s, Home } = setup();
   const h = plain(Home.cardInnerHtml(s));
-  assert.match(h, /プロテイン 未記録/);
-  assert.match(h, /オイコス 未記録/);
+  assert.match(h, /プロテイン ＋ [^›]*?未記録/);
+  assert.match(h, /オイコス ＋ [^›]*?未記録/);
   assert.match(h, /今日の補給量 約0g/);
   assert.doesNotMatch(h, /食事の記録/);
 });
@@ -41,8 +41,8 @@ test("回数は記録の件数（ホエイのスプーン数ではない）。�
   assert.equal(sm.wheyCount, 2, "スプーン数（3＋3）ではなく件数");
   assert.equal(sm.oikosCount, 1);
   const h = plain(Home.cardInnerHtml(s));
-  assert.match(h, /プロテイン ✓ 2回/);
-  assert.match(h, /オイコス ✓ 1回/);
+  assert.match(h, /プロテイン ＋ 3スプーン・20\.8g ✓ 2回/);
+  assert.match(h, /オイコス ＋ 1個・10g ✓ 1回/);
 });
 
 test("参考gは whey＋food だけ。meal は含めず、あるときだけ別の1行（件数と量）で補足する", () => {
@@ -60,17 +60,17 @@ test("meal だけの日: 補給量は約0g、食事の行だけが出る。食�
   s.proteinEntries = [mk(1, "meal", null, "ご飯", 12.5), mk(2, "meal", null, "魚", 20)];
   const html = Home.cardInnerHtml(s);
   const h = plain(html);
-  assert.match(h, /プロテイン 未記録/);
+  assert.match(h, /プロテイン ＋ [^›]*?未記録/);
   assert.match(h, /今日の補給量 約0g/);
   assert.match(h, /食事の記録 2件・約32\.5g/);
-  assert.match(html, /data-protein-action="add-meal"/, "既存の食事入力");
+  assert.match(Home._todayListHtml([], s), /data-protein-detail="add-meal"/, "既存の食事入力");
   assert.match(html, /data-protein-action="view-today"/, "今日の記録（編集・削除）への導線");
 });
 
 test("ほかの登録食品は「その他の補給食品」に入る。オイコスが未登録で記録も無いときはオイコスの行を出さない", () => {
   const { s, mk, Home } = setup();
   s.registeredFoods = [{ id: "food-x", name: "ヨーグルト", unit: "個", proteinPerUnit: 4, status: "active" }];
-  assert.doesNotMatch(plain(Home.cardInnerHtml(s)), /オイコス 未記録/);
+  assert.doesNotMatch(plain(Home.cardInnerHtml(s)), /オイコス ＋ [^›]*?未記録/);
   s.proteinEntries = [mk(1, "food", "food-x", "ヨーグルト", 4), mk(2, "food", "food-x", "ヨーグルト", 4)];
   const h = plain(Home.cardInnerHtml(s));
   assert.match(h, /その他の補給食品 ✓ 2回/);
@@ -99,5 +99,10 @@ test("ワンタップ・数量指定・食事の追加・今日の記録の既�
   const { s, Home } = setup();
   s.proteinProducts = [{ id: "p1", name: "WINZONE", servingScoops: 2, proteinPerServing: 14, status: "active", isDefault: true, quickScoops: 3 }];
   const html = Home.cardInnerHtml(s);
-  for (const a of ["whey-quick", "whey", "food-quick", "food-custom", "add-meal", "view-today"]) assert.match(html, new RegExp(`data-protein-action="${a}"`), a);
+  // v36.1: HOMEは2つの主ボタンと「詳細」。ほかの入口は「詳細」の中にある
+  for (const a of ["whey-quick", "food-quick", "view-today"]) assert.match(html, new RegExp(`data-protein-action="${a}"`), a);
+  for (const a of ["whey", "food-custom", "add-meal"]) assert.doesNotMatch(html, new RegExp(`data-protein-action="${a}"`), a);
+  const detail = Home._todayListHtml([], s);
+  for (const a of ["whey", "food-custom", "add-meal", "trend"]) assert.match(detail, new RegExp(`data-protein-detail="${a}"`), a);
+  assert.match(detail, /data-protein-action="food-quick" data-food-id="food-oikos"/);
 });

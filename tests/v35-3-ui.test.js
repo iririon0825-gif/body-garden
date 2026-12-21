@@ -282,7 +282,7 @@ test("版番号 35.3: 更新の判定で 35.2 より新しい。変えたファ�
   require("node:vm").runInContext(read("js/update-logic.js"), env.ctx);
   assert.equal(env.get("UpdateLogic").compare("35.3", "35.2"), 1);
   const html = read("index.html");
-  for (const s of ["css/style.css?t=93", "js/ui.js?t=58", "js/injection-logic.js?t=9", "js/ui-done.js?t=2", "js/ui-injection.js?t=11", "js/ui-injection-done.js?t=1", "js/ui-cycle-home.js?t=2"]) {
+  for (const s of ["css/style.css?t=94", "js/ui.js?t=59", "js/injection-logic.js?t=9", "js/ui-done.js?t=2", "js/ui-injection.js?t=11", "js/ui-injection-done.js?t=1", "js/ui-cycle-home.js?t=3"]) {
     assert.equal(html.split(s).length, 2, s);
   }
   assert.ok(html.indexOf("js/ui-injection.js") < html.indexOf("js/ui-injection-done.js"));
@@ -313,14 +313,14 @@ test("HOME の見出し: 375px 側でも 700px 以上でも文字が出る（片
   const ui = loadDoneUi(env);
   require("node:vm").runInContext(read("js/ui-cycle-home.js"), env.ctx);
   const card = env.get("CycleHomeUI").cardInnerHtml(todayState(env));
-  const titles = [...(read("js/ui.js") + card).matchAll(/<p class="card-title">([\s\S]*?)<\/p>/g)].map((m) => m[1]);
+  const titles = [...(read("js/ui.js") + card).matchAll(/<p class="card-title"[^>]*>([\s\S]*?)<\/p>/g)].map((m) => m[1]);
   assert.ok(titles.length >= 2 && ui.Done);
   const shown = (title, hidden) => title.replace(new RegExp(`<span class="${hidden}">[^<]*</span>`, "g"), "").replace(/<[^>]+>|\$\{[^}]*\}/g, "").trim();
   for (const title of titles) {
     assert.notEqual(shown(title, "t-en"), "", `375px 側: ${title}`);
     assert.notEqual(shown(title, "t-jp"), "", `700px 以上: ${title}`);
   }
-  const cycle = card.match(/<p class="card-title">([\s\S]*?)<\/p>/)[1];
+  const cycle = card.match(/<p class="card-title"[^>]*>([\s\S]*?)<\/p>/)[1];
   assert.match(shown(cycle, "t-en"), /月経/);
   assert.match(shown(cycle, "t-jp"), /月経/);
 });

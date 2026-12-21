@@ -986,17 +986,11 @@ nav.bottom-nav button.is-active .nav-icon-svg { color: var(--tab-ink); }
   margin-top: 8px;
 }
 
-/* ============ HOME 2カラムレイアウト ============ */
-.home-grid-2col {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-.home-grid-2col > .card {
-  min-width: 0;
-  margin-bottom: 0;
-}
+/* ============ HOME 下段：左右を独立した縦並びにする（v36.1） ============
+   行を共有しないので、片方のカードが伸び縮みしても、もう片方に空白ができない */
+.home-lower { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.home-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.home-col > .card { min-width: 0; margin: 0; }
 
 /* ============ Goal / モードカード ============ */
 .goal-status-mode {
@@ -1031,26 +1025,6 @@ nav.bottom-nav button.is-active .nav-icon-svg { color: var(--tab-ink); }
 
 @media (min-width: 700px) {
   main { max-width: 780px; }
-  .home-grid-2col {
-    grid-template-columns: 1fr 1fr;
-  }
-  /* 広い画面も、375px（下の@media max-width:699px）と同じ「左右独立stack」にする。
-     左＝体調→次回注射→Goal、右＝Protein（食品が増えても、注射・Goalの位置は変わらない） */
-  .home-lower[data-layout="v1"] {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-areas: "con pro" "inj pro" "goal pro" "goal cyc";
-    grid-template-rows: auto auto 1fr auto;
-    align-items: start;
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-  .home-lower[data-layout="v1"] > .home-grid-2col { display: contents; }
-  .home-lower[data-layout="v1"] .condition-card { grid-area: con; }
-  .home-lower[data-layout="v1"] .injection-card { grid-area: inj; }
-  .home-lower[data-layout="v1"] .protein-card { grid-area: pro; }
-  .home-lower[data-layout="v1"] .goal-status-card { grid-area: goal; }
-  .home-lower[data-layout="v1"] .cycle-home-card { grid-area: cyc; }
 }
 
 /* HOME画面のみ、完成モックの面積配分に合わせてコンテナ幅を広げる。
@@ -1146,7 +1120,7 @@ nav.bottom-nav button.is-active .nav-icon-svg { color: var(--tab-ink); }
 }
 
 /* ============ 375px（≤699px）HOME 比較試作 ============
-   1024px以上には影響しない。下部カード配置(data-layout v1/v2)・配色(data-palette a/b)・
+   1024px以上には影響しない。配色(data-palette a/b)・
    背景方式(data-bg page/fixed/top)はURLクエリで切り替えて比較する（ui.js renderHome）。
    日本語見出しは375pxだけ（.t-en/.t-jp）。 */
 .t-jp { display: none; }
@@ -1450,38 +1424,6 @@ nav.bottom-nav button.is-active .nav-icon-svg { color: var(--tab-ink); }
   /* 体重グラフの寸法（配色は全幅共通のブロックを参照）。凡例・日付を整理したうえで高さを決める */
   .graph-card { padding: 12px 14px 10px; }
   .chart-wrap-lg { height: 128px; }
-
-  /* ---- 下部カード：V1（注射/Protein・体調/Goal）／V2（注射/体調・Protein全幅・Goal全幅） ---- */
-  .home-lower {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-  .home-lower > .home-grid-2col { display: contents; }
-  .home-lower .injection-card { grid-area: inj; }
-  .home-lower .protein-card { grid-area: pro; }
-  .home-lower .condition-card { grid-area: con; }
-  .home-lower .goal-status-card { grid-area: goal; }
-  /* V1（完成モック型・採用基準）：2カラムを維持し、カードの高さは内容に応じて独立させる
-     （stretchを解除。登録食品が増えても、左の注射カードに空のパネルが伸びない） */
-  /* 左右を独立した縦stackにする：左＝体調→次回注射→Goal、右＝Protein。Proteinが食品の追加で伸びても、
-     注射・Goalの開始位置は引っ張られない（行ごとのgridだと、行の高さが背の高い側に揃い、左に空白ができる）。
-     Proteinは3行ぶんをまたぎ、余った高さは最後の1fr行（Goalの行）が吸収する */
-  .home-lower[data-layout="v1"] { grid-template-areas: "con pro" "inj pro" "goal pro" "goal cyc"; grid-template-rows: auto auto 1fr auto; align-items: start; }
-  /* v35.2：月経カードは、Protein の下・Goal の右。V1 のときだけ領域を割り当てる（V2 に cyc は無く、割り当てると暗黙の列ができる） */
-  .home-lower[data-layout="v1"] .cycle-home-card { grid-area: cyc; }
-  .home-lower[data-layout="v2"] { grid-template-areas: "inj con" "pro pro" "goal goal"; }
-  /* Goalカードだけは、同じ行の体調カードの高さに合わせて伸ばし、中身を縦中央に寄せる
-     （内容を増やさず、短いカードが取り残されて見える段差だけを解消する） */
-  .home-lower .goal-status-card {
-    align-self: stretch;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-  }
-  /* 左右独立stackでは、Goalは体調カードと同じ行ではなくなる。Proteinの高さぶん余った行へ引き伸ばさない */
-  .home-lower[data-layout="v1"] .goal-status-card { align-self: start; }
 
   .home-lower .card {
     padding: 12px;
@@ -2394,3 +2336,50 @@ body:has([data-screen="settings"]:not([hidden])) {
 .bowel-card .btn-primary,
 .bowel-card .btn-secondary { min-width: 44px; min-height: 44px; }
 .bowel-card .cond-row-main { justify-content: flex-start; }
+
+/* ============ v36.1: Protein の2ボタン・詳細・プラセンタ・体調の小さな2ボタン ============ */
+.home-lower .protein-card .protein-main {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0 4px;
+  width: 100%;
+  min-height: 52px;
+  padding: 7px 6px;
+  text-align: left;
+}
+.protein-main-row { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.home-lower .protein-card .protein-main .protein-food-thumb { width: 24px; height: 24px; margin: 0; }
+.protein-main-name { grid-column: 2; font-weight: 700; font-size: 0.8rem; white-space: nowrap; }
+.protein-main-plus { grid-column: 3; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: rgba(125, 105, 190, 0.22); font-weight: 700; }
+.protein-main-sub { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; font-size: 0.66rem; }
+.protein-main-count.is-done { font-weight: 700; color: #2f6e53; }
+.protein-main:disabled { opacity: 0.55; }
+.protein-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; column-gap: 8px; }
+.protein-foot .protein-mark-row { margin: 0; }
+.protein-detail-head { margin: 10px 0 4px; font-size: 0.8rem; font-weight: 700; }
+.protein-detail-food { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: 0.85rem; }
+.protein-detail-food button { min-width: 56px; min-height: 44px; }
+.protein-detail-adds button { display: block; width: 100%; min-height: 44px; margin-bottom: 6px; }
+.protein-detail-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+
+.cond-actions-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+/* 装飾の花はカード下端（お通じの段）にあるので、体調のボタン行は右の余白を取らない */
+[data-screen="home"][data-bg] .condition-card .cond-actions-pair { margin-right: 0; }
+.home-lower .cond-actions-pair .cond-btn { width: auto; min-width: 0; min-height: 44px; margin: 0; padding-inline: 2px; white-space: nowrap; font-size: 0.76rem; }
+
+.home-lower .placenta-card { --acc: #6a5acd; color: var(--hp-text, #2e2468); }
+.placenta-card .cycle-home-btn { min-height: 44px; }
+.placenta-card .home-text-link { display: block; font-size: 0.72rem; text-decoration: underline; }
+.modal-card .btn-primary:disabled { opacity: 0.45; }
+.tap-cover { position: fixed; inset: 0; z-index: 120; }
+.modal-card select, .modal-card input[type="time"], .modal-card input[type="date"] { min-height: 44px; }
+.placenta-records .cond-row-actions button { min-width: 44px; min-height: 44px; }
+@media (min-width: 700px) {
+  [data-screen="home"][data-bg="magic"] .placenta-card {
+    background: linear-gradient(135deg, rgba(253, 248, 249, 0.93), rgba(242, 232, 245, 0.89));
+    border-color: rgba(255, 255, 255, 0.8);
+    color: #2e2468;
+  }
+  [data-screen="home"][data-bg="magic"] .placenta-card .card-title { color: #2e2468; }
+}

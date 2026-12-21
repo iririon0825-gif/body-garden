@@ -165,7 +165,7 @@ const ConditionUI = {
     let memo;
     if (view) {
       const c = latest && latest.comment ? latest.comment : "";
-      memo = `<p class="cond-memo-view${c ? "" : " is-empty"}">${c ? escapeHtml(c) : "メモなし"}</p>`;
+      memo = c ? `<p class="cond-memo-view">${escapeHtml(c)}</p>` : "";
     } else if (!memoEditable) {
       memo = `<p class="cond-memo-view">${escapeHtml(d.source.comment)}</p><p class="cond-note">メモは「詳しく記録」で編集できます（ここでは段階だけ更新します）。</p>`;
     } else {
@@ -174,8 +174,8 @@ const ConditionUI = {
 
     let actions;
     if (view) {
-      actions = `<button type="button" class="btn-secondary cond-btn" data-cond-act="edit">この記録を直す</button>
-                 <button type="button" class="btn-secondary cond-btn" data-cond-act="add">もう1回記録する</button>`;
+      actions = `<button type="button" class="btn-secondary cond-btn" data-cond-act="edit" aria-label="この記録を直す">直す</button>
+                 <button type="button" class="btn-secondary cond-btn" data-cond-act="add" aria-label="もう1回記録する">＋もう1回</button>`;
     } else {
       const label = editing ? "更新する" : "記録する";
       actions = `<button type="button" class="btn-primary cond-btn" id="cond-home-save" ${canSave ? "" : "disabled"}>${label}</button>
@@ -184,7 +184,7 @@ const ConditionUI = {
 
     return `
       <div class="cond-head">
-        <p class="card-title">${UI.lineIcon("condition")}今日の体調・副作用</p>
+        <p class="card-title" role="heading" aria-level="2">${UI.lineIcon("condition")}今日の体調・副作用</p>
         <button type="button" class="cond-more" data-cond-act="more">詳しく記録 <span aria-hidden="true">›</span></button>
       </div>
       <div class="cond-home">
@@ -194,7 +194,7 @@ const ConditionUI = {
           ${memo}
           <p class="cond-unsaved" ${dirty ? "" : "hidden"}>まだ保存していません。</p>
           ${msg}${roReason}
-          <div class="cond-actions">${actions}</div>
+          <div class="cond-actions${view ? " cond-actions-pair" : ""}">${actions}</div>
         </div>
       </div>`;
   },

@@ -8,12 +8,17 @@ const HighlightUI = {
   _mode: "daily", // "daily" | "week" | "month"
   _period: null, // 見ている期間 { kind, from, to }（week / month のときだけ使う）
 
-  DAILY_ROOT_IDS: ["records-root", "protein-trend-root", "supplement-mark-root", "cycle-root", "condition-root", "bowel-root"],
+  DAILY_ROOT_IDS: ["records-root", "protein-trend-root", "supplement-mark-root", "cycle-root", "condition-root", "bowel-root", "placenta-root"],
   MODES: [
     ["daily", "毎日の記録"],
     ["week", "週刊"],
     ["month", "月刊"],
   ],
+
+  // HOMEから記録タブの特定の欄を開くときは、「毎日の記録」に戻す
+  showDaily() {
+    this._mode = "daily";
+  },
 
   isDaily() {
     return this._mode === "daily";

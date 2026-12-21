@@ -13,6 +13,9 @@ const ProteinHomeUI = {
   _locks: {}, // ボタンごとの無効化の期限（"whey" / "food:<id>" → 時刻）
   _lockTimers: {},
   _toastTimer: null,
+  DETAIL_GUARD_MS: 700, // 「詳細」を描き直した直後は、二度押しが別の行（削除など）に当たらないように受け付けない
+  _detailGuardUntil: 0,
+  _fromDetail: false, // 追加の画面を「詳細」から開いたか（追加のあと詳細へ戻す）
   _lastQuick: null, // { id, label, grams }。取り消せるのは、直前の1件だけ
 
   _now() {
@@ -58,10 +61,6 @@ const ProteinHomeUI = {
     return out;
   },
 
-  _habitRow(label, count, emptyText = "未記録") {
-    return `<li class="protein-habit-row"><span class="protein-habit-name">${escapeHtml(label)}</span><span class="protein-habit-val${count > 0 ? " is-done" : ""}">${count > 0 ? `✓ ${count}回` : emptyText}</span></li>`;
-  },
-
   // 「今日は補給なし」／「取り消す」。補給（ホエイ・食品）の記録がある日は出さない。食事の記録だけの日は出す
   _supplementMarkHtml(status, date) {
     if (status === "recorded") return "";
@@ -89,54 +88,48 @@ const ProteinHomeUI = {
     UI.renderHome();
   },
 
+  // v36.1: HOMEの主ボタンは「プロテイン」「オイコス」の2つだけ。ほかの操作は「詳細」（_openTodayListModal）にまとめる。
+  // オイコスが未登録・停止中のときは2つ目を出さない（ほかの食品を代わりに置かない）
   cardInnerHtml(state) {
-    const habit = this.habitSummary(state, todayISODate());
-    const foods = ProteinLogic.activeFoods(state);
-    const showOikos = habit.oikosCount > 0 || foods.some((f) => f.id === "food-oikos");
-    const grams = (g) => (g === 0 ? "0" : fmt(g, 1));
-    const lockAttrFor = (key) => (this._isLocked(key) ? " disabled" : "");
     const today = todayISODate();
+    const habit = this.habitSummary(state, today);
+    const oikos = ProteinLogic.activeFoods(state).find((f) => f.id === "food-oikos");
+    const grams = (g) => (g === 0 ? "0" : fmt(g, 1));
     const mark = DayMarkLogic.supplementStatus(state, today);
     const emptyText = mark === "none" ? "未摂取" : "未記録";
+    const main = ({ action, key, food, asset, emoji, name, amount, count, label }) =>
+      `<button type="button" class="chip-btn protein-main" data-protein-action="${action}"${food ? ` data-food-id="${food}"` : ""}${this._isLocked(key) ? " disabled" : ""} data-date="${today}" aria-label="${escapeHtml(label)}">${this._foodThumb(asset, emoji)}<span class="protein-main-name">${name}</span><span class="protein-main-plus" aria-hidden="true">＋</span><span class="protein-main-sub"><span>${escapeHtml(amount)}</span><span class="protein-main-count${count > 0 ? " is-done" : ""}">${count > 0 ? `✓ ${count}回` : emptyText}</span></span></button>`;
 
-    // 既定のホエイ商品があれば、その「いつもの量」で1タップ登録するボタン。商品が未登録のときは、従来どおり案内を開く
+    // 量は既存の設定値（既定のホエイ商品の「いつもの量」、オイコスは1単位）
     const def = ProteinLogic.defaultProduct(state);
-    let wheyChip;
+    let whey = { action: "whey", amount: "商品を登録", label: "プロテイン。ホエイ商品を登録してください" };
     if (def) {
       const scoops = ProteinLogic.quickScoopsOf(def);
-      const grams = Calc.round1((scoops / def.servingScoops) * def.proteinPerServing);
-      wheyChip = `<button class="chip-btn chip-quick" data-protein-action="whey-quick"${lockAttrFor("whey")}>${this._foodThumb("foodWhey", "🥛")} <span class="chip-name">いつものプロテイン<span class="chip-sub">${scoops}スプーン・${fmt(grams, 1)}g</span></span> <span class="chip-plus">＋1杯</span></button>`;
-    } else {
-      wheyChip = `<button class="chip-btn" data-protein-action="whey">${this._foodThumb("foodWhey", "🥛")} <span class="chip-name">ホエイ</span> <span class="chip-plus">＋</span></button>`;
+      const g = fmt(Calc.round1((scoops / def.servingScoops) * def.proteinPerServing), 1);
+      whey = { action: "whey-quick", amount: `${scoops}スプーン・${g}g`, label: `プロテインを記録（${def.name} ${scoops}スプーン ${g}g）` };
     }
 
+    const notes = [];
+    if (!oikos && habit.oikosCount > 0) notes.push(`オイコス ✓ ${habit.oikosCount}回`);
+    if (habit.otherCount > 0) notes.push(`その他の補給食品 ✓ ${habit.otherCount}回`);
+    if (habit.mealCount > 0) notes.push(`食事の記録 ${habit.mealCount}件・約${grams(habit.mealG)}g`);
+
     return `
-      <p class="card-title">${UI.lineIcon("protein")}<span class="t-en">TODAY'S PROTEIN</span><span class="t-jp"><span class="nowrap">今日の</span><span class="nowrap">たんぱく質補給</span></span></p>
-      <ul class="protein-habit">
-        ${this._habitRow("プロテイン", habit.wheyCount, emptyText)}
-        ${showOikos ? this._habitRow("オイコス", habit.oikosCount, emptyText) : ""}
-        ${habit.otherCount > 0 ? this._habitRow("その他の補給食品", habit.otherCount) : ""}
-      </ul>
-      <p class="protein-supply">今日の補給量 <strong>約${grams(habit.supplyG)}g</strong><span class="protein-supply-note">（商品設定の目安）</span></p>
-      ${habit.mealCount > 0 ? `<p class="protein-meal-note">食事の記録 ${habit.mealCount}件・約${grams(habit.mealG)}g</p>` : ""}
-      <div class="protein-chip-row">
-        ${wheyChip}
-        ${foods
-          .map(
-            (f) =>
-              `<button class="chip-btn" data-protein-action="food-quick" data-food-id="${f.id}"${lockAttrFor("food:" + f.id)}>${
-                f.id === "food-oikos" ? this._foodThumb("foodOikos", "") + " " : ""
-              }<span class="chip-name">${escapeHtml(f.name)}</span> <span class="chip-plus">＋1</span></button>`
-          )
-          .join("")}
+      <p class="card-title" role="heading" aria-level="2">${UI.lineIcon("protein")}<span class="t-en">TODAY'S PROTEIN</span><span class="t-jp"><span class="nowrap">今日の</span><span class="nowrap">たんぱく質補給</span></span></p>
+      <p class="protein-supply">${
+        mark === "none"
+          ? "今日は補給なし（記録済み）"
+          : `今日の補給量 <strong>約${grams(habit.supplyG)}g</strong><span class="protein-supply-note">（商品設定の目安）</span>`
+      }</p>
+      <div class="protein-main-row">
+        ${main({ ...whey, key: "whey", asset: "foodWhey", emoji: "🥛", name: "プロテイン", count: habit.wheyCount })}
+        ${oikos ? main({ action: "food-quick", key: "food:" + oikos.id, food: oikos.id, asset: "foodOikos", emoji: "", name: "オイコス", amount: `1${oikos.unit}・${oikos.proteinPerUnit}g`, count: habit.oikosCount, label: `オイコスを記録（${oikos.name} 1${oikos.unit} ${oikos.proteinPerUnit}g）` }) : ""}
       </div>
-      <div class="protein-link-row">
-        <button class="btn-text protein-link-whey" data-protein-action="whey">スプーン数を指定して追加</button>
-        <button class="btn-text protein-link-custom" data-protein-action="food-custom">数量を指定して追加</button>
-        <button class="btn-text protein-link-meal" data-protein-action="add-meal">${this._foodThumb("foodMeal", "")}<span class="chip-name">食事を追加</span></button>
-        <button class="btn-text protein-link-today" data-protein-action="view-today">今日の記録を見る</button>
+      ${notes.map((n) => `<p class="protein-meal-note">${escapeHtml(n)}</p>`).join("")}
+      <div class="protein-foot">
+        <button type="button" class="home-text-link" data-protein-action="view-today" aria-label="たんぱく質の記録の詳細・修正・追加">詳細 <span aria-hidden="true">›</span></button>
+        ${this._supplementMarkHtml(mark, today)}
       </div>
-      ${this._supplementMarkHtml(mark, today)}
     `;
   },
 
@@ -150,6 +143,12 @@ const ProteinHomeUI = {
 
   _handleAction(state, btn) {
     const action = btn.dataset.proteinAction;
+    this._fromDetail = false;
+    // 画面に出していた日と押した日が違うときは、記録しない（ワンタップの2つ）
+    if ((action === "whey-quick" || action === "food-quick") && btn.dataset.date && btn.dataset.date !== todayISODate()) {
+      this.showToast("日付が変わりました。何も保存していません。もう一度押してください。");
+      return UI.renderHome();
+    }
     if (action === "whey") this._openWheyModal(state);
     else if (action === "whey-quick") this._quickAddWhey(state);
     else if (action === "food-quick") this._quickAddFood(state, btn.dataset.foodId);
@@ -182,7 +181,14 @@ const ProteinHomeUI = {
   // 保存（既存の upsertProteinEntry → Storage.save。Google Sheets 自動バックアップも、この保存を起点に動く）
   // → 押したボタンの短時間の無効化 → 再描画 → 確認の表示（取り消し付き）
   _commitQuick(state, key, entry, label) {
-    Storage.upsertProteinEntry(state, entry);
+    // 保存できないときは、記録できたように見せない（画面上のデータも元のままにする）
+    const before = state.proteinEntries.slice();
+    Storage._upsertById(state.proteinEntries, entry);
+    if (!Storage.save(state)) {
+      state.proteinEntries = before;
+      this.showToast("保存できませんでした。何も記録していません。画面上部の案内を確認してください。");
+      return UI.renderHome();
+    }
     // id は「最大値＋1」で採番され、削除された id は、あとの記録に再利用される。取り消しで別の記録を消さないよう、
     // id に加えて、作成時刻（createdAt）も控えて、両方が一致する記録だけを対象にする
     this._lastQuick = { id: entry.id, createdAt: entry.createdAt, label, grams: entry.proteinTotal };
@@ -250,6 +256,7 @@ const ProteinHomeUI = {
     if (!state.proteinEntries.some((e) => e.id === last.id && e.createdAt === last.createdAt)) return;
     Storage.deleteProteinEntry(state, last.id);
     UI.renderHome();
+    if (document.getElementById("protein-detail")) this._openTodayListModal(state); // 「詳細」を開いたままなら一覧も直す
   },
 
   _noProductModalHtml() {
@@ -316,8 +323,7 @@ const ProteinHomeUI = {
       }
       const entry = ProteinLogic.createWheyEntry(state, todayISODate(), productId, scoops);
       Storage.upsertProteinEntry(state, entry);
-      UI.hideModal();
-      UI.renderHome();
+      this._afterAdd(state);
     });
   },
 
@@ -359,8 +365,7 @@ const ProteinHomeUI = {
       }
       const entry = ProteinLogic.createFoodEntry(state, todayISODate(), foodId, qty);
       Storage.upsertProteinEntry(state, entry);
-      UI.hideModal();
-      UI.renderHome();
+      this._afterAdd(state);
     });
   },
 
@@ -403,22 +408,32 @@ const ProteinHomeUI = {
       }
       const entry = ProteinLogic.createMealEntry(todayISODate(), name, proteinG, memo);
       Storage.upsertProteinEntry(state, entry);
-      UI.hideModal();
-      UI.renderHome();
+      this._afterAdd(state);
     });
   },
 
+  _afterAdd(state) {
+    UI.hideModal();
+    UI.renderHome();
+    if (this._fromDetail) this._openTodayListModal(state);
+  },
+
+  // 「詳細」：今日の記録（修正・削除）と、HOMEに置かない追加の操作
   _openTodayListModal(state) {
     const entries = state.proteinEntries
       .filter((e) => e.date === todayISODate())
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
-    UI.showModal(this._todayListHtml(entries));
+    UI.showModal(this._todayListHtml(entries, state));
+    this._detailGuardUntil = this._now() + this.DETAIL_GUARD_MS;
     this._bindTodayListButtons(state);
   },
 
-  _todayListHtml(entries) {
+  _todayListHtml(entries, state) {
+    const foods = state ? ProteinLogic.activeFoods(state) : [];
+    const today = todayISODate();
     return `
-      <p class="modal-title">今日の記録</p>
+      <p class="modal-title" id="protein-detail">たんぱく質の記録</p>
+      <p class="protein-detail-head">今日の記録</p>
       ${
         entries.length === 0
           ? `<p class="modal-body">まだ記録がありません。</p>`
@@ -436,9 +451,45 @@ const ProteinHomeUI = {
                 .join("")}
             </ul>`
       }
+      ${
+        foods.length
+          ? `<p class="protein-detail-head">登録食品を1つ追加</p>${foods
+              .map(
+                (f) =>
+                  `<div class="protein-detail-food"><span>${escapeHtml(f.name)}（${f.proteinPerUnit}g）</span><button type="button" class="btn-secondary" data-protein-action="food-quick" data-food-id="${f.id}" data-date="${today}" aria-label="${escapeHtml(f.name)}を1つ記録"${this._isLocked("food:" + f.id) ? " disabled" : ""}>＋1</button></div>`
+              )
+              .join("")}`
+          : ""
+      }
+      <p class="protein-detail-head">量を指定して追加</p>
+      <div class="protein-detail-adds">
+        <button type="button" class="btn-secondary" data-protein-detail="whey">スプーン数を指定して追加</button>
+        <button type="button" class="btn-secondary" data-protein-detail="food-custom">数量を指定して追加</button>
+        <button type="button" class="btn-secondary" data-protein-detail="add-meal">食事を追加</button>
+      </div>
+      <div class="protein-detail-links">
+        <button type="button" class="home-text-link" data-protein-detail="trend">推移は記録タブ ›</button>
+        <button type="button" class="home-text-link" data-modal-action="goto-protein-settings">商品・食品の設定 ›</button>
+      </div>
       <div class="modal-actions">
         <button class="btn-secondary" data-modal-action="close-generic">閉じる</button>
       </div>`;
+  },
+
+  _handleDetail(state, action) {
+    this._fromDetail = true;
+    if (action === "whey") this._openWheyModal(state);
+    else if (action === "food-custom") this._openFoodModal(state);
+    else if (action === "add-meal") this._openMealModal(state);
+    else if (action === "trend") {
+      UI.hideModal();
+      if (typeof HighlightUI !== "undefined") HighlightUI.showDaily();
+      UI.switchScreen("records");
+      setTimeout(() => {
+        const el = document.getElementById("protein-trend-root");
+        if (el && el.scrollIntoView) el.scrollIntoView({ block: "start" });
+      }, 0);
+    }
   },
 
   _entryLabel(e) {
@@ -449,11 +500,21 @@ const ProteinHomeUI = {
 
   _bindTodayListButtons(state) {
     const root = document.getElementById("modal-root");
+    const guarded = () => this._now() < this._detailGuardUntil;
+    root.querySelectorAll("[data-protein-detail]").forEach((btn) => btn.addEventListener("click", () => guarded() || this._handleDetail(state, btn.dataset.proteinDetail)));
+    root.querySelectorAll("[data-protein-action]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        if (btn.disabled || guarded()) return;
+        this._handleAction(state, btn);
+        this._openTodayListModal(state);
+      })
+    );
     root.querySelectorAll("[data-entry-edit]").forEach((btn) => {
-      btn.addEventListener("click", () => this._openEditModal(state, parseInt(btn.dataset.entryEdit, 10)));
+      btn.addEventListener("click", () => guarded() || this._openEditModal(state, parseInt(btn.dataset.entryEdit, 10)));
     });
     root.querySelectorAll("[data-entry-delete]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (guarded()) return;
         Storage.deleteProteinEntry(state, parseInt(btn.dataset.entryDelete, 10));
         UI.renderHome();
         this._openTodayListModal(state);

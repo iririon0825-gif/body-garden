@@ -162,21 +162,20 @@ test("商品が1件もないときは、ワンタップで登録せず、案内�
   assert.match(t.dom.getModal(), /ホエイ商品が未登録です/);
 });
 
-test("HOMEの表示: いつもの量のワンタップ登録と、スプーン数を指定して追加の両方がある", () => {
+test("HOMEの表示: いつもの量のワンタップ登録は主ボタン、スプーン数の指定は「詳細」の中", () => {
   const t = setup();
   const s = stateWith(t, [winzone({ quickScoops: 3 })]);
   const html = t.Home.cardInnerHtml(s);
   assert.match(html, /data-protein-action="whey-quick"/);
-  assert.match(html, /いつものプロテイン/);
-  assert.match(html, /＋1杯/);
-  assert.match(html, /3スプーン・21\.0g/, "量とgが分かる");
-  assert.match(html, /data-protein-action="whey">スプーン数を指定して追加/);
-  assert.match(html, /data-protein-action="food-custom">数量を指定して追加/, "従来の入力口も残る");
-  assert.match(html, /data-protein-action="add-meal"/);
-  // 商品が無いときは、従来のボタン
+  assert.match(html, /3スプーン・21g|3スプーン・21\.0g/, "量とgが分かる");
+  const detail = t.Home._todayListHtml([], s);
+  assert.match(detail, /data-protein-detail="whey">スプーン数を指定して追加/);
+  assert.match(detail, /data-protein-detail="food-custom">数量を指定して追加/, "従来の入力口も残る");
+  assert.match(detail, /data-protein-detail="add-meal"/);
+  // 商品が無いときは、登録の案内を出すボタン
   const none = t.Home.cardInnerHtml(stateWith(t, []));
   assert.doesNotMatch(none, /whey-quick/);
-  assert.match(none, /data-protein-action="whey"[^>]*>[\s\S]*ホエイ/);
+  assert.match(none, /data-protein-action="whey"[^>]*ホエイ商品を登録/);
 });
 
 // ---------- 詳細入力（既存のモーダル）はそのまま ----------

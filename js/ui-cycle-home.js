@@ -76,7 +76,7 @@ const CycleHomeUI = {
     const lockDis = !writable || this._isLocked() ? " disabled" : ""; // 記録・Undo の直後の短い間は押せない
     const msg = this._msg && this._nowMs() < this._msgUntil ? this._msg : "";
 
-    const title = `<p class="card-title">${UI.lineIcon("records")}<span>月経</span></p>`;
+    const title = `<p class="card-title" role="heading" aria-level="2">${UI.lineIcon("records")}<span>月経</span></p>`;
     let body = "";
     if (sum.status === "none") {
       body = `<p class="cycle-home-big">記録なし</p><p class="cycle-home-sub">開始を記録すると周期を表示します</p>`;

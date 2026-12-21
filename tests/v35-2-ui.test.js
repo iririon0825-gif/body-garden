@@ -18,30 +18,18 @@ const css = lf(read("css/style.css"));
 
 // ---------- 配置（案A）：CSS のみ ----------
 
-test("HOME 下段の V1 は、2か所（≥700px と 375px 側）とも「goal cyc」の行を足し、行は auto auto 1fr auto", () => {
-  const areas = [...css.matchAll(/grid-template-areas:\s*"con pro" "inj pro" "goal pro" "goal cyc";\s*(?:\n\s*)?grid-template-rows:\s*auto auto 1fr auto;/g)];
-  assert.equal(areas.length, 2, "≥700px と 375px 側の V1");
-  assert.doesNotMatch(css, /"con pro" "inj pro" "goal pro";/, "旧い3行の定義が残っていない");
-  assert.match(css, /\.home-lower\[data-layout="v2"\]\s*\{\s*grid-template-areas:\s*"inj con" "pro pro" "goal goal";\s*\}/, "V2 は変えない");
-});
-
-test("cyc の grid-area は V1 に限定する（V2 に領域が無く、暗黙の列で横にはみ出すのを防ぐ）", () => {
-  const all = [...css.matchAll(/([^{}\n]*)\{[^{}]*grid-area:\s*cyc\s*;[^{}]*\}/g)].map((m) => m[1].trim());
-  assert.ok(all.length >= 2);
-  for (const sel of all) assert.match(sel, /\.home-lower\[data-layout="v1"\]\s+\.cycle-home-card$/, sel);
-});
-
-test("HOME の DOM: 月経カードは下段の最後に置く（既存の体調・Protein・注射・Goal の順序と構造は変えない）", () => {
+// v36.1: 下段は行を共有しない左右の独立した列（旧 V1/V2 の grid は廃止。本人承認済み）
+test("HOME 下段は左右の独立した列。左＝体調・注射・Goal、右＝Protein・月経・プラセンタ", () => {
+  assert.doesNotMatch(css, /grid-area: (?:con|inj|pro|goal|cyc)\b|\.home-lower\[data-layout/);
+  assert.match(css, /\.home-lower \{ display: flex; align-items: flex-start;/);
+  assert.match(css, /\.home-col \{[^}]*flex-direction: column;/);
   const ui = read("js/ui.js");
-  const iCond = ui.indexOf('class="card condition-card"');
-  const iPro = ui.indexOf('class="card protein-card"');
-  const iInj = ui.indexOf('class="card injection-card"');
-  const iGoal = ui.indexOf("this._goalStatusCardHtml()");
-  const iCyc = ui.indexOf('class="card cycle-home-card"');
-  assert.ok(iCond > 0 && iCond < iPro && iPro < iInj && iInj < iGoal && iGoal < iCyc);
-  assert.match(ui, /CycleHomeUI\.bindCard\(this\.state\)/);
-  assert.match(ui, /<div class="home-lower" data-layout="\$\{lowerLayout\}">/);
+  assert.doesNotMatch(ui, /home-grid-2col|lowerLayout/);
+  const order = ['class="home-lower"', "card condition-card", "card injection-card", "_goalStatusCardHtml()}", "card protein-card", "card cycle-home-card", "card placenta-card"].map((x) => ui.indexOf(x));
+  assert.ok(order.every((v, n) => v > 0 && (n === 0 || v > order[n - 1])), order.join(","));
+  assert.equal(ui.split('<div class="home-col">').length - 1, 2);
 });
+
 
 // ---------- アクセント：左の細い帯（inset の影）と見出しの点だけ ----------
 
@@ -68,7 +56,7 @@ test("タップ領域: 月経カードの主ボタン・Undo・小さなリン�
 test("適用先は HOME 下段の5カードと、記録タブの月経カード（.cycle-card）だけ。ほかのタブ・カードに広げない", () => {
   const block = css.slice(css.indexOf("v35.2：HOME 下段の月経カード"));
   const selectors = [...block.matchAll(/--acc:/g)].length;
-  assert.equal(selectors, 5, "割り当ては5つ（体調・注射・Goal・Protein・月経）");
+  assert.equal(selectors, 6, "割り当ては6つ（体調・注射・Goal・Protein・月経・v36.1 のプラセンタ）");
   assert.doesNotMatch(block, /\[data-screen="(?:records|injection|composition|settings)"\][^{]*\{[^}]*--acc/);
   assert.doesNotMatch(block, /\.hero|\.home-bg|\.injection-vase|--hp-panel/, "背景・Hero・花瓶・パネル色には触れない");
 });
@@ -136,11 +124,11 @@ test("schema は 9（v36.0）、バックアップ形式は 1 のまま。新し
 
 // ---------- 版番号の整合・読み込み ----------
 
-test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.0 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
+test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.1 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
   const html = read("index.html");
-  assert.match(html, /<meta name="app-version" content="36\.0"/);
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.0";/);
-  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.0";/);
+  assert.match(html, /<meta name="app-version" content="36\.1"/);
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.1";/);
+  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.1";/);
   for (const f of ["done-logic", "ui-done", "ui-cycle-home", "ui-injection-done"]) assert.equal([...html.matchAll(new RegExp(`js/${f}\\.js\\?t=\\d+`, "g"))].length, 1, f);
   // 読み込み順：どれも実行時に参照するだけ（読み込み時に呼ばない）ので、app.js より前に揃っていればよい
   const pos = (f) => html.indexOf(`js/${f}.js`);

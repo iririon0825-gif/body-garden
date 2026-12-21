@@ -75,6 +75,7 @@ const UI = {
     if (typeof CycleUI !== "undefined") CycleUI.render(this.state);
     if (typeof ConditionUI !== "undefined") ConditionUI.renderDetail(this.state);
     if (typeof BowelUI !== "undefined") BowelUI.renderRecords(this.state);
+    if (typeof PlacentaUI !== "undefined") PlacentaUI.renderRecords(this.state);
   },
 
   // ============ モーダル基盤 ============
@@ -272,7 +273,7 @@ const UI = {
     }
 
     // 375px比較試作用の切替（URLクエリ）。採用確定後に撤去する。
-    //   ?lower=v1|v2 下部カード配置 / ?palette=a|b 配色 / ?bg=magic|magic2|page|fixed|top 背景方式
+    //   ?palette=a|b 配色 / ?bg=magic|magic2|page|fixed|top 背景方式
     //   bg=magic（既定・新背景v3の仮配置。正式採用前）／magic2=v2背景／page・fixed・top=旧背景
     // HOME人物（yuraRi）：端末ローカル日時の曜日だけで画像を切り替える（記録内容による切替はしない）。
     // 毎回のrenderHome呼び出しで都度評価するため、日付をまたいだ再描画（ConditionUI.watchDateの仕組み）で
@@ -282,7 +283,6 @@ const UI = {
     const isWednesday = weekday === 3; // 水曜日画像にはエニシャが含まれるため、別のエニシャを二重に出さない
 
     const q = new URLSearchParams(location.search);
-    const lowerLayout = q.get("lower") === "v2" ? "v2" : "v1";
     el.dataset.palette = q.get("palette") === "b" ? "b" : "a";
     el.dataset.bg = ["magic2", "page", "fixed", "top"].includes(q.get("bg")) ? q.get("bg") : "magic";
     const hasWeightRecords = dailyRecords.some((r) => r.weight != null);
@@ -342,35 +342,29 @@ const UI = {
         <div class="chart-legend" id="chart-weight-home-legend"></div>
       </section>
 
-      <div class="home-lower" data-layout="${lowerLayout}">
-      <div class="home-grid-2col">
-        <section class="card condition-card">
-          ${typeof ConditionUI !== "undefined" ? ConditionUI.homeCardInnerHtml(this.state) : `<p class="card-title">${this.lineIcon("condition")}今日の体調・副作用</p>`}
-        </section>
+      <div class="home-lower">
+        <div class="home-col">
+          <section class="card condition-card">
+            ${typeof ConditionUI !== "undefined" ? ConditionUI.homeCardInnerHtml(this.state) : `<p class="card-title">${this.lineIcon("condition")}今日の体調・副作用</p>`}
+          </section>
 
-        <section class="card protein-card">
-          ${ProteinHomeUI.cardInnerHtml(this.state)}
-        </section>
-      </div>
+          <section class="card injection-card">
+            <img class="injection-vase" src="${IMAGE_ASSETS.decoInjectionVase}" alt="" onerror="this.remove()" />
+            <p class="card-title" role="heading" aria-level="2">${this.lineIcon("injection")}<span class="t-en">NEXT INJECTION</span><span class="t-jp">次回の注射</span></p>
+            ${typeof InjectionUI !== "undefined" ? InjectionUI.homeCardInnerHtml(this.state) : ""}
+            ${typeof InjectionDoneUI !== "undefined" ? InjectionDoneUI.cardInnerHtml(this.state) : ""}
+          </section>
 
-      <div class="home-grid-2col">
-        <section class="card injection-card">
-          <img class="injection-vase" src="${IMAGE_ASSETS.decoInjectionVase}" alt="" onerror="this.remove()" />
-          <p class="card-title">${this.lineIcon("injection")}<span class="t-en">NEXT INJECTION</span><span class="t-jp">次回の注射</span></p>
-          ${typeof InjectionUI !== "undefined" ? InjectionUI.homeCardInnerHtml(this.state) : ""}
-          ${typeof InjectionDoneUI !== "undefined" ? InjectionDoneUI.cardInnerHtml(this.state) : ""}
-        </section>
+          ${this._goalStatusCardHtml()}
+        </div>
 
-        ${this._goalStatusCardHtml()}
-      </div>
-
-      ${
-        typeof CycleHomeUI !== "undefined"
-          ? `<div class="home-grid-2col">
-        <section class="card cycle-home-card">${CycleHomeUI.cardInnerHtml(this.state)}</section>
-      </div>`
-          : ""
-      }
+        <div class="home-col">
+          <section class="card protein-card">
+            ${ProteinHomeUI.cardInnerHtml(this.state)}
+          </section>
+          ${typeof CycleHomeUI !== "undefined" ? `<section class="card cycle-home-card">${CycleHomeUI.cardInnerHtml(this.state)}</section>` : ""}
+          ${typeof PlacentaUI !== "undefined" ? `<section class="card placenta-card">${PlacentaUI.cardInnerHtml(this.state)}</section>` : ""}
+        </div>
       </div>
     `;
 
@@ -381,6 +375,7 @@ const UI = {
     if (typeof InjectionUI !== "undefined") InjectionUI.bindHomeCard();
     if (typeof InjectionDoneUI !== "undefined") InjectionDoneUI.bindCard(this.state);
     if (typeof ConditionUI !== "undefined") ConditionUI.bindHomeCard();
+    if (typeof PlacentaUI !== "undefined") PlacentaUI.bindCard(this.state);
     if (typeof CycleHomeUI !== "undefined") CycleHomeUI.bindCard(this.state);
     if (typeof HomeNotice !== "undefined") HomeNotice.update(); // v35.4: 異常があるときだけ、最上部に知らせを足す
   },
@@ -408,7 +403,7 @@ const UI = {
     const remaining = Calc.remainingToGoalKg(currentWeight, goalWeight);
     return `
       <section class="card goal-status-card">
-        <p class="card-title">${this.lineIcon("goal")}${goalKey === "goal2" ? "Goal 2" : "Goal 1"} / モード</p>
+        <p class="card-title" role="heading" aria-level="2">${this.lineIcon("goal")}${goalKey === "goal2" ? "Goal 2" : "Goal 1"} / モード</p>
         <p class="goal-status-mode">${modeLabel}</p>
         <p class="goal-status-detail">目標 ${fmt(goalWeight, 2)}kg ／ 残り ${remaining != null ? fmt(Math.abs(remaining), 1) + "kg" : "—"}</p>
       </section>`;
