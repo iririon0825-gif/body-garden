@@ -2373,6 +2373,8 @@ body:has([data-screen="settings"]:not([hidden])) {
 .placenta-card .home-text-link { display: block; font-size: 0.72rem; text-decoration: underline; }
 .modal-card .btn-primary:disabled { opacity: 0.45; }
 .tap-cover { position: fixed; inset: 0; z-index: 120; }
+/* 「詳細」を開いている間は、「取り消す」の知らせを手前（画面の上）に出して押せるようにする。下の「閉じる」は覆わない */
+#modal-root:not([hidden]):has(#protein-detail) ~ .protein-toast { z-index: 110; top: calc(8px + env(safe-area-inset-top, 0px)); bottom: auto; }
 .modal-card select, .modal-card input[type="time"], .modal-card input[type="date"] { min-height: 44px; }
 .placenta-records .cond-row-actions button { min-width: 44px; min-height: 44px; }
 @media (min-width: 700px) {

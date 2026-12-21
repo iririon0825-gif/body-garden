@@ -366,20 +366,170 @@ test("Protein: 「詳細」に、有効な登録食品がすべて1タップで�
   for (const f of active) assert.ok(detail.includes(`data-food-id="${f.id}"`), f.id);
 });
 
-test("Protein: 「詳細」を描き直した直後の二度押しは、削除などに当たらない", () => {
+// ---------- Protein の「詳細」: 保存失敗・削除の確認・取り消し ----------
+
+// 「詳細」と追加・修正の画面を、実際の HTML から作った代役で操作する
+function detail({ entries = [] } = {}) {
   const x = protein();
-  x.s.proteinEntries.push({ id: 1, date: TODAY, sourceType: "food", sourceId: "food-oikos", sourceName: "オイコス", quantity: 1, proteinTotal: 10 });
-  const handlers = {};
-  const del = { dataset: { entryDelete: "1" }, addEventListener: (_, fn) => (handlers.del = fn) };
-  x.env.ctx.__root = { querySelectorAll: (sel) => (sel === "[data-entry-delete]" ? [del] : []) };
-  vm.runInContext("document.getElementById = () => __root;", x.env.ctx);
-  let now = 1000;
-  x.ui._now = () => now;
-  x.ui._openTodayListModal(x.s);
-  now += 300;
-  handlers.del();
-  assert.equal(x.s.proteinEntries.length, 1, "直後の二度押しでは消さない");
-  now += 1000;
-  handlers.del();
-  assert.equal(x.s.proteinEntries.length, 0, "少し待てば、これまでどおり削除できる");
+  x.s.proteinEntries.push(...entries);
+  x.env.ls.map.set(x.env.STORAGE_KEY, JSON.stringify(x.s));
+  const modal = makeRoot();
+  x.env.ctx.__modal = modal;
+  vm.runInContext(
+    `UI.showModal = (h) => { __modal.innerHTML = h; }; UI.hideModal = () => { __modal.innerHTML = ""; };
+     document.getElementById = (id) => (id === "modal-root" ? __modal : __modal.byId(id));`,
+    x.env.ctx
+  );
+  const clock = { t: 1000 };
+  x.ui._now = () => clock.t;
+  x.saved = 0;
+  x.env.Storage.onSaved = () => x.saved++;
+  x.modal = modal;
+  x.wait = (ms = 2000) => (clock.t += ms);
+  x.el = (id) => modal.byId(id);
+  x.press = (sel) => modal.querySelectorAll(sel)[0].click();
+  x.stored = () => JSON.parse(x.env.ls.map.get(x.env.STORAGE_KEY)).proteinEntries;
+  x.detail = () => {
+    x.ui._openTodayListModal(x.s);
+    x.wait();
+  };
+  return x;
+}
+
+const base = { date: TODAY, time: "08:00", memo: null, createdAt: "2026-12-20T23:00:00.000Z", updatedAt: "2026-12-20T23:00:00.000Z" };
+const oikos = () => ({ ...base, id: 1, sourceType: "food", sourceId: "food-oikos", sourceName: "オイコス", quantity: 1, unitProtein: 10, servingScoops: null, proteinTotal: 10 });
+const whey = () => ({ ...base, id: 2, sourceType: "whey", sourceId: "whey-default", sourceName: "ホエイプロテイン", quantity: 3, unitProtein: 20.8, servingScoops: 3, proteinTotal: 20.8 });
+const meal = () => ({ ...base, id: 3, sourceType: "meal", sourceId: null, sourceName: "サラダチキン", quantity: null, unitProtein: null, servingScoops: null, proteinTotal: 24, memo: "半分" });
+
+const adds = [
+  ["whey", "whey-confirm-btn", "whey-modal-error", { "whey-scoops-input": "2", "whey-product-select": "whey-default" }],
+  ["food-custom", "food-confirm-btn", "food-modal-error", { "food-qty-input": "2", "food-select": "food-oikos" }],
+  ["add-meal", "meal-confirm-btn", "meal-modal-error", { "meal-name-input": "ダミー食事", "meal-protein-input": "12", "meal-memo-input": "" }],
+];
+for (const [action, ok, errorId, values] of adds) {
+  test(`手入力の追加（${action}）: 保存に失敗したら何も残さず、失敗を示し、送信予約もしない`, () => {
+    const x = detail({ entries: [oikos()] });
+    x.detail();
+    x.press(`[data-protein-detail="${action}"]`);
+    for (const [id, v] of Object.entries(values)) if (x.el(id)) x.el(id).value = v;
+    const before = clone(x.s.proteinEntries);
+    x.env.ls.failAllSet = true;
+    x.el(ok).click();
+    assert.deepEqual(x.s.proteinEntries, before);
+    assert.deepEqual(x.stored(), before);
+    assert.equal(x.saved, 0);
+    assert.equal(x.el(errorId).hidden, false);
+    assert.match(x.el(errorId).textContent, /保存できませんでした/);
+    x.env.ls.failAllSet = false;
+    x.el(ok).click(); // 入力を残したまま、やり直せる
+    assert.equal(x.s.proteinEntries.length, 2);
+    assert.equal(x.stored().length, 2);
+    assert.equal(x.saved, 1);
+  });
+}
+
+const edits = [
+  ["whey", whey, { "edit-scoops-input": "4" }],
+  ["food", oikos, { "edit-qty-input": "2" }],
+  ["meal", meal, { "edit-meal-name": "直した食事", "edit-meal-protein": "30", "edit-meal-memo": "" }],
+];
+for (const [kind, entry, values] of edits) {
+  test(`手入力の修正（${kind}）: 保存に失敗したら修正前に戻し、失敗を示し、送信予約もしない`, () => {
+    const x = detail({ entries: [entry()] });
+    x.detail();
+    x.press("[data-entry-edit]");
+    for (const [id, v] of Object.entries(values)) x.el(id).value = v;
+    const before = clone(x.s.proteinEntries);
+    const same = x.s.proteinEntries[0];
+    x.env.ls.failAllSet = true;
+    x.el("edit-confirm-btn").click();
+    assert.deepEqual(x.s.proteinEntries, before);
+    assert.equal(x.s.proteinEntries[0], same, "画面が持つ参照もそのまま");
+    assert.equal(x.saved, 0);
+    assert.match(x.el("edit-modal-error").textContent, /修正前のまま/);
+    x.env.ls.failAllSet = false;
+    x.env.Storage.save(x.s); // 別の保存が走っても、失敗した変更は混ざらない
+    assert.deepEqual(x.stored(), before);
+    x.el("edit-confirm-btn").click();
+    assert.notDeepEqual(x.stored(), before);
+  });
+}
+
+test("削除は確認してから。やめる・二度押しでは消えない", () => {
+  const x = detail({ entries: [oikos(), meal()] });
+  x.detail();
+  x.press('[data-entry-delete="1"]');
+  assert.match(x.modal.innerHTML, /この記録を削除しますか/);
+  assert.equal(x.s.proteinEntries.length, 2);
+  x.wait(200);
+  x.el("delete-confirm-btn").click(); // 二度押し
+  assert.equal(x.s.proteinEntries.length, 2);
+  x.wait();
+  x.el("delete-cancel-btn").click();
+  assert.equal(x.s.proteinEntries.length, 2);
+  assert.match(x.modal.innerHTML, /id="protein-detail"/, "詳細へ戻る");
+  x.wait();
+  x.press('[data-entry-delete="1"]');
+  x.wait();
+  x.el("delete-confirm-btn").click();
+  assert.deepEqual(x.stored().map((e) => e.id), [3]);
+  assert.equal(x.saved, 1);
+});
+
+test("削除: 保存に失敗したら記録を残し、失敗を示し、送信予約もしない。読み取り専用でも消さない", () => {
+  for (const block of [(x) => (x.env.ls.failAllSet = true), (x) => (x.env.Storage.readOnly = true)]) {
+    const x = detail({ entries: [oikos(), meal()] });
+    x.detail();
+    x.press('[data-entry-delete="1"]');
+    x.wait();
+    const before = clone(x.s.proteinEntries);
+    block(x);
+    x.el("delete-confirm-btn").click();
+    assert.deepEqual(x.s.proteinEntries, before);
+    assert.deepEqual(x.stored(), before);
+    assert.equal(x.saved, 0);
+    assert.match(x.el("delete-modal-error").textContent, /削除していません/);
+  }
+});
+
+test("削除: 確認を開いたあとで別の記録に入れ替わっていたら（id の再利用）、消さない", () => {
+  const x = detail({ entries: [oikos()] });
+  x.detail();
+  x.press('[data-entry-delete="1"]');
+  x.s.proteinEntries[0] = { ...meal(), id: 1, createdAt: "2026-12-21T00:00:00.000Z" };
+  x.wait();
+  x.el("delete-confirm-btn").click();
+  assert.equal(x.s.proteinEntries.length, 1);
+});
+
+test("詳細の中の「取り消す」: 追加直後の二度押しでは効かず、少し後は確認なしで直前の1件だけを戻す", () => {
+  const x = detail({ entries: [meal()] });
+  x.detail();
+  x.press('[data-protein-action="food-quick"]');
+  assert.equal(x.s.proteinEntries.length, 2);
+  x.wait(200);
+  x.ui._undoLast(x.s);
+  assert.equal(x.s.proteinEntries.length, 2);
+  x.wait();
+  x.ui._undoLast(x.s);
+  assert.deepEqual(x.stored().map((e) => e.id), [3]);
+  assert.match(x.modal.innerHTML, /id="protein-detail"/);
+});
+
+test("取り消し: 保存に失敗したら記録を残し、失敗を知らせ、送信予約もしない", () => {
+  const x = detail();
+  x.ui._handleAction(x.s, { dataset: { proteinAction: "food-quick", foodId: "food-oikos", date: TODAY } });
+  x.wait();
+  const before = clone(x.s.proteinEntries);
+  x.env.ls.failAllSet = true;
+  x.ui._undoLast(x.s);
+  assert.deepEqual(clone(x.s.proteinEntries), before); // vm 側で作られた記録なので、写してから比べる
+  assert.deepEqual(x.stored(), before);
+  assert.equal(x.saved, 1, "追加のときの1回だけ");
+  assert.match(x.t.toasts.join(), /取り消していません/);
+});
+
+test("「取り消す」の知らせは、「詳細」を開いている間だけ手前に出す", () => {
+  assert.match(read("css/style.css"), /#modal-root:not\(\[hidden\]\):has\(#protein-detail\) ~ \.protein-toast \{ z-index: 110;/);
+  assert.match(read("index.html"), /<div id="modal-root" class="modal-root" hidden><\/div>/);
 });

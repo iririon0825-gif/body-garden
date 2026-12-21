@@ -180,12 +180,33 @@ const ProteinHomeUI = {
 
   // 保存（既存の upsertProteinEntry → Storage.save。Google Sheets 自動バックアップも、この保存を起点に動く）
   // → 押したボタンの短時間の無効化 → 再描画 → 確認の表示（取り消し付き）
+  // 記録を変えて保存する。保存できなければ、操作前の状態（中身・並び）に戻して false を返す。
+  // Sheets への送信予約は、保存できたときだけ Storage が行う
+  _saveEntries(state, change) {
+    const list = state.proteinEntries;
+    const order = list.slice();
+    const copies = order.map((e) => ({ ...e }));
+    change();
+    if (Storage.save(state)) return true;
+    order.forEach((e, i) => {
+      Object.keys(e).forEach((k) => delete e[k]);
+      Object.assign(e, copies[i]); // 画面が持っている同じ記録の参照を、そのまま元の値に戻す
+    });
+    list.length = 0;
+    list.push(...order);
+    state.proteinEntries = list;
+    return false;
+  },
+
+  _showSaveError(id, message) {
+    const el = document.getElementById(id);
+    el.textContent = message;
+    el.hidden = false;
+  },
+
   _commitQuick(state, key, entry, label) {
     // 保存できないときは、記録できたように見せない（画面上のデータも元のままにする）
-    const before = state.proteinEntries.slice();
-    Storage._upsertById(state.proteinEntries, entry);
-    if (!Storage.save(state)) {
-      state.proteinEntries = before;
+    if (!this._saveEntries(state, () => Storage._upsertById(state.proteinEntries, entry))) {
       this.showToast("保存できませんでした。何も記録していません。画面上部の案内を確認してください。");
       return UI.renderHome();
     }
@@ -251,10 +272,14 @@ const ProteinHomeUI = {
   // 直前に1タップ登録した1件だけを削除する（他の記録には触れない）
   _undoLast(state) {
     const last = this._lastQuick;
+    const inDetail = !!document.getElementById("protein-detail");
+    if (inDetail && this._now() < this._detailGuardUntil) return; // 「＋1」の二度押しで、追加した直後に消さない
     this._hideToast();
     if (!last) return;
     if (!state.proteinEntries.some((e) => e.id === last.id && e.createdAt === last.createdAt)) return;
-    Storage.deleteProteinEntry(state, last.id);
+    if (!this._saveEntries(state, () => (state.proteinEntries = state.proteinEntries.filter((e) => e.id !== last.id)))) {
+      this.showToast("保存できませんでした。取り消していません（記録は残っています）。");
+    }
     UI.renderHome();
     if (document.getElementById("protein-detail")) this._openTodayListModal(state); // 「詳細」を開いたままなら一覧も直す
   },
@@ -322,7 +347,9 @@ const ProteinHomeUI = {
         return;
       }
       const entry = ProteinLogic.createWheyEntry(state, todayISODate(), productId, scoops);
-      Storage.upsertProteinEntry(state, entry);
+      if (!this._saveEntries(state, () => Storage._upsertById(state.proteinEntries, entry))) {
+        return this._showSaveError("whey-modal-error", "保存できませんでした。何も記録していません。画面上部の案内を確認してください。");
+      }
       this._afterAdd(state);
     });
   },
@@ -364,7 +391,9 @@ const ProteinHomeUI = {
         return;
       }
       const entry = ProteinLogic.createFoodEntry(state, todayISODate(), foodId, qty);
-      Storage.upsertProteinEntry(state, entry);
+      if (!this._saveEntries(state, () => Storage._upsertById(state.proteinEntries, entry))) {
+        return this._showSaveError("food-modal-error", "保存できませんでした。何も記録していません。画面上部の案内を確認してください。");
+      }
       this._afterAdd(state);
     });
   },
@@ -407,7 +436,9 @@ const ProteinHomeUI = {
         return;
       }
       const entry = ProteinLogic.createMealEntry(todayISODate(), name, proteinG, memo);
-      Storage.upsertProteinEntry(state, entry);
+      if (!this._saveEntries(state, () => Storage._upsertById(state.proteinEntries, entry))) {
+        return this._showSaveError("meal-modal-error", "保存できませんでした。何も記録していません。画面上部の案内を確認してください。");
+      }
       this._afterAdd(state);
     });
   },
@@ -513,12 +544,32 @@ const ProteinHomeUI = {
       btn.addEventListener("click", () => guarded() || this._openEditModal(state, parseInt(btn.dataset.entryEdit, 10)));
     });
     root.querySelectorAll("[data-entry-delete]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        if (guarded()) return;
-        Storage.deleteProteinEntry(state, parseInt(btn.dataset.entryDelete, 10));
+      btn.addEventListener("click", () => guarded() || this._confirmDelete(state, parseInt(btn.dataset.entryDelete, 10)));
+    });
+  },
+
+  _confirmDelete(state, entryId) {
+    const entry = state.proteinEntries.find((e) => e.id === entryId);
+    if (!entry) return this._openTodayListModal(state);
+    const createdAt = entry.createdAt; // id は削除後に再利用されるので、作成時刻も照合する
+    UI.showModal(`
+      <p class="modal-title">この記録を削除しますか</p>
+      <p class="modal-body">${this._entryLabel(entry)}　${fmt(entry.proteinTotal, 1)}g</p>
+      <p class="form-error" id="delete-modal-error" hidden></p>
+      <div class="modal-actions">
+        <button class="btn-secondary" id="delete-cancel-btn">やめる</button>
+        <button class="btn-primary" id="delete-confirm-btn">削除する</button>
+      </div>`);
+    const readyAt = this._now() + this.DETAIL_GUARD_MS; // 「削除」の二度押しで、そのまま確定しない
+    document.getElementById("delete-cancel-btn").addEventListener("click", () => this._openTodayListModal(state));
+    document.getElementById("delete-confirm-btn").addEventListener("click", () => {
+      if (this._now() < readyAt) return;
+      if (state.proteinEntries.some((e) => e.id === entryId && e.createdAt === createdAt)) {
+        const ok = this._saveEntries(state, () => (state.proteinEntries = state.proteinEntries.filter((e) => e.id !== entryId)));
+        if (!ok) return this._showSaveError("delete-modal-error", "保存できませんでした。記録は削除していません。画面上部の案内を確認してください。");
         UI.renderHome();
-        this._openTodayListModal(state);
-      });
+      }
+      this._openTodayListModal(state);
     });
   },
 
@@ -552,9 +603,12 @@ const ProteinHomeUI = {
         err.hidden = false;
         return;
       }
-      entry.quantity = scoops;
-      entry.proteinTotal = ProteinLogic.recalcEntryTotal(entry);
-      Storage.upsertProteinEntry(state, entry);
+      const ok = this._saveEntries(state, () => {
+        entry.quantity = scoops;
+        entry.proteinTotal = ProteinLogic.recalcEntryTotal(entry);
+        Storage._upsertById(state.proteinEntries, entry);
+      });
+      if (!ok) return this._showSaveError("edit-modal-error", "保存できませんでした。記録は修正前のままです。画面上部の案内を確認してください。");
       UI.renderHome();
       this._openTodayListModal(state);
     });
@@ -582,9 +636,12 @@ const ProteinHomeUI = {
         err.hidden = false;
         return;
       }
-      entry.quantity = qty;
-      entry.proteinTotal = ProteinLogic.recalcEntryTotal(entry);
-      Storage.upsertProteinEntry(state, entry);
+      const ok = this._saveEntries(state, () => {
+        entry.quantity = qty;
+        entry.proteinTotal = ProteinLogic.recalcEntryTotal(entry);
+        Storage._upsertById(state.proteinEntries, entry);
+      });
+      if (!ok) return this._showSaveError("edit-modal-error", "保存できませんでした。記録は修正前のままです。画面上部の案内を確認してください。");
       UI.renderHome();
       this._openTodayListModal(state);
     });
@@ -626,10 +683,13 @@ const ProteinHomeUI = {
         err.hidden = false;
         return;
       }
-      entry.sourceName = name;
-      entry.memo = memo;
-      entry.proteinTotal = Calc.round1(proteinG);
-      Storage.upsertProteinEntry(state, entry);
+      const ok = this._saveEntries(state, () => {
+        entry.sourceName = name;
+        entry.memo = memo;
+        entry.proteinTotal = Calc.round1(proteinG);
+        Storage._upsertById(state.proteinEntries, entry);
+      });
+      if (!ok) return this._showSaveError("edit-modal-error", "保存できませんでした。記録は修正前のままです。画面上部の案内を確認してください。");
       UI.renderHome();
       this._openTodayListModal(state);
     });
