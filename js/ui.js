@@ -335,11 +335,13 @@ const UI = {
               .join("")}
           </div>
         </div>
+        <div class="chart-tools" id="chart-weight-home-tools"></div>
         <div class="chart-wrap chart-wrap-lg">
           <canvas id="chart-weight-home" height="240"></canvas>
           <p class="chart-empty-msg" id="chart-weight-home-empty">体重を記録するとグラフが表示されます</p>
         </div>
         <div class="chart-legend" id="chart-weight-home-legend"></div>
+        <div class="chart-extra" id="chart-weight-home-extra"></div>
       </section>
 
       <div class="home-lower">

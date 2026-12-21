@@ -538,13 +538,16 @@ test("「取り消す」の知らせは、「詳細」を開いている間だ�
   assert.match(read("index.html"), /<div id="modal-root" class="modal-root" hidden><\/div>/);
 });
 
-test("v36.1.1: HOME の主ボタン（月経・プラセンタ・プロテイン・オイコス）は「記録する」（.btn-primary）と同じ色。操作のコードは変えない", () => {
-  const css = read("css/style.css");
-  const primary = css.match(/\.btn-primary \{[^}]*?background: (linear-gradient\([^)]*\));/)[1];
+test("v36.2: HOME 下段の主ボタン（月経・プラセンタ・プロテイン・オイコス・体調の「記録する」）は同じ色（案B）で、文字の影は付けない", () => {
+  const css = read("css/style.css").replace(/\r\n/g, "\n");
+  const color = "linear-gradient(90deg, #7466b3, #a0607e)";
   const rule = css.match(/\[data-screen="home"\] \.home-lower \.cycle-home-btn,\n\[data-screen="home"\] \.home-lower \.protein-card button\.protein-main \{([^}]*)\}/)[1];
-  assert.ok(rule.includes(primary), primary);
+  assert.ok(rule.includes(color), rule);
   assert.match(rule, /color: #fff;/);
   assert.match(rule, /border-radius: 999px;/);
+  assert.ok(css.includes(`[data-screen="home"] .home-lower .btn-primary { background: ${color}; }`));
+  assert.doesNotMatch(css, /\.home-lower[^{}]*protein-main[^{}]*\{[^}]*text-shadow/);
+  assert.match(css, /\.btn-primary \{[^}]*#8f82c9, #c98fae/, "HOME 以外の主ボタンの色は変えない");
 });
 
 // ---------- v36.1.2: 過去の記録の取り込み画面（ダミー） ----------

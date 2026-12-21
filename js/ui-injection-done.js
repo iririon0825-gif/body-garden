@@ -148,7 +148,7 @@ const InjectionDoneUI = {
     const ticket = DoneLogic.canUndo(this.KIND, this._adapter(state)) ? DoneLogic.peek(this.KIND) : null;
     let body = "";
     if (ticket) {
-      body = DoneUI.recordedHtml(this.KIND, { text: ticket.meta.text, note: "Undo：予定に戻します", lock: this._isLocked() });
+      body = DoneUI.recordedHtml(this.KIND, { text: ticket.meta.text, note: "取り消す：予定に戻します", lock: this._isLocked() });
     } else if (this.target(state, this._now())) {
       const dose = this.doseForDone(state);
       body = `<button type="button" class="inj-done-btn" data-inj-done data-done-lock${this._isLocked() ? " disabled" : ""}>${dose === null ? "DONE!（用量を選ぶ）" : `${dose}mg DONE!`}</button>`;

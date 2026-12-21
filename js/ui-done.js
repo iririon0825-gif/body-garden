@@ -19,14 +19,14 @@ const DoneUI = {
     },
   },
 
-  // 「✓ Recorded」と Undo。kind は Undo ボタンに持たせる（data-done-undo）。note は1行の補足（任意）
+  // 「✓ Recorded」と「取り消す」。kind は取り消すボタンに持たせる（data-done-undo）。note は1行の補足（任意）
   // Undo のタップ領域は 44px 以上（CSS）。操作結果は role="status" で読み上げられる
   // hideText: text（何を記録したか）が、すぐ上の本文にすでに出ているときは、同じ行を繰り返さない（読み上げ用の aria-label には使う）
   // lock: 記録・Undo の直後の短い間は、Undo を押せなくする（誤連打の防止）
   recordedHtml(kind, { text, note, hideText, lock } = {}) {
     return `<div class="done-recorded">
         <span class="done-recorded-label" role="status">✓ Recorded</span>
-        <button type="button" class="done-undo" data-done-undo="${escapeHtml(kind)}" data-done-lock${lock ? " disabled" : ""} aria-label="直前の記録を取り消す（Undo）">Undo</button>
+        <button type="button" class="done-undo" data-done-undo="${escapeHtml(kind)}" data-done-lock${lock ? " disabled" : ""} aria-label="直前の記録を取り消す">取り消す</button>
       </div>
       ${text && !hideText ? `<p class="done-recorded-sub">${escapeHtml(text)}</p>` : ""}
       ${note ? `<p class="done-recorded-sub">${escapeHtml(note)}</p>` : ""}`;

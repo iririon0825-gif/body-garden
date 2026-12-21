@@ -232,7 +232,7 @@ test("charts.js: renderWeightChartを呼ぶと、CycleLogic.bands()の内容がC
 
   Charts.renderWeightChart("chart-weight-home", s, "30");
 
-  assert.deepEqual(clone(Charts.bands), [{ from: "2026-10-01", to: "2026-10-05", color: "rgba(199,125,150,0.22)" }]);
+  assert.deepEqual(clone(Charts.bands), [{ from: "2026-10-01", to: "2026-10-05", color: "rgba(199,125,150,0.22)", phase: "period", estimated: false }]);
   const lastConfig = calls.configs[calls.configs.length - 1];
   assert.deepEqual(clone(lastConfig.options.plugins.cycleBands.bands), clone(Charts.bands));
 });

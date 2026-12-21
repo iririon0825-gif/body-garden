@@ -2390,7 +2390,7 @@ body:has([data-screen="settings"]:not([hidden])) {
    色と形は .btn-primary と同じ（新しい装飾は足さない）。押したときの動きや大きさ（44px以上）は変えない */
 [data-screen="home"] .home-lower .cycle-home-btn,
 [data-screen="home"] .home-lower .protein-card button.protein-main {
-  background: linear-gradient(90deg, #8f82c9, #c98fae);
+  background: linear-gradient(90deg, #7466b3, #a0607e);
   border: none;
   border-radius: 999px;
   color: #fff;
@@ -2400,7 +2400,6 @@ body:has([data-screen="settings"]:not([hidden])) {
 [data-screen="home"] .home-lower .protein-main-plus { background: rgba(255, 255, 255, 0.3); }
 [data-screen="home"] .home-lower .protein-main-count.is-done { color: #fff; }
 /* 小さい文字（量・回数）は白のままだと読みにくいので、級数を上げ、文字の縁に濃い影を置く。色と形は変えない */
-[data-screen="home"] .home-lower .protein-card button.protein-main { text-shadow: 0 0 2px rgba(46, 36, 104, 0.75), 0 1px 2px rgba(46, 36, 104, 0.6); }
 [data-screen="home"] .home-lower .protein-main-sub { font-size: 0.74rem; font-weight: 700; }
 
 /* ============ v36.1.2: プラセンタの過去の記録の取り込み ============ */
@@ -2411,3 +2410,69 @@ body:has([data-screen="settings"]:not([hidden])) {
 .placenta-invalid { font-size: 0.78rem; margin: 0 0 10px; padding-left: 18px; overflow-wrap: anywhere; }
 .placenta-other { width: 100%; box-sizing: border-box; font-family: var(--font-body); font-size: 1rem; padding: 8px 10px; margin-bottom: 8px; border-radius: var(--radius-md); border: 1px solid var(--card-border); }
 .placenta-records .placenta-batch button { min-height: 44px; }
+
+/* ============ v36.2 ============ */
+
+/* HOME 下段の「記録する」（.btn-primary）も、ほかの主ボタンと同じ色 */
+[data-screen="home"] .home-lower .btn-primary { background: linear-gradient(90deg, #7466b3, #a0607e); }
+
+/* 月経カード：幅が狭いので、「✓ Recorded」と「取り消す」は縦2段 */
+.cycle-home-card .done-recorded { flex-direction: column; align-items: stretch; gap: 3px; }
+
+/* グラフの表示切替（7日平均・周期） */
+.chart-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 4px; }
+.chart-tools:empty { display: none; }
+.chart-pill {
+  font: 700 0.68rem var(--font-body);
+  min-height: 30px;
+  border-radius: 999px;
+  padding: 4px 12px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.chart-pill.is-on { background: rgba(255, 255, 255, 0.85); border-color: transparent; color: #2e2468; }
+.comp-trend-card .chart-pill { color: var(--text-lo); }
+.comp-trend-card .chart-pill.is-on { background: rgba(77, 66, 112, 0.14); color: #2e2468; }
+.graph-card--empty .chart-tools,
+.graph-card--empty .chart-extra { display: none; }
+.graph-card { --chart-ma: #a6e3cf; }
+.comp-trend-card {
+  --chart-ma: #3f8f7a;
+  --trend-cycle-period: rgba(199, 125, 150, 0.26);
+  --trend-cycle-follicular: rgba(150, 150, 220, 0.2);
+  --trend-cycle-luteal: rgba(214, 160, 200, 0.22);
+}
+
+/* 周期の帯の凡例・注記・直近7日の比較 */
+.cy-sw { display: inline-block; width: 11px; height: 9px; margin-right: 3px; border-radius: 2px; vertical-align: -1px; }
+.cy-period { background: rgba(199, 125, 150, 0.75); }
+.cy-follicular { background: rgba(150, 150, 220, 0.65); }
+.cy-luteal { background: rgba(214, 160, 200, 0.65); }
+.cy-est { background: repeating-linear-gradient(45deg, rgba(150, 150, 220, 0.35) 0 2px, rgba(255, 255, 255, 0.95) 2px 3px); }
+.chart-note { font-size: 0.6rem; line-height: 1.5; margin: 3px 0 0; opacity: 0.85; }
+.chart-compare { font-size: 0.66rem; line-height: 1.5; margin: 4px 0 0; overflow-wrap: anywhere; }
+
+/* 月経カードの周期ごとの体重の振り返り */
+.cycle-home-card .cycle-home-insight { margin-top: 6px; line-height: 1.55; }
+.cycle-home-card .cycle-home-facts { font-size: 0.66rem; line-height: 1.6; }
+.cycle-home-how { font-size: 0.66rem; line-height: 1.55; color: var(--hp-text-mute, #5b4f93); margin: 2px 0 6px; }
+.cycle-home-how summary { cursor: pointer; text-decoration: underline; min-height: 28px; display: flex; align-items: center; }
+.cycle-home-how ul { margin: 2px 0; padding-left: 1.1em; }
+.cycle-home-how p { margin: 3px 0 0; }
+
+/* 補給習慣 */
+.habit-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(120, 100, 170, 0.18); }
+.habit-name { grid-column: 1; font-weight: 700; font-size: 0.9rem; }
+.habit-sub { grid-column: 1; font-size: 0.78rem; }
+.habit-rate { grid-column: 2; grid-row: 1 / span 2; text-align: right; }
+.habit-rate b { display: block; font-size: 1.3rem; }
+.habit-rate small { display: block; font-size: 0.64rem; }
+.habit-states { font-size: 0.76rem; line-height: 1.6; margin: 8px 0 0; }
+.habit-note { font-size: 0.7rem; line-height: 1.6; margin: 6px 0 0; color: var(--text-lo); }
+.habit-detail { margin-top: 10px; }
+.habit-detail summary { cursor: pointer; font-weight: 700; font-size: 0.8rem; min-height: 32px; display: flex; align-items: center; }
+
+/* 週刊の「先週／今週」 */
+.hl-week-pick { margin: 8px 0 0; }

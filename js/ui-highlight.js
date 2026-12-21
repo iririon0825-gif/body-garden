@@ -71,6 +71,14 @@ const HighlightUI = {
     document.querySelectorAll("[data-hl-mode]").forEach((b) =>
       b.addEventListener("click", () => this._setMode(state, b.dataset.hlMode))
     );
+    document.querySelectorAll("[data-hl-week]").forEach((b) =>
+      b.addEventListener("click", () => {
+        if (b.disabled) return;
+        const current = HighlightLogic.periodContaining("week", todayISODate());
+        this._period = b.dataset.hlWeek === "last" ? HighlightLogic.prevPeriod(current) : current;
+        this.render(state);
+      })
+    );
     document.querySelectorAll("[data-hl-nav]").forEach((b) =>
       b.addEventListener("click", () => {
         if (b.disabled || !this._period) return;
@@ -83,10 +91,43 @@ const HighlightUI = {
   _setMode(state, mode) {
     if (mode === this._mode) return;
     this._mode = mode === "week" || mode === "month" ? mode : "daily";
-    this._period = this._mode === "daily" ? null : HighlightLogic.periodContaining(this._mode, todayISODate());
+    this._period = this._mode === "daily" ? null : this._initialPeriod(state, this._mode, todayISODate());
     // 毎日の記録に戻るときは、4つのカードを最新の state で描き直してから見せる
     if (this._mode === "daily" && typeof UI !== "undefined" && UI.renderRecordsDaily) UI.renderRecordsDaily();
     this.render(state);
+  },
+
+  // 開いたときに見せる期間。週刊は、今週の体重の記録が3日未満なら先週（先週まで記録がさかのぼれるとき）
+  _initialPeriod(state, mode, today) {
+    const L = HighlightLogic;
+    const current = L.periodContaining(mode, today);
+    if (mode !== "week" || !this._isThinWeek(state, today) || !L.canGoPrev(state, current, today)) return current;
+    return L.prevPeriod(current);
+  },
+  _isThinWeek(state, today) {
+    const L = HighlightLogic;
+    return L.weightPoints(state, L.weekStart(today), today).length < L.WEEK_MIN_DAYS;
+  },
+
+  // 週刊の「先週／今週」の切替と、先週を見ているときの案内
+  _weekPickHtml(state, today) {
+    const L = HighlightLogic;
+    const current = L.periodContaining("week", today);
+    const last = L.prevPeriod(current);
+    const shown = this._period.from;
+    const button = (key, label, period, enabled) =>
+      `<button type="button" class="cond-tab${shown === period.from ? " is-active" : ""}" data-hl-week="${key}" aria-pressed="${shown === period.from}"${enabled ? "" : " disabled"}>${label}</button>`;
+    const note =
+      shown === last.from && this._isThinWeek(state, today)
+        ? `<p class="hl-sub hl-week-note">今週は体重の記録が${L.WEEK_MIN_DAYS}日そろう前です。先週のレビューを表示しています。</p>`
+        : "";
+    return `<div class="cond-tabs hl-week-pick" role="group" aria-label="表示する週">${button("last", "先週", last, L.canGoPrev(state, current, today))}${button("this", "今週", current, true)}</div>${note}`;
+  },
+  // 見出しの期間。週刊の先週には「先週」を添える
+  _periodLabel(s, today) {
+    const L = HighlightLogic;
+    if (s.kind !== "week") return s.label;
+    return this._period.from === L.prevPeriod(L.periodContaining("week", today)).from ? `${s.label}・先週` : s.label;
   },
 
   // ============ 画面 ============
@@ -105,9 +146,10 @@ const HighlightUI = {
       <section class="card hl-period-card">
         <div class="hl-nav">
           <button type="button" class="btn-secondary hl-nav-btn" data-hl-nav="prev" ${prevOk ? "" : "disabled"} aria-label="${isMonth ? "前の月" : "前の週"}">‹ ${isMonth ? "前の月" : "前の週"}</button>
-          <p class="hl-nav-label">${this._esc(s.label)}</p>
+          <p class="hl-nav-label">${this._esc(this._periodLabel(s, today))}</p>
           <button type="button" class="btn-secondary hl-nav-btn" data-hl-nav="next" ${nextOk ? "" : "disabled"} aria-label="${isMonth ? "次の月" : "次の週"}">${isMonth ? "次の月" : "次の週"} ›</button>
         </div>
+        ${isMonth ? "" : this._weekPickHtml(state, today)}
         <p class="hl-sub">体重を記録した日：${s.weight.n}日${s.inProgress ? "（この期間はまだ途中です）" : ""}</p>
       </section>`);
 
@@ -135,7 +177,7 @@ const HighlightUI = {
       parts.push(this._weightCardHtml(s, false));
     }
     parts.push(this._compositionCardHtml(s, ids));
-    parts.push(this._proteinCardHtml(s));
+    parts.push(this._proteinCardHtml(s, state, today));
     parts.push(this._recordsCardHtml(s));
     return parts.join("");
   },
@@ -282,21 +324,27 @@ const HighlightUI = {
       </section>`;
   },
 
-  _proteinCardHtml(s) {
+  // 主の表示は補給習慣。量（g）と目標の到達日数は「詳細」
+  _proteinCardHtml(s, state, today) {
     const p = s.protein;
-    let body;
+    let goal;
     if (p.recordedDays === 0) {
-      body = `<p class="hl-line">${HighlightLogic.NO_DATA}</p>`;
+      goal = `<p class="hl-line">${HighlightLogic.NO_DATA}</p>`;
     } else if (p.target == null) {
-      body = `<p class="hl-big">記録日 ${p.recordedDays}日</p><p class="hl-sub">目標量が未設定のため、到達日数は出していません</p>`;
+      goal = `<p class="hl-line">記録日 ${p.recordedDays}日</p><p class="hl-sub">目標量が未設定のため、到達日数は出していません</p>`;
     } else {
-      body = `<p class="hl-big">記録日 ${p.recordedDays}日中、現在の目標${this._esc(p.target)}g<span class="hl-key">到達 ${p.achievedDays}日</span></p>`;
+      goal = `<p class="hl-line">記録日 ${p.recordedDays}日中、現在の目標${this._esc(p.target)}g<span class="hl-key">到達 ${p.achievedDays}日</span></p>`;
     }
+    const habit = typeof ProteinTrendUI !== "undefined" ? ProteinTrendUI.habitHtml(state, this._period.from, this._period.to, today) : "";
     return `
-      <section class="card">
-        <p class="card-title">${UI.lineIcon("protein")}たんぱく質</p>
-        ${body}
-        <p class="comp-trend-note">${s.proteinNote}。記録のない日は、届かなかった日として数えていません。</p>
+      <section class="card habit-card">
+        <p class="card-title">${UI.lineIcon("protein")}補給習慣</p>
+        ${habit}
+        <details class="habit-detail">
+          <summary>詳細：たんぱく質の量（g）と目標</summary>
+          ${goal}
+          <p class="comp-trend-note">${s.proteinNote}。記録のない日は、届かなかった日として数えていません。</p>
+        </details>
       </section>`;
   },
 

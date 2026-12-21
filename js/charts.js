@@ -18,6 +18,7 @@ const Charts = {
     const legendEl = document.getElementById(`${canvasId}-legend`);
     if (!canvas) return;
     const card = canvas.closest(".graph-card");
+    this._clearSide(canvasId);
 
     if (this._instances[canvasId]) {
       this._instances[canvasId].destroy();
@@ -69,6 +70,12 @@ const Charts = {
     inWindow.forEach((p) => (byDay[p.date] = p.weight));
     const weightData = days.map((d) => (d in byDay ? byDay[d] : null));
 
+    // --- 7日移動平均（表示期間より前の記録も計算に使う。値は保存しない） ---
+    const map = typeof TrendLogic !== "undefined" ? TrendLogic.weightMap(state) : null;
+    const average = map ? TrendLogic.movingAverage7(map, days, todayISODate()) : [];
+    const hasAvg = average.some((v) => v != null);
+    const showAvg = hasAvg && this.view.avg;
+
     // --- 目標・ガードレールの体重値 ---
     const cardStyle = getComputedStyle(canvas);
     const cv = (name, fallback) => cardStyle.getPropertyValue(name).trim() || fallback;
@@ -85,7 +92,8 @@ const Charts = {
 
     // --- 縦軸の範囲と刻み ---
     const weights = inWindow.map((p) => p.weight);
-    const axis = computeAxis(period, weights, [profile.startWeight, goal1Weight, goal2Weight]);
+    const shown = showAvg ? weights.concat(average.filter((v) => v != null)) : weights; // 平均の線も枠に収める
+    const axis = computeAxis(period, shown, [profile.startWeight, goal1Weight, goal2Weight]);
 
     const inRange = (v) => v >= axis.min && v <= axis.max;
     const datasets = [
@@ -103,12 +111,15 @@ const Charts = {
     guides.filter((g) => inRange(g.value)).forEach((g) => {
       datasets.push(flatLine(g.label, g.value, days.length, g.color, g.dashed));
     });
+    const avgColor = cv("--chart-ma", "#a6e3cf");
+    if (showAvg) datasets.push(averageLine(average, avgColor));
 
     // --- 凡例（1行）と、縦軸範囲外の目標バッジ ---
     if (legendEl) {
       const swatch = (color, dashed) =>
         `<i class="cl-sw${dashed ? " is-dashed" : ""}" style="--c:${color}"></i>`;
-      const items = [`<span class="cl-item">${swatch(datasets[0].borderColor, false)}体重</span>`];
+      const items = [`<span class="cl-item">${swatch(datasets[0].borderColor, false)}${showAvg ? "体重（実測）" : "体重"}</span>`];
+      if (showAvg) items.push(`<span class="cl-item">${swatch(avgColor, false)}7日平均</span>`);
       guides.forEach((g) => {
         if (inRange(g.value)) {
           items.push(`<span class="cl-item">${swatch(g.color, g.dashed)}${g.short}</span>`);
@@ -133,8 +144,10 @@ const Charts = {
     // 別の時計にならないようにする
     this.bands =
       typeof CycleLogic !== "undefined"
-        ? CycleLogic.bands(state, parseISO(today)).map((b) => ({ from: b.from, to: b.to, color: cv(`--chart-cycle-${b.phase}`, PHASE_FALLBACK[b.phase]) }))
+        ? CycleLogic.bands(state, parseISO(today)).map((b) => ({ from: b.from, to: b.to, color: cv(`--chart-cycle-${b.phase}`, PHASE_FALLBACK[b.phase]), phase: b.phase, estimated: b.source === "estimated" }))
         : [];
+    // 切替のボタンを出すかは、切替の状態ではなく「表示期間に重なる帯があるか」で決める（オフにしても戻せるように）
+    const inView = this.bands.filter((b) => b.to >= days[0] && b.from <= days[days.length - 1]);
 
     const spanDays = days.length;
     this._instances[canvasId] = new Chart(canvas.getContext("2d"), {
@@ -148,11 +161,11 @@ const Charts = {
         layout: { padding: { top: 4, right: 6 } },
         plugins: {
           legend: { display: false },
-          cycleBands: { bands: this.bands },
+          cycleBands: { bands: this.view.cycle ? this.bands : [] },
           tooltip: {
             callbacks: {
               title: (items) => (items.length ? shortDate(items[0].label, spanDays) : ""),
-              label: (item) => `${item.dataset.label}: ${Number(item.raw).toFixed(1)}kg`,
+              label: (item) => averageLabel(item, map, "kg", 1) || `${item.dataset.label}: ${Number(item.raw).toFixed(1)}kg`,
             },
           },
         },
@@ -178,6 +191,43 @@ const Charts = {
         },
       },
     });
+
+    this._renderSide(canvasId, this.view, {
+      hasAvg,
+      hasCycle: inView.length > 0,
+      extra: (this.view.cycle && inView.length ? cycleLegendHtml(inView) : "") + (map ? recentWeekHtml(TrendLogic.recentWeekComparison(map, today)) : ""),
+      rerender: () => this.renderWeightChart(canvasId, state, range),
+    });
+  },
+
+  // 「7日平均」「周期」の表示切替。画面を開いている間だけ覚える（保存しない）
+  view: { avg: true, cycle: true },
+  compositionView: { avg: true, cycle: true },
+
+  // グラフの上の切替ボタンと、下の説明。置き場所（<canvasId>-tools / -extra）が無い画面では何もしない
+  _clearSide(canvasId) {
+    for (const part of ["tools", "extra"]) {
+      const el = document.getElementById(`${canvasId}-${part}`);
+      if (el) el.innerHTML = "";
+    }
+  },
+  _renderSide(canvasId, view, { hasAvg, hasCycle, extra, rerender }) {
+    const tools = document.getElementById(`${canvasId}-tools`);
+    if (tools) {
+      const pill = (key, label) => `<button type="button" class="chart-pill${view[key] ? " is-on" : ""}" data-chart-view="${key}" aria-pressed="${!!view[key]}">${label}</button>`;
+      tools.innerHTML = (hasAvg ? pill("avg", "7日平均") : "") + (hasCycle ? pill("cycle", "周期") : "");
+      if (tools.querySelectorAll) {
+        tools.querySelectorAll("[data-chart-view]").forEach((b) =>
+          b.addEventListener("click", () => {
+            const key = b.dataset.chartView;
+            view[key] = !view[key];
+            rerender();
+          })
+        );
+      }
+    }
+    const below = document.getElementById(`${canvasId}-extra`);
+    if (below) below.innerHTML = extra;
   },
 
   // 体組成タブ：1指標だけの時系列（読み取り専用）。日付・期間ロジックはBodyCompositionLogic.trendSeriesに
@@ -188,6 +238,7 @@ const Charts = {
     const emptyMsg = document.getElementById(`${canvasId}-empty`);
     if (!canvas) return;
 
+    this._clearSide(canvasId);
     if (this._instances[canvasId]) {
       this._instances[canvasId].destroy();
       delete this._instances[canvasId];
@@ -232,7 +283,18 @@ const Charts = {
     Chart.defaults.borderColor = cv("--chart-grid", "rgba(0, 0, 0, 0.08)");
 
     const period = range === "7" || range === "30" ? Number(range) : null;
-    const axis = computeMetricAxis(values);
+    const map = typeof TrendLogic !== "undefined" ? TrendLogic.valueMap(state.dailyRecords, (r) => (r.bodyComposition ? r.bodyComposition[fieldKey] : null)) : null;
+    const average = map ? TrendLogic.movingAverage7(map, days, todayISODate()) : [];
+    const hasAvg = average.some((v) => v != null);
+    const showAvg = hasAvg && this.compositionView.avg;
+    const axis = computeMetricAxis(showAvg ? values.concat(average.filter((v) => v != null)) : values);
+    const avgColor = cv("--chart-ma", "#3f8f7a");
+    const PHASE_FALLBACK = { period: "rgba(199,125,150,0.26)", follicular: "rgba(150,150,220,0.2)", luteal: "rgba(214,160,200,0.22)" };
+    const bands =
+      typeof CycleLogic !== "undefined"
+        ? CycleLogic.bands(state, parseISO(todayISODate())).map((b) => ({ from: b.from, to: b.to, color: cv(`--trend-cycle-${b.phase}`, PHASE_FALLBACK[b.phase]), phase: b.phase, estimated: b.source === "estimated" }))
+        : [];
+    const inView = bands.filter((b) => b.to >= days[0] && b.from <= days[days.length - 1]);
     const spanDays = days.length;
     const decimals = field.decimals || 0;
     const unit = field.unit || "";
@@ -252,8 +314,10 @@ const Charts = {
             spanGaps: true,
             fill: true,
           },
+          ...(showAvg ? [averageLine(average, avgColor)] : []),
         ],
       },
+      plugins: [cycleBandsPlugin],
       options: {
         responsive: true,
         maintainAspectRatio: false,
@@ -261,10 +325,11 @@ const Charts = {
         layout: { padding: { top: 4, right: 6 } },
         plugins: {
           legend: { display: false },
+          cycleBands: { bands: this.compositionView.cycle ? bands : [] },
           tooltip: {
             callbacks: {
               title: (items) => (items.length ? shortDate(items[0].label, spanDays) : ""),
-              label: (item) => `${field.label}: ${Number(item.raw).toFixed(decimals)}${unit}`,
+              label: (item) => averageLabel(item, map, unit, decimals) || `${field.label}: ${Number(item.raw).toFixed(decimals)}${unit}`,
             },
           },
         },
@@ -289,6 +354,16 @@ const Charts = {
           },
         },
       },
+    });
+
+    const line = (color, label) => `<span class="cl-item"><i class="cl-sw" style="--c:${color}"></i>${label}</span>`;
+    this._renderSide(canvasId, this.compositionView, {
+      hasAvg,
+      hasCycle: inView.length > 0,
+      extra:
+        `<div class="chart-legend">${line(cv("--chart-line", "#4d4270"), "実測")}${showAvg ? line(avgColor, "7日平均") : ""}</div>` +
+        (this.compositionView.cycle && inView.length ? cycleLegendHtml(inView) : ""),
+      rerender: () => this.renderCompositionTrendChart(canvasId, state, fieldKey, range),
     });
   },
 
@@ -743,6 +818,60 @@ function flatLine(label, value, length, color, dashed) {
   };
 }
 
+// 予測を含む帯に重ねる細い斜線
+function hatch(ctx, left, top, width, height) {
+  ctx.beginPath();
+  ctx.rect(left, top, width, height);
+  ctx.clip();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = left - height; x < left + width; x += 6) {
+    ctx.moveTo(x, top + height);
+    ctx.lineTo(x + height, top);
+  }
+  ctx.stroke();
+}
+
+// 7日移動平均の線（点なし。足りない日はつながない）
+function averageLine(data, color) {
+  // 線にならない単独の点だけ、小さな丸で見せる（測定が数日おきのとき）
+  const alone = data.map((v, i) => (v != null && data[i - 1] == null && data[i + 1] == null ? 2.5 : 0));
+  return { label: "7日平均", data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: alone, pointHoverRadius: 3, spanGaps: false, fill: false, tension: 0.25, order: -1 };
+}
+function averageLabel(item, map, unit, decimals) {
+  if (item.dataset.label !== "7日平均" || !map) return null;
+  const n = TrendLogic.valuesBetween(map, TrendLogic.addDays(item.label, -(TrendLogic.AVG_DAYS - 1)), item.label).length;
+  return `7日平均: ${Number(item.raw).toFixed(decimals || 1)}${unit}（${n}件）`;
+}
+
+// 周期の帯の凡例と注記（表示期間にある区分だけ）
+function cycleLegendHtml(bands) {
+  const has = (phase) => bands.some((b) => b.phase === phase);
+  const item = (key, label) => `<span class="cl-item"><i class="cy-sw cy-${key}"></i>${label}</span>`;
+  const items = [];
+  if (has("period")) items.push(item("period", "月経期（記録）"));
+  if (has("follicular")) items.push(item("follicular", "卵胞期（推定）"));
+  if (has("luteal")) items.push(item("luteal", "黄体期（推定）"));
+  if (bands.some((b) => b.estimated)) items.push(item("est", "斜線＝予測を含む"));
+  const note = has("follicular") || has("luteal") ? `<p class="chart-note">卵胞期・黄体期は月経開始日から14日を逆算した目安です。排卵日を示すものではありません。</p>` : "";
+  return `<div class="chart-legend chart-legend-cycle">${items.join("")}</div>${note}`;
+}
+
+// 直近7日と、その前の7日。評価の言葉は付けない
+function recentWeekHtml(c) {
+  const part = (p) => `${p.avg.toFixed(2)}kg（${p.n}件）`;
+  let text;
+  if (c.recent.avg == null) text = "直近7日の記録が3件未満のため、平均は出していません";
+  else if (c.prev.avg == null) text = `直近7日平均 ${part(c.recent)}／その前の7日は3件未満で比べていません`;
+  else {
+    const d = c.diff.toFixed(2);
+    const signed = Number(d) === 0 ? "0.00" : c.diff > 0 ? `+${d}` : `−${d.slice(1)}`;
+    text = `直近7日平均 ${part(c.recent)}／その前の7日 ${part(c.prev)}　差 ${signed}kg`;
+  }
+  return `<p class="chart-compare">${text}</p>`;
+}
+
 // 周期帯（月経期・卵胞期・黄体期など）の背景描画。Charts.bandsが空なら何もしない
 const cycleBandsPlugin = {
   id: "cycleBands",
@@ -765,6 +894,7 @@ const cycleBandsPlugin = {
       ctx.save();
       ctx.fillStyle = b.color;
       ctx.fillRect(left, chartArea.top, right - left, chartArea.bottom - chartArea.top);
+      if (b.estimated) hatch(ctx, left, chartArea.top, right - left, chartArea.bottom - chartArea.top);
       ctx.restore();
     });
   },

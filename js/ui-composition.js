@@ -153,10 +153,12 @@ const CompositionUI = {
           <div class="chart-range-tabs" role="group" aria-label="表示期間">${rangeTabs}</div>
         </div>
         <p class="comp-trend-metric">${escapeHtml(this.TREND_LABELS[t.metric])}（${escapeHtml(this._field(t.metric).unit)}）</p>
+        <div class="chart-tools" id="chart-composition-trend-tools"></div>
         <div class="chart-wrap comp-trend-wrap">
           <canvas id="chart-composition-trend"></canvas>
           <p class="chart-empty-msg" id="chart-composition-trend-empty">体組成を記録するとグラフが表示されます</p>
         </div>
+        <div class="chart-extra" id="chart-composition-trend-extra"></div>
         <p class="comp-trend-note">体組成値は測定条件によって変動します。長期的な傾向として確認してください。</p>
       </section>`;
   },

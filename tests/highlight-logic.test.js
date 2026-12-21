@@ -343,7 +343,8 @@ test("たんぱく質: 記録日のうち、現在の目標に届いた日。記
   assert.equal(p.achievedDays, 3);
   assert.equal(p.target, 75);
   const d = sum(s, week(TODAY)).discoveries.join("");
-  assert.ok(d.includes("記録日4日のうち、現在の目標75gに3日届きました"), d);
+  // v36.2: 目標の到達日数は主の文に出さない（「詳細」に出す）。食事の記録だけでは補給の文も出ない
+  assert.ok(!d.includes("75g") && !d.includes("届きました") && !d.includes("補給を記録した日"), d);
   assert.ok(!d.includes("全7日"));
   // 過去の期間も現在の目標で判定する（目標を変えると判定も変わる）
   s.profile.proteinTarget = 50;

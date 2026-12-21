@@ -468,7 +468,7 @@ test("Undo に成功したときの文言は、操作に合う（開始＝記録
   ui._handle(s, "edit-start");
   ui._picker.date = "2026-12-14";
   ui._commitPicker(s);
-  assert.match(ui.cardInnerHtml(s), /aria-label="直前の記録を取り消す（Undo）"/);
+  assert.match(ui.cardInnerHtml(s), /aria-label="直前の記録を取り消す"/);
   ui._undo(s);
   assert.match(ui._msg, /開始日を直す前に戻しました/);
 });

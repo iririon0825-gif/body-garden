@@ -413,6 +413,7 @@ const HighlightLogic = {
       goals: isMonth ? this._goalProgress(state, st.last) : null,
       composition: this._compositionSummary(state, from, to),
       protein: this._proteinSummary(state, from, to),
+      supplement: ProteinHabitLogic.periodSummary(state, from, to, today),
       injections: this._injectionSummary(state, from, to),
       condition: this._conditionSummary(state, from, to),
       cycle: this._cycleSummary(state, from, to),
@@ -476,11 +477,11 @@ const HighlightLogic = {
     else if (n >= 2) weightSentence = moved();
     if (weightSentence) out.push(weightSentence);
 
-    // たんぱく質（記録日のうち、現在の目標に届いた日）
-    const p = s.protein;
-    if (p.recordedDays > 0) {
-      if (p.target != null) out.push(`たんぱく質は記録日${p.recordedDays}日のうち、現在の目標${p.target}gに${p.achievedDays}日届きました。`);
-      else out.push(`たんぱく質は${p.recordedDays}日記録されました。`);
+    // 補給の記録（日数と回数）。量（g）と目標の到達日数は、たんぱく質のカードの「詳細」に出す
+    const h = s.supplement;
+    if (h && h.recordedDays > 0) {
+      const times = h.items.whey.count + h.items.oikos.count + h.other.count;
+      out.push(`プロテイン・オイコスなどの補給を記録した日は${h.recordedDays}日、回数は${times}回です。`);
     }
 
     // 体組成

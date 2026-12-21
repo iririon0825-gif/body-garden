@@ -87,6 +87,7 @@ const CycleHomeUI = {
     } else {
       body = `<p class="cycle-home-big">月経中 Day ${sum.day != null ? sum.day : "—"}</p>${this._phaseHtml(sum)}<p class="cycle-home-sub">開始 ${escapeHtml(this._md(sum.startDate))}</p>`;
     }
+    if (!this._picker) body += this._insightHtml(state, now);
 
     let actions = "";
     const links = []; // 小さなリンクは、入る限り1行に並べる
@@ -114,6 +115,59 @@ const CycleHomeUI = {
     return `${title}${body}${actions}${DoneUI.feedbackHtml(msg)}${links.length ? `<div class="cycle-home-links">${links.join("")}</div>` : ""}${note}`;
   },
 
+  // ============ 周期ごとの体重の振り返り（表示のたびに計算する。今日の体重は評価しない） ============
+
+  _howOpen: false,
+
+  _insightHtml(state, now) {
+    try {
+      const c = CycleInsightLogic.weightComment(state, now);
+      return c ? this._insightTextHtml(c, now) : "";
+    } catch (e) {
+      // ここに問題があっても、月経の記録の操作は止めない
+      console.error("[BodyGarden] 周期の振り返りを表示できません", e);
+      return "";
+    }
+  },
+  _signed(v, digits) {
+    const t = Math.abs(v).toFixed(digits);
+    return Number(t) === 0 ? t : `${v > 0 ? "+" : "−"}${t}`;
+  },
+  _insightTextHtml(c, now = this._now()) {
+    const range = `Day ${c.fromDay}〜${c.toDay}ごろ`;
+    const line = (text) => `<p class="cycle-home-sub cycle-home-insight">${text}</p>`;
+    if (c.kind === "fewCycles") return line(`比べられる周期が${CycleInsightLogic.MIN_CYCLES}つそろうと、体重の傾向を表示します（いま${c.eligible}つ）。`);
+    if (c.kind === "noWindow") return line(`Day ${c.day}ごろを比べられる周期は、まだ${CycleInsightLogic.MIN_CYCLES}つそろっていません。`);
+    if (c.kind === "fewWeights") return line(`比較に使える記録がまだ少ないです（いま${c.used.length}周期、${CycleInsightLogic.MIN_CYCLES}周期から表示します）。`);
+
+    const head = `これまでの${c.used.length}周期では、${range}の体重`;
+    const size = `${Math.abs(c.diffKg).toFixed(1)}kg`;
+    const text = {
+      higher: `${head}は前後の流れより ${size} ほど高めでした。`,
+      lower: `${head}は前後の流れより ${size} ほど低めでした。`,
+      unclear: `${range}の体重は、比べる条件がそろわず、傾向は表示していません。`,
+    }[c.kind];
+    if (!text) return "";
+    const known = c.kind !== "unclear";
+    const low = this._signed(c.minKg, 1);
+    const high = this._signed(c.maxKg, 1);
+    const spread = !known ? "" : `${low === high ? `周期ごとの差 ${low}kg` : `周期ごとの差 ${low}〜${high}kg`}<br />`;
+    const minW = Math.min(...c.used.map((u) => u.minWeight)).toFixed(2);
+    const maxW = Math.max(...c.used.map((u) => u.maxWeight)).toFixed(2);
+    const rows = c.used
+      .map((u) => {
+        const year = u.startDate.slice(0, 4) === String(now.getFullYear()) ? "" : `${u.startDate.slice(0, 4)}/`;
+        const diff = known ? `、前後の流れとの差 ${this._signed(u.diffKg, 1)}kg` : "";
+        return `<li>${year}${escapeHtml(this._md(u.startDate))}開始の周期：実測${u.records}件の平均 ${u.avgWeight.toFixed(2)}kg${diff}</li>`;
+      })
+      .join("");
+    return `${line(text)}<p class="cycle-home-sub cycle-home-facts">${spread}過去の周期の同じ時期の実測 ${minW}〜${maxW}kg</p>
+      <details class="cycle-home-how" data-cycle-how${this._howOpen ? " open" : ""}><summary>根拠を見る</summary>
+        <ul>${rows}</ul>
+        <p>前後14日の体重の記録が8割以上ある周期だけを比べ、すべての周期が同じ向きのときだけ、高め・低めを表示します。周期 Day は記録した開始日から数え、推定のフェーズは使っていません。体の状態は、ここからは判断していません。</p>
+      </details>`;
+  },
+
   _phaseHtml(sum) {
     if (sum.phase) {
       const label = this.PHASE_LABEL[sum.phase.key];
@@ -129,6 +183,7 @@ const CycleHomeUI = {
   bindCard(state) {
     const card = document.querySelector(".cycle-home-card");
     if (!card) return;
+    card.querySelectorAll("[data-cycle-how]").forEach((d) => d.addEventListener("toggle", () => (this._howOpen = d.open)));
     card.querySelectorAll("[data-cycle-home]").forEach((btn) => btn.addEventListener("click", () => this._handle(state, btn.dataset.cycleHome)));
     DoneUI.bindUndo(card, () => this._undo(state));
     const ok = card.querySelector("#cycle-home-date-ok");
@@ -200,7 +255,7 @@ const CycleHomeUI = {
 
   _start(state, date) {
     const now = this._now();
-    this._record(state, () => CycleLogic.applyStart(state, { date, comment: "" }, now), (r) => `開始 ${this._md(r.entry.startDate)}`, "Undo：記録前に戻します", "取り消しました。記録前に戻しました。");
+    this._record(state, () => CycleLogic.applyStart(state, { date, comment: "" }, now), (r) => `開始 ${this._md(r.entry.startDate)}`, "取り消す：記録前に戻します", "取り消しました。記録前に戻しました。");
   },
 
   _end(state) {
@@ -215,7 +270,7 @@ const CycleHomeUI = {
       state,
       () => CycleLogic.applyEnd(state, open.id, { date: CycleLogic._ymd(now) }, now),
       (r) => `終了 ${this._md(r.entry.endDate)}`,
-      "Undo：月経中に戻します",
+      "取り消す：月経中に戻します",
       "取り消しました。月経中に戻しました。"
     );
   },
@@ -228,13 +283,13 @@ const CycleHomeUI = {
     if (input) p.date = input.value;
     const now = this._now();
     if (p.mode === "start") {
-      return this._record(state, () => CycleLogic.applyStart(state, { date: p.date, comment: "" }, now), (r) => `開始 ${this._md(r.entry.startDate)}`, "Undo：記録前に戻します", "取り消しました。記録前に戻しました。");
+      return this._record(state, () => CycleLogic.applyStart(state, { date: p.date, comment: "" }, now), (r) => `開始 ${this._md(r.entry.startDate)}`, "取り消す：記録前に戻します", "取り消しました。記録前に戻しました。");
     }
     this._record(
       state,
       () => CycleLogic.applyEdit(state, p.entryId, { startDate: p.date }, p.source, now),
       (r) => `開始日を ${this._md(r.entry.startDate)} に直しました`,
-      "Undo：直す前に戻します",
+      "取り消す：直す前に戻します",
       "取り消しました。開始日を直す前に戻しました。"
     );
   },
