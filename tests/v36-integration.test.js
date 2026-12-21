@@ -65,3 +65,49 @@ test("移行 → 記録 → 送信 → 読み戻し → 復元を通して、元
   assert.equal(B2.status(restored, "2026-10-15"), "present");
   assert.equal(other.get("DayMarkLogic").supplementStatus(restored, "2026-10-15"), "none");
 });
+
+// 公開直後の Sheets 側の動き: 最初の schema 9 の送信の前に schema 8 の控えができ、以後は古い端末が上書きできない。
+// 送信側（js/sheets-sync.js）と受け皿（apps-script/Code.gs）は、公開中の版から変えていない
+test("公開後の最初の送信: 更新前の内容が控えタブに残り、下限が9になる。v35 の端末も、別の版9の端末も上書きできない", async () => {
+  const gs = loadAppsScript();
+  const device = () => {
+    const c = setupClient();
+    c.net.impl = async (_u, o) => readable(gs.post(o.body));
+    const v8 = sampleState(c.env);
+    v8.schemaVersion = 8;
+    for (const k of V9) delete v8[k];
+    c.env.ls.map.set(c.env.STORAGE_KEY, JSON.stringify(v8));
+    return c;
+  };
+  const send = async (c) => {
+    c.clock.t += 60000;
+    return c.S.flush({ force: true });
+  };
+  const sheet = (c) => c.S.reconstruct(gs.snapshot.dataRows().map((r) => ({ key: r[0], chunk_index: Number(r[1]), chunk_count: Number(r[2]), json_chunk: r[3] }))).state;
+
+  const main = device();
+  assert.equal((await send(main)).confirmed, true); // 公開前: schema 8 で同期できている
+  assert.equal(gs.props.BG_SCHEMA_FLOOR, "8");
+  const old = device(); // 同じ内容を知っている、更新していない端末
+  assert.equal((await send(old)).confirmed, true);
+  const copies = gs.book.copies.length;
+
+  main.env.Storage.load(); // 更新して起動（移行）
+  assert.equal((await send(main)).confirmed, true);
+  assert.equal(sheet(main).schemaVersion, 9);
+  assert.equal(gs.book.copies.length, copies + 1, "版が上がる書き込みの前に、控えタブを作る");
+  assert.equal(gs.props.BG_SCHEMA_FLOOR, "9");
+  const written = JSON.stringify(gs.snapshot.dataRows());
+
+  const changed = JSON.parse(old.env.ls.getItem(old.env.STORAGE_KEY));
+  changed.dailyRecords.push({ date: "2026-10-14", weight: 60 });
+  old.env.ls.map.set(old.env.STORAGE_KEY, JSON.stringify(changed));
+  assert.notEqual((await send(old)).confirmed, true, "版の下限で断る");
+  const second = device();
+  second.env.Storage.load(); // 別の端末も更新したが、いまの内容を知らない
+  const other = second.env.Storage.load();
+  other.dailyRecords.push({ date: "2026-10-13", weight: 59 });
+  second.env.Storage.save(other);
+  assert.notEqual((await send(second)).confirmed, true, "内容の照合で断る");
+  assert.equal(JSON.stringify(gs.snapshot.dataRows()), written, "Sheets は変わらない");
+});
