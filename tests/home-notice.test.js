@@ -137,6 +137,8 @@ test("HOME の描画の最後に知らせを描き直し、index.html は app.js
   const html = read("index.html");
   assert.ok(html.indexOf("js/ui-home-notice.js?t=1") > 0 && html.indexOf("js/ui-home-notice.js") < html.indexOf("js/app.js"));
   const css = read("css/style.css");
-  const block = css.slice(css.indexOf("v35.4：異常があるときだけ出る"));
+  const start = css.indexOf("v35.4：異常があるときだけ出る");
+  const next = css.indexOf("/* ============", start);
+  const block = css.slice(start, next < 0 ? undefined : next);
   for (const m of block.matchAll(/^([^{}\n\/][^{}\n]*)\{/gm)) assert.match(m[1], /^\.home-notice/, m[1]);
 });

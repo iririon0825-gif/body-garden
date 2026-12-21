@@ -18,6 +18,9 @@ const ProteinHomeUI = {
   _now() {
     return Date.now();
   },
+  _nowDate() {
+    return new Date();
+  },
   _isLocked(key) {
     return this._now() < (this._locks[key] || 0);
   },
@@ -55,8 +58,35 @@ const ProteinHomeUI = {
     return out;
   },
 
-  _habitRow(label, count) {
-    return `<li class="protein-habit-row"><span class="protein-habit-name">${escapeHtml(label)}</span><span class="protein-habit-val${count > 0 ? " is-done" : ""}">${count > 0 ? `✓ ${count}回` : "未記録"}</span></li>`;
+  _habitRow(label, count, emptyText = "未記録") {
+    return `<li class="protein-habit-row"><span class="protein-habit-name">${escapeHtml(label)}</span><span class="protein-habit-val${count > 0 ? " is-done" : ""}">${count > 0 ? `✓ ${count}回` : emptyText}</span></li>`;
+  },
+
+  // 「今日は補給なし」／「取り消す」。補給（ホエイ・食品）の記録がある日は出さない。食事の記録だけの日は出す
+  _supplementMarkHtml(status, date) {
+    if (status === "recorded") return "";
+    const none = status === "none";
+    const off = Storage.readOnly || this._isLocked("mark") ? " disabled" : "";
+    return `<div class="protein-mark-row"><button type="button" class="home-text-link" data-protein-action="${none ? "withdraw-none" : "declare-none"}" data-date="${date}"${none ? ' aria-label="「補給なし」を取り消す"' : ""}${off}>${none ? "取り消す" : "今日は補給なし"}</button></div>`;
+  },
+
+  // 画面に出していた日と押した日が違うときは保存しない。付けた直後の二度押しで取り消されないよう、短時間止める
+  _toggleSupplementMark(state, action, date) {
+    if (this._isLocked("mark")) return;
+    const now = this._nowDate(); // 日付の確認と保存に、同じ時刻を使う
+    if (date !== RecordLogic.ymd(now)) {
+      this.showToast("日付が変わりました。何も保存していません。もう一度押してください。");
+      return UI.renderHome();
+    }
+    const mark = DayMarkLogic.find(state, date, "noProteinSupplement");
+    const r = action === "declare-none" ? DayMarkLogic.declare(state, "noProteinSupplement", now) : mark ? DayMarkLogic.withdraw(state, mark) : null;
+    if (r && !r.ok) this.showToast(r.message);
+    if (r && r.ok) {
+      this._locks.mark = this._now() + this.QUICK_LOCK_MS;
+      if (this._lockTimers.mark !== undefined) clearTimeout(this._lockTimers.mark);
+      this._lockTimers.mark = setTimeout(() => this._unlock("mark"), this.QUICK_LOCK_MS);
+    }
+    UI.renderHome();
   },
 
   cardInnerHtml(state) {
@@ -65,6 +95,9 @@ const ProteinHomeUI = {
     const showOikos = habit.oikosCount > 0 || foods.some((f) => f.id === "food-oikos");
     const grams = (g) => (g === 0 ? "0" : fmt(g, 1));
     const lockAttrFor = (key) => (this._isLocked(key) ? " disabled" : "");
+    const today = todayISODate();
+    const mark = DayMarkLogic.supplementStatus(state, today);
+    const emptyText = mark === "none" ? "未摂取" : "未記録";
 
     // 既定のホエイ商品があれば、その「いつもの量」で1タップ登録するボタン。商品が未登録のときは、従来どおり案内を開く
     const def = ProteinLogic.defaultProduct(state);
@@ -80,8 +113,8 @@ const ProteinHomeUI = {
     return `
       <p class="card-title">${UI.lineIcon("protein")}<span class="t-en">TODAY'S PROTEIN</span><span class="t-jp"><span class="nowrap">今日の</span><span class="nowrap">たんぱく質補給</span></span></p>
       <ul class="protein-habit">
-        ${this._habitRow("プロテイン", habit.wheyCount)}
-        ${showOikos ? this._habitRow("オイコス", habit.oikosCount) : ""}
+        ${this._habitRow("プロテイン", habit.wheyCount, emptyText)}
+        ${showOikos ? this._habitRow("オイコス", habit.oikosCount, emptyText) : ""}
         ${habit.otherCount > 0 ? this._habitRow("その他の補給食品", habit.otherCount) : ""}
       </ul>
       <p class="protein-supply">今日の補給量 <strong>約${grams(habit.supplyG)}g</strong><span class="protein-supply-note">（商品設定の目安）</span></p>
@@ -103,6 +136,7 @@ const ProteinHomeUI = {
         <button class="btn-text protein-link-meal" data-protein-action="add-meal">${this._foodThumb("foodMeal", "")}<span class="chip-name">食事を追加</span></button>
         <button class="btn-text protein-link-today" data-protein-action="view-today">今日の記録を見る</button>
       </div>
+      ${this._supplementMarkHtml(mark, today)}
     `;
   },
 
@@ -122,6 +156,7 @@ const ProteinHomeUI = {
     else if (action === "food-custom") this._openFoodModal(state);
     else if (action === "add-meal") this._openMealModal(state);
     else if (action === "view-today") this._openTodayListModal(state);
+    else if (action === "declare-none" || action === "withdraw-none") this._toggleSupplementMark(state, action, btn.dataset.date);
   },
 
   // ホエイ: 既定商品を「いつもの量」で1タップ登録（既存の createWheyEntry → upsertProteinEntry の経路）
@@ -166,6 +201,7 @@ const ProteinHomeUI = {
       const k = b.dataset.proteinAction === "whey-quick" ? "whey" : "food:" + b.dataset.foodId;
       if (k === key) b.disabled = false;
     });
+    if (key === "mark" && !Storage.readOnly) document.querySelectorAll('[data-protein-action="declare-none"], [data-protein-action="withdraw-none"]').forEach((b) => (b.disabled = false));
   },
 
   _toastEl() {
@@ -183,10 +219,15 @@ const ProteinHomeUI = {
   _showUndoToast(state) {
     const last = this._lastQuick;
     if (!last) return;
+    this.showToast(`✓ ${last.label} ${fmt(last.grams, 1)}gを追加しました`, () => this._undoLast(state));
+  },
+
+  // 画面下の短い知らせ（お通じでも使う）。onUndo があれば「取り消す」を付ける
+  showToast(message, onUndo) {
     const el = this._toastEl();
-    el.innerHTML = `<span class="protein-toast-msg">✓ ${escapeHtml(last.label)} ${fmt(last.grams, 1)}gを追加しました</span><button class="protein-toast-undo" data-protein-undo>取り消す</button>`;
+    el.innerHTML = `<span class="protein-toast-msg">${escapeHtml(message)}</span>${onUndo ? '<button class="protein-toast-undo" data-protein-undo>取り消す</button>' : ""}`;
     el.hidden = false;
-    el.querySelector("[data-protein-undo]").addEventListener("click", () => this._undoLast(state));
+    if (onUndo) el.querySelector("[data-protein-undo]").addEventListener("click", onUndo);
     if (this._toastTimer !== null) clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => this._hideToast(), this.UNDO_VISIBLE_MS);
   },

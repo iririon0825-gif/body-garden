@@ -130,7 +130,11 @@ const ConditionUI = {
 
   // ============ HOME：描画 ============
 
+  // 同じカードの下段に「お通じ」を足す（お通じの表示・操作は ui-bowel.js。体調の記録とは別）
   homeCardInnerHtml(state) {
+    return this._conditionPartHtml(state) + (typeof BowelUI !== "undefined" ? BowelUI.homeBlockHtml(state) : "");
+  },
+  _conditionPartHtml(state) {
     try {
       return this._homeHtml(state);
     } catch (e) {
@@ -216,6 +220,7 @@ const ConditionUI = {
     const root = document.querySelector('[data-screen="home"] .condition-card');
     if (!root) return;
     const state = this._state();
+    if (typeof BowelUI !== "undefined") BowelUI.bindHome(root, state);
     root.querySelectorAll("[data-cond-level]").forEach((b) => b.addEventListener("click", () => this._homeChoose(b.dataset.condLevel)));
     const memo = root.querySelector("#cond-home-memo");
     if (memo) {

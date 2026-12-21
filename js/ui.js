@@ -74,6 +74,7 @@ const UI = {
     if (typeof ProteinTrendUI !== "undefined") ProteinTrendUI.render(this.state);
     if (typeof CycleUI !== "undefined") CycleUI.render(this.state);
     if (typeof ConditionUI !== "undefined") ConditionUI.renderDetail(this.state);
+    if (typeof BowelUI !== "undefined") BowelUI.renderRecords(this.state);
   },
 
   // ============ モーダル基盤 ============

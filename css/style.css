@@ -2336,3 +2336,61 @@ body:has([data-screen="settings"]:not([hidden])) {
   cursor: pointer;
 }
 .home-notice-go { margin-left: auto; font-weight: 500; text-decoration: underline; white-space: nowrap; }
+
+/* ============ v36.0: お通じ（体調カード内・記録タブ）と「補給なし」 ============ */
+.bowel-home { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(90, 80, 130, 0.18); }
+.bowel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; margin: 0; font-size: 0.85rem; font-weight: 700; }
+.bowel-sub { margin: 2px 0 6px; font-size: 0.72rem; line-height: 1.4; opacity: 0.8; overflow-wrap: anywhere; }
+.bowel-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.bowel-kind {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid rgba(90, 80, 130, 0.3);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.7);
+  color: inherit;
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* 「今日はなし」「詳しく」を375pxでも1行に収める（右下の花飾りは文字の背面） */
+.bowel-links { display: flex; flex-wrap: wrap; column-gap: 10px; }
+.home-text-link {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-family: var(--font-body);
+  font-size: 0.74rem;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.bowel-kind:disabled,
+.home-text-link:disabled { opacity: 0.45; cursor: default; }
+.protein-toast-undo { min-width: 44px; min-height: 44px; }
+
+.bowel-details summary { min-height: 44px; display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
+.bowel-details summary::before { content: "›"; font-size: 1.1rem; }
+.bowel-details[open] > summary::before { transform: rotate(90deg); }
+.bowel-details summary::-webkit-details-marker { display: none; }
+.bowel-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+.bowel-choice {
+  min-height: 44px;
+  border: 1px solid rgba(90, 80, 130, 0.3);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--text-hi);
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.bowel-choice.is-selected { background: rgba(125, 105, 190, 0.22); border-color: rgba(125, 105, 190, 0.8); font-weight: 700; }
+.bowel-card .btn-text,
+.bowel-card .btn-primary,
+.bowel-card .btn-secondary { min-width: 44px; min-height: 44px; }
+.bowel-card .cond-row-main { justify-content: flex-start; }
