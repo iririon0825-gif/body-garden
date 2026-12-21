@@ -2082,7 +2082,7 @@ body:has([data-screen="settings"]:not([hidden])) {
 .home-lower .protein-card { --acc: #a46c17; }
 .home-lower .cycle-home-card,
 .cycle-card { --acc: #c8507f; }
-.home-lower .card,
+/* v36.1.1: HOME のカードの左の色線は撤去（本人・管理指示）。記録タブの月経カードはそのまま */
 .cycle-card { box-shadow: inset 4px 0 0 var(--acc), var(--shadow-glass); }
 .home-lower .card-title::before,
 .cycle-card .card-title::before {
@@ -2385,3 +2385,20 @@ body:has([data-screen="settings"]:not([hidden])) {
   }
   [data-screen="home"][data-bg="magic"] .placenta-card .card-title { color: #2e2468; }
 }
+
+/* ============ v36.1.1: HOME の主ボタン（月経・プラセンタ・プロテイン・オイコス）を、体調の「記録する」と同じ見た目にする ============
+   色と形は .btn-primary と同じ（新しい装飾は足さない）。押したときの動きや大きさ（44px以上）は変えない */
+[data-screen="home"] .home-lower .cycle-home-btn,
+[data-screen="home"] .home-lower .protein-card button.protein-main {
+  background: linear-gradient(90deg, #8f82c9, #c98fae);
+  border: none;
+  border-radius: 999px;
+  color: #fff;
+  font-weight: 700;
+}
+[data-screen="home"] .home-lower .protein-card button.protein-main { padding: 7px 11px; }
+[data-screen="home"] .home-lower .protein-main-plus { background: rgba(255, 255, 255, 0.3); }
+[data-screen="home"] .home-lower .protein-main-count.is-done { color: #fff; }
+/* 小さい文字（量・回数）は白のままだと読みにくいので、級数を上げ、文字の縁に濃い影を置く。色と形は変えない */
+[data-screen="home"] .home-lower .protein-card button.protein-main { text-shadow: 0 0 2px rgba(46, 36, 104, 0.75), 0 1px 2px rgba(46, 36, 104, 0.6); }
+[data-screen="home"] .home-lower .protein-main-sub { font-size: 0.74rem; font-weight: 700; }

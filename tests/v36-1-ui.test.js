@@ -533,3 +533,12 @@ test("「取り消す」の知らせは、「詳細」を開いている間だ�
   assert.match(read("css/style.css"), /#modal-root:not\(\[hidden\]\):has\(#protein-detail\) ~ \.protein-toast \{ z-index: 110;/);
   assert.match(read("index.html"), /<div id="modal-root" class="modal-root" hidden><\/div>/);
 });
+
+test("v36.1.1: HOME の主ボタン（月経・プラセンタ・プロテイン・オイコス）は「記録する」（.btn-primary）と同じ色。操作のコードは変えない", () => {
+  const css = read("css/style.css");
+  const primary = css.match(/\.btn-primary \{[^}]*?background: (linear-gradient\([^)]*\));/)[1];
+  const rule = css.match(/\[data-screen="home"\] \.home-lower \.cycle-home-btn,\n\[data-screen="home"\] \.home-lower \.protein-card button\.protein-main \{([^}]*)\}/)[1];
+  assert.ok(rule.includes(primary), primary);
+  assert.match(rule, /color: #fff;/);
+  assert.match(rule, /border-radius: 999px;/);
+});

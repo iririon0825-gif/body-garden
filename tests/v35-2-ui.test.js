@@ -42,7 +42,9 @@ test("アクセントの色の割り当て（紫の基調は維持）。帯は :
   };
   for (const [cls, color] of Object.entries(want)) assert.match(css, new RegExp(`\\.home-lower \\.${cls} \\{ --acc: ${color}; \\}`), cls);
   assert.match(css, /\.home-lower \.cycle-home-card,\n\.cycle-card \{ --acc: #c8507f; \}/);
-  assert.match(css, /\.home-lower \.card,\n\.cycle-card \{ box-shadow: inset 4px 0 0 var\(--acc\), var\(--shadow-glass\); \}/);
+  // v36.1.1: HOME のカードの左の色線は撤去。記録タブの月経カードには残る
+  assert.match(css, /\*\/\n\.cycle-card \{ box-shadow: inset 4px 0 0 var\(--acc\), var\(--shadow-glass\); \}/);
+  assert.doesNotMatch(css, /\.home-lower [^{]*\{[^}]*inset 4px 0 0/);
   assert.match(css, /\.home-lower \.card-title::before,\n\.cycle-card \.card-title::before \{[^}]*background: var\(--acc\)/);
   // カードそのものの ::before（帯）は作らない
   assert.doesNotMatch(css, /\.(?:protein-card|goal-status-card|injection-card|condition-card|cycle-home-card|cycle-card)::before/);
@@ -124,11 +126,11 @@ test("schema は 9（v36.0）、バックアップ形式は 1 のまま。新し
 
 // ---------- 版番号の整合・読み込み ----------
 
-test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.1 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
+test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.1.1 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
   const html = read("index.html");
-  assert.match(html, /<meta name="app-version" content="36\.1"/);
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.1";/);
-  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.1";/);
+  assert.match(html, /<meta name="app-version" content="36\.1\.1"/);
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.1\.1";/);
+  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.1\.1";/);
   for (const f of ["done-logic", "ui-done", "ui-cycle-home", "ui-injection-done"]) assert.equal([...html.matchAll(new RegExp(`js/${f}\\.js\\?t=\\d+`, "g"))].length, 1, f);
   // 読み込み順：どれも実行時に参照するだけ（読み込み時に呼ばない）ので、app.js より前に揃っていればよい
   const pos = (f) => html.indexOf(`js/${f}.js`);
