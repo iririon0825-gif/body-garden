@@ -42,12 +42,12 @@ function setupBackupUI() {
   return { env, ...env, ui:env.get("BackupUI"), t:env.get("__t"), events:env.get("__events"), els:env.get("__els"), UI:env.get("UI") };
 }
 
-test("R10: default stateの最上位項目とKNOWN_TOP_KEYSが一致し、schemaは8・formatは据え置き", () => {
+test("R10: default stateの最上位項目とKNOWN_TOP_KEYSが一致し、schemaは9・formatは据え置き", () => {
   const env = loadEnv();
   const state = env.get("createDefaultState()");
   assert.deepEqual(Object.keys(state).sort(), clone(env.Backup.KNOWN_TOP_KEYS).sort());
   assert.ok(env.Backup.COUNT_KEYS.every((k) => Array.isArray(state[k])));
-  assert.equal(state.schemaVersion, 8);
+  assert.equal(state.schemaVersion, 9);
   assert.equal(env.Backup.FORMAT_VERSION, 1);
 });
 
@@ -245,4 +245,37 @@ test("設定画面: backup-noteと7日案内の表示文言を含む", () => {
   const html = els.get("backup-root").innerHTML;
   assert.match(html,/「ファイル」アプリで保存を確認してください/);
   assert.match(html,/利用開始から7日以上/);
+});
+
+test("v36.0 UI: 件数を照合できないだけでも、確認チェックを要求する", () => {
+  const { env, ui, t, events, els } = setupBackupUI();
+  const s = sampleState(env);
+  s.bowelEntries = [{ id: 1, date: "2026-10-02", time: null, kind: "normal", residual: null, memo: "", createdAt: "2026-10-02T00:00:00.000Z", updatedAt: "2026-10-02T00:00:00.000Z" }];
+  const e = JSON.parse(env.Backup.serialize(s));
+  delete e.counts.bowelEntries;
+  const r = env.Backup.parse(JSON.stringify(e), null);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  ui._showConfirm(r);
+  assert.match(t.modal, /確認してから復元してください/);
+  assert.doesNotMatch(t.modal, /現在より古いデータへ戻る可能性/);
+  assert.match(t.modal, /id="backup-confirm-ok" disabled/);
+  els.get("backup-stale-confirm").checked = true;
+  events.get("backup-stale-confirm:change")();
+  assert.equal(els.get("backup-confirm-ok").disabled, false);
+});
+
+test("v36.0 UI: 復元前に戻す確認に、外れる記録の件数を出す", () => {
+  const { env, ui, t } = setupBackupUI();
+  const cur = sampleState(env);
+  cur.dayMarks = [{ id: 1, date: "2026-10-03", type: "noBowel", createdAt: "2026-10-03T00:00:00.000Z" }];
+  env.ls.map.set(env.STORAGE_KEY, JSON.stringify(cur));
+  env.ls.map.set(env.Backup.PRE_RESTORE_KEY, JSON.stringify(sampleState(env)));
+  ui._confirmRollback();
+  assert.match(t.modal, /今の画面から次の記録が外れます：「なし」の宣言 1件/);
+});
+
+test("v36.0 UI: 移行結果を保存できなかったときの帯がある", () => {
+  const { ui } = setupBackupUI();
+  assert.match(ui.BANNER_MESSAGES.migrationSaveFailed, /保存できませんでした/);
+  assert.match(ui.BANNER_MESSAGES.migrationSaveFailed, /元のデータは残っています/);
 });

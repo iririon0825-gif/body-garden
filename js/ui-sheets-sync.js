@@ -67,7 +67,7 @@ const SheetsSyncUI = {
     if (r && r.confirmed) return `Google Sheets に保存したと、Google側から応答がありました${st.writtenAt ? `（保存日時：${this._fmt(st.writtenAt)}）` : ""}。`;
     // 上書きを断られたときの理由は、状態の行（recordText）に出す。ここは結果だけを短く
     if (r && r.unconfirmed && ["stale_snapshot", "base_mismatch", "unknown_generation", "unknown_schema_floor"].includes(r.serverError)) return "送信しましたが、Google Sheetsは更新されませんでした。";
-    if (r && r.serverError === "archive_failed") return "置き換え前の控えを作れなかったため、Google Sheetsは更新していません。";
+    if (r && r.serverError === "archive_failed") return "書き込み前の控えを作れなかったため、Google Sheetsは更新していません。";
     if (r && r.skipped === "lineageChanged") return "送信中にデータが復元されたため、状態を確かめ直します。";
     if (r && r.unconfirmed && r.serverError) return `Google側が受け付けませんでした（サーバーの応答: ${r.serverError}）。`;
     if (r && r.unconfirmed) return "送信を試みました。Google側が保存したかは、確認できていません。";
@@ -91,6 +91,9 @@ const SheetsSyncUI = {
     ["cycleEntries", "月経の記録"],
     ["injections", "注射"],
     ["stockOrders", "在庫の注文"],
+    ["bowelEntries", "排便の記録"],
+    ["dayMarks", "「なし」の宣言"],
+    ["placentaEntries", "プラセンタの記録"],
   ],
 
   // HOME の知らせを閉じる操作（閉じても、バックアップの状態は変わらない）
@@ -109,9 +112,11 @@ const SheetsSyncUI = {
     }
     const num = (v) => (Number.isInteger(v) ? `${v} 件` : "—");
     const rows = this.CONFLICT_ROWS.map(([k, label]) => `<tr><th scope="row">${label}</th><td>${num(c.counts && c.counts[k])}</td><td>${num(state && Array.isArray(state[k]) ? state[k].length : null)}</td></tr>`).join("");
+    const version = (v) => (Number.isInteger(v) ? `v${v}` : "不明");
     return `
           <div class="backup-pre sheets-conflict" role="alert">
             <p class="backup-meta">Sheets側の内容を保存した日時：${escapeHtml(c.at ? this._fmt(c.at) : "不明")}${c.readable ? "" : "（内容を読み取れません）"}</p>
+            <p class="backup-meta">データの版：Sheets側 ${version(c.schemaVersion)} ／ この端末 ${version(state && state.schemaVersion)}</p>
             <table class="backup-compare">
               <thead><tr><th></th><th>Sheets側</th><th>この端末</th></tr></thead>
               <tbody>${rows}</tbody>

@@ -289,6 +289,18 @@ const MIGRATIONS = {
     state.schemaVersion = 8;
     return state;
   },
+
+  // v8: 排便・「なし」の宣言・プラセンタの入れ物が無い。v9: 空の3項目を足すだけの冪等な移行。
+  // 既存の17項目は、schemaVersion の値以外を一切変えない（id・日時を作らないので、何度やっても同じ結果になる）。
+  8: (state) => {
+    // 無い・null だけを空にする。配列でない壊れた値は上書きせず、移行失敗（何も保存しない）にする
+    for (const k of ["bowelEntries", "dayMarks", "placentaEntries"]) {
+      if (state[k] === undefined || state[k] === null) state[k] = [];
+      else if (!Array.isArray(state[k])) throw new Error("排便・宣言・プラセンタの記録の形式が正しくありません");
+    }
+    state.schemaVersion = 9;
+    return state;
+  },
 };
 
 const Storage = {
@@ -296,6 +308,7 @@ const Storage = {
   //   "newerSchema": 保存データがこのアプリより新しい版で作られている
   //   "preMigrationBackupFailed": 移行前の退避に失敗したため、移行結果を保存しない
   //   "migrationFailed": 移行の途中でエラーが起きたため、何も保存しない
+  //   "migrationSaveFailed": 移行はできたが保存できなかった（容量不足など）。保存データは移行前のまま
   readOnly: false,
   readOnlyReason: null,
   // 起動後に保存できなくなった（容量不足・他タブが新しい版を保存など）ときに、画面側へ知らせるための連絡先。
@@ -386,7 +399,8 @@ const Storage = {
         console.error("[BodyGarden] 移行前の退避に失敗。移行結果は保存しません", e);
       }
       try {
-        state = this.migrate(state);
+        // strict: 移行関数の欠落で途中の版のまま通常起動しないようにする
+        state = this.migrate(state, { strict: true });
       } catch (e) {
         console.error("[BodyGarden] データ形式の更新に失敗。何も保存しません", e);
         this.readOnly = true;
@@ -394,7 +408,12 @@ const Storage = {
         return JSON.parse(raw); // 途中まで書き換わったものは使わず、保存されている内容のまま返す
       }
       if (backedUp) {
-        this.save(state); // マイグレーション結果を保存し、次回読み込みで同じ変換を繰り返さないようにする
+        // マイグレーション結果を保存し、次回読み込みで同じ変換を繰り返さないようにする。
+        // 保存できなければ読み取り専用にして知らせる（保存データは移行前のまま残り、次の起動でやり直せる）
+        if (!this.save(state) && !this.readOnly) {
+          this.readOnly = true;
+          this.readOnlyReason = "migrationSaveFailed";
+        }
       } else {
         this.readOnly = true;
         this.readOnlyReason = "preMigrationBackupFailed";
@@ -405,7 +424,15 @@ const Storage = {
     // 同じ版のデータは変換不要なので、読み込みだけでは書き込まない。
     // ただし在庫の設定（開発中のv5データ）や在庫の記録の入れ物が無いときだけ、初期値を入れて保存する
     // （既存の記録は変更しない。入れ物が無いままだと、書き出したバックアップを復元できないため）
-    const missingLists = ["stockProducts", "stockOrders", "stockAdjustments"].filter((k) => state[k] === undefined || state[k] === null);
+    const v9Lists = ["bowelEntries", "dayMarks", "placentaEntries"];
+    // 配列でない値は上書きしない。そのまま起動すると、書き出すバックアップがすべて復元できなくなる
+    if (v9Lists.some((k) => state[k] !== undefined && state[k] !== null && !Array.isArray(state[k]))) {
+      console.error("[BodyGarden] 記録の形式が正しくありません。何も保存しません");
+      this.readOnly = true;
+      this.readOnlyReason = "migrationFailed";
+      return state;
+    }
+    const missingLists = ["stockProducts", "stockOrders", "stockAdjustments", ...v9Lists].filter((k) => state[k] === undefined || state[k] === null);
     if (!state.injectionStock || !state.injectionSchedule || missingLists.length) {
       if (!state.injectionSchedule) state.injectionSchedule = createDefaultInjectionSchedule();
       applyStockBaseline(state);

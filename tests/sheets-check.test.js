@@ -40,7 +40,7 @@ test("照合ツール: アップロードした内容と一致し、出力した
   const r = await tool.check(snapshot, "﻿" + log);
   assert.ok(r.matched);
   assert.equal(r.matched.latest, true);
-  assert.equal(r.schemaVersion, 8);
+  assert.equal(r.schemaVersion, 9);
   const parsed = c.env.Backup.parse(r.json, clone(s));
   assert.equal(parsed.ok, true, JSON.stringify(parsed));
   assert.equal(c.S.canonicalJSON(JSON.parse(r.json).state), c.S.canonicalJSON(s));

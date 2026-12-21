@@ -3,7 +3,7 @@
 // すべて profile / goals / proteinProducts / registeredFoods に保持し、
 // UI側は必ずこれらを参照する。
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 
 // ============ 注射管理の定数 ============
 // 製剤規格（マンジャロ皮下注アテオス、各0.5mL）。出典: 日本イーライリリー電子添付文書
@@ -306,6 +306,17 @@ function createDefaultInjectionSchedule() {
   return { regular: null, baseDoseMg: null, history: [] };
 }
 
+// v9: 排便・「なし」の宣言・プラセンタ（形は v36.0 の設計）。いずれも1件＝1行で、状態は保存せず表示のたびに計算する。
+//   bowelEntries:    {id, date, time|null, kind, residual:true|false|null, memo, createdAt, updatedAt}
+//   dayMarks:        {id, date, type, createdAt}  同じ date + type は1件まで
+//   placentaEntries: {id, date, time|null, productName, ampoules, memo, source, externalKey|null, createdAt, updatedAt}
+//                    ampoules はアンプル数（A）。注射の dose（mg）と取り違えないよう、"dose" という名前は使わない
+const BOWEL_KINDS = ["normal", "hard", "diarrhea"];
+const DAY_MARK_TYPES = ["noBowel", "noProteinSupplement"];
+const PLACENTA_SOURCES = ["app", "import"];
+const PLACENTA_DEFAULT_PRODUCT_NAME = "ラエンネック";
+const PLACENTA_MAX_AMPOULES = 99;
+
 // status: 'active' | 'archived'。使用済み商品は物理削除せずarchiveする（過去記録保護のため）。
 // isDefault: ACTIVEな商品が複数ある場合に自動選択される既定商品（常に高々1件のみtrue）。
 const DEFAULT_PROTEIN_PRODUCTS = [
@@ -332,6 +343,9 @@ function createDefaultState() {
     stockProducts: [], // 本人が登録した薬剤名（v8）
     stockOrders: [], // 追加の注文と入庫（v8）
     stockAdjustments: [], // 廃棄・数え違いの調整（v8）
+    bowelEntries: [], // 排便の記録（v9）
+    dayMarks: [], // 「排便なし」「補給なし」の宣言（v9）
+    placentaEntries: [], // プラセンタの記録（v9。画面は後の版）
     proteinProducts: JSON.parse(JSON.stringify(DEFAULT_PROTEIN_PRODUCTS)),
     registeredFoods: JSON.parse(JSON.stringify(DEFAULT_REGISTERED_FOODS)),
     ui: {

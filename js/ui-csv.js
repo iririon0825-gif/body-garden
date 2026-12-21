@@ -110,6 +110,9 @@ const CsvUI = {
       stock_receipts: "buildStockReceipts",
       stock_charges: "buildStockCharges",
       stock_adjustments: "buildStockAdjustments",
+      bowel: "buildBowel",
+      day_marks: "buildDayMarks",
+      placenta: "buildPlacenta",
     }[sheet];
     return { sheet, ...CsvLogic[fn](this._state) };
   },

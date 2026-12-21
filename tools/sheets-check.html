@@ -34,7 +34,7 @@ CSVと書き出したJSONには記録の本文が入ります。共有フォル�
 <script id="tool">
 // この中の処理は、アプリ本体（js/sheets-sync.js・js/backup.js）と同じ規則。tests/sheets-check.test.js で一致を確かめる。
 const SheetsCheck = {
-  COUNT_KEYS: ["dailyRecords", "proteinEntries", "conditionEntries", "cycleEntries", "injections", "proteinProducts", "registeredFoods", "stockProducts", "stockOrders", "stockAdjustments"],
+  COUNT_KEYS: ["dailyRecords", "proteinEntries", "conditionEntries", "cycleEntries", "injections", "proteinProducts", "registeredFoods", "stockProducts", "stockOrders", "stockAdjustments", "bowelEntries", "dayMarks", "placentaEntries"],
 
   // CSV（RFC 4180: "" は " 、引用符の中の改行・カンマは値の一部）
   parseCSV(text) {

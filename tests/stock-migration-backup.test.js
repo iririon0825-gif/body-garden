@@ -6,6 +6,7 @@ const { loadEnv, sampleState, exportText } = require("./helpers");
 const { setup, baseState, withOpening, order, receive, product, ok, NOW, clone } = require("./stock-helpers");
 
 const NEW_TOP = ["stockProducts", "stockOrders", "stockAdjustments"];
+const V9_TOP = ["bowelEntries", "dayMarks", "placentaEntries"];
 const NEW_STOCK = ["openingBreakdown", "openingBreakdownAt", "openingPurchase"];
 
 // 本番相当の v7（全種類の記録を持つダミー）
@@ -20,7 +21,7 @@ function v7State(env) {
   s.injections[0].site = "rightThigh";
   s.injections[1].stockCount = "counts";
   s.schemaVersion = 7;
-  for (const k of NEW_TOP) delete s[k];
+  for (const k of [...NEW_TOP, ...V9_TOP]) delete s[k];
   s.injectionStock = { initialPens: 24, setupAt: "2026-09-29T03:00:00.000Z" };
   return JSON.parse(JSON.stringify(s));
 }
@@ -28,7 +29,7 @@ function v7State(env) {
 // 移行後のデータから、v8で足した項目を取り除くと、移行前と同じになるはず
 function stripV8(state) {
   const s = clone(state);
-  for (const k of NEW_TOP) delete s[k];
+  for (const k of [...NEW_TOP, ...V9_TOP]) delete s[k];
   for (const k of NEW_STOCK) delete s.injectionStock[k];
   s.schemaVersion = 7;
   return s;
@@ -49,7 +50,7 @@ test("v7 → v8: 既存の全項目は1つも変わらず、残数も同じ。�
   const before = v7State(env);
   env.ls.setItem(env.STORAGE_KEY, JSON.stringify(before));
   const s = env.Storage.load();
-  assert.equal(s.schemaVersion, 8);
+  assert.equal(s.schemaVersion, 9);
   assert.deepEqual(stripV8(s), before);
   for (const k of NEW_TOP) assert.deepEqual(clone(s[k]), []);
   for (const k of NEW_STOCK) assert.equal(s.injectionStock[k], null, k);

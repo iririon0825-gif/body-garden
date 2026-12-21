@@ -14,6 +14,9 @@ const BackupUI = {
     stockProducts: "薬剤名",
     stockOrders: "在庫の注文",
     stockAdjustments: "在庫の調整",
+    bowelEntries: "排便の記録",
+    dayMarks: "「なし」の宣言",
+    placentaEntries: "プラセンタの記録",
   },
 
   render(state) {
@@ -190,6 +193,7 @@ const BackupUI = {
     newerSchema: "このデータは、より新しいバージョンのアプリで作成されています。データを守るため、このアプリでは変更を保存しません。アプリを更新してください。",
     migrationFailed: "データ形式の更新に失敗したため、変更を保存しません（元のデータは変更していません）。",
     preMigrationBackupFailed: "データ形式の更新前の退避に失敗したため、変更を保存しません。バックアップを書き出してから、再読み込みしてください。",
+    migrationSaveFailed: "保存領域の不足などで、データ形式の更新を保存できませんでした。変更は保存しません（元のデータは残っています）。設定タブでバックアップを書き出し、「この端末の保存容量」を確認してください。",
     corruptBackupFailed: "保存データを読み込めず、その退避もできなかったため、変更を保存しません（元のデータは消していません）。ブラウザの保存領域に空きを作ってから、再読み込みしてください。",
     staleTab: "他のタブでデータが更新されました。上書きを防ぐため、このタブでは変更を保存しません。再読み込みしてください。",
     saveFailed: "保存できませんでした（保存領域の不足など）。直近の変更が残っていない可能性があります。バックアップを書き出してください。",
@@ -373,7 +377,10 @@ const BackupUI = {
     const fmtInjection = (x) => (x && x.lastInjection ? escapeHtml(x.lastInjection.date) : "—");
     const fmtStock = (x) => (x && typeof x.stockRemaining === "number" ? `${x.stockRemaining} 本` : "—");
     const freshness = s.freshness || { older: false, reasons: [] };
-    const staleReasons = (freshness.reasons || []).map((w) => `<li>${escapeHtml(w)}</li>`).join("");
+    const mustConfirm = s.mustConfirm || [];
+    // 古いデータへ戻る恐れ、または件数を照合できない記録があるときは、チェックするまで復元できない
+    const needsCheck = freshness.older || mustConfirm.length > 0;
+    const staleReasons = (freshness.reasons || []).concat(mustConfirm).map((w) => `<li>${escapeHtml(w)}</li>`).join("");
     UI.showModal(`
       <p class="modal-title">現在のデータを置き換えます</p>
       <p class="modal-body">
@@ -396,13 +403,13 @@ const BackupUI = {
         </tbody>
       </table>
       ${
-        freshness.older
+        needsCheck
           ? `<div class="backup-pre" role="alert">
-               <p class="modal-body"><strong>⚠ 現在より古いデータへ戻る可能性があります。</strong></p>
+               <p class="modal-body"><strong>${freshness.older ? "⚠ 現在より古いデータへ戻る可能性があります。" : "⚠ 確認してから復元してください。"}</strong></p>
                ${staleReasons ? `<ul class="backup-list">${staleReasons}</ul>` : ""}
                <label>
                  <input type="checkbox" id="backup-stale-confirm" />
-                 現在より古い可能性のあるバックアップで、現在のデータが置き換わることを理解しました。
+                 ${freshness.older ? "現在より古い可能性のあるバックアップで、現在のデータが置き換わることを理解しました。" : "内容を確認できないまま、現在のデータが置き換わることを理解しました。"}
                </label>
              </div>`
           : ""
@@ -414,7 +421,7 @@ const BackupUI = {
       <div class="modal-actions backup-confirm-actions">
         <button class="btn-text" id="backup-confirm-export">先に現在のデータを書き出す</button>
         <button class="btn-secondary" id="backup-confirm-cancel">キャンセル</button>
-        <button class="btn-primary" id="backup-confirm-ok" ${freshness.older ? "disabled" : ""}>置き換えて復元</button>
+        <button class="btn-primary" id="backup-confirm-ok" ${needsCheck ? "disabled" : ""}>置き換えて復元</button>
       </div>`);
     document.getElementById("backup-confirm-cancel").addEventListener("click", () => UI.hideModal());
     const staleCheck = document.getElementById("backup-stale-confirm");
@@ -488,9 +495,14 @@ const BackupUI = {
   // ---------- 復元前に戻す ----------
 
   _confirmRollback() {
+    const lost = Backup.preRestoreLoss();
+    const lostText = lost
+      ? Backup.V9_LISTS.filter((k) => lost[k] > 0).map((k) => `${Backup.LIST_LABELS[k]} ${lost[k]}件`).join("、")
+      : "";
     UI.showModal(`
       <p class="modal-title">復元前のデータに戻します</p>
       <p class="modal-body">いまのデータと、直前の復元の前のデータを入れ替えます。もう一度押せば、元の状態に戻せます。</p>
+      ${lostText ? `<p class="modal-body">入れ替えると、今の画面から次の記録が外れます：${escapeHtml(lostText)}</p>` : ""}
       <div class="modal-actions">
         <button class="btn-secondary" id="backup-rollback-cancel">キャンセル</button>
         <button class="btn-primary" id="backup-rollback-ok">戻す</button>

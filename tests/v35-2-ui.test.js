@@ -93,11 +93,11 @@ test("触らない CSS（背景・Hero・人物・花瓶・体調の花飾り・
 const PROTECTED = {
   "js/stock-logic.js": "60a8a50c793e2e594397e6a00fffc2f7706f649224a61ced6f81d0767a796e6b",
   "js/injection-logic.js": "107efc42910dadc5ddcefaeca775dc7f9b9252d93a92dc5313bfc5281ba08442",
-  "js/storage.js": "dcf9d4494307e1c94710090734a3c83855c865aceb242604c72bfc256c2df3d4",
-  "js/backup.js": "0eeb40263b09fae62aa32f373c04cdb19e9d892fa79cb5f479f48c2e7157cf5b",
-  "js/data.js": "7bf744df6f6673f47074be3437aa37073e209e4e3d46b7504bc9a3c0d19670a6",
+  "js/storage.js": "97b294e64619bae26c2c0b9231cbbef37dd23eb3b93a96f9530241f6d5a37973", // v36.0（schema 9。承認済み）
+  "js/backup.js": "eb4a8247ef611ee431789e3b81e0aaedf4dd706b5df19e12245857c4b5c25c05", // v36.0（schema 9。承認済み）
+  "js/data.js": "90d729ec46f9e9a67fb61f760c4c9e2eb2c020875863d8b3d6840af86e722edc", // v36.0（schema 9。承認済み）
   "js/sheets-sync.js": "cf4c60ef06e96652e34af7e6545e264bd0268aefc9a456b2d3706f0e35883c35", // v35.4（同期の上書き保護。承認済み）
-  "js/ui-sheets-sync.js": "99d6ce3d456c624679b6a07ca708715842892d05eaa20a5ce78a49b004898cc4", // v35.4（同期の上書き保護。承認済み）
+  "js/ui-sheets-sync.js": "b3a0eed848b84e69f60f249e3788150926c1fe5f1cf72ee38ab469a016ccc0d3", // v36.0（schema 9。承認済み）
   "js/ui-injection.js": "ccb2b7d51582d47421d120e2472b51a5eb6edd0595a841579789baf12b398cff",
   "js/ui-cycle.js": "10b5ae4c6b0d8394ee6d7c94d8fa8c6329602795d8853e4825c82aea8e442890",
   "js/protein-logic.js": "4f9ad3246b652f4d4e581aa26500581be59f9bb6a8eedcd1bfc5afd5fd371c06",
@@ -120,9 +120,9 @@ test("変更範囲の外は v35.1 のまま: Apps Script・保存・バックア
   assert.deepEqual(fs.readdirSync(path.join(ROOT, "apps-script")).sort(), ["Code.gs", "appsscript.json"]);
 });
 
-test("schema は 8、バックアップ形式は 1 のまま。新しい localStorage キー・保存項目を足さない", () => {
+test("schema は 9（v36.0）、バックアップ形式は 1 のまま。新しい localStorage キー・保存項目を足さない", () => {
   const env = loadEnv();
-  assert.equal(env.get("SCHEMA_VERSION"), 8);
+  assert.equal(env.get("SCHEMA_VERSION"), 9);
   assert.match(read("js/backup.js"), /FORMAT(?:_VERSION)?\s*[:=]\s*1\b/);
   for (const f of ["js/done-logic.js", "js/ui-done.js", "js/ui-cycle-home.js"]) {
     const code = lf(read(f)).split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");

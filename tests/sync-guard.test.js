@@ -236,12 +236,12 @@ test("版が上がる書き込みの前にも控えを作る。作れなけれ�
   const s = sampleState(a.env);
   await a.saveFlush(s);
   const p = a.bodies()[0];
-  const next = { ...s, schemaVersion: 9 };
+  const next = { ...s, schemaVersion: s.schemaVersion + 1 };
   const rows = a.S.buildRows(next);
-  const payload = { ...p, schemaVersion: 9, rows, sha256: await a.S.sha256Hex(a.S.canonicalJSON(next)), snapshotCreatedAt: new Date(a.clock.t + 1000).toISOString(), baseContentSha256: [await a.S.contentShaOf(s)] };
+  const payload = { ...p, schemaVersion: s.schemaVersion + 1, rows, sha256: await a.S.sha256Hex(a.S.canonicalJSON(next)), snapshotCreatedAt: new Date(a.clock.t + 1000).toISOString(), baseContentSha256: [await a.S.contentShaOf(s)] };
   gs.book.failCopy = true;
   assert.equal(gs.post(payload).error, "archive_failed");
-  assert.equal(gs.props.BG_SCHEMA_FLOOR, "8", "下限も上げない");
+  assert.equal(gs.props.BG_SCHEMA_FLOOR, String(s.schemaVersion), "下限も上げない");
   gs.book.failCopy = false;
   assert.equal(gs.post(payload).ok, true);
   assert.equal(gs.book.copies.length, 1);

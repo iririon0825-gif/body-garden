@@ -21,13 +21,25 @@ const Backup = {
   COUNT_KEYS: [
     "dailyRecords", "proteinEntries", "conditionEntries", "cycleEntries", "injections", "proteinProducts", "registeredFoods",
     "stockProducts", "stockOrders", "stockAdjustments",
+    "bowelEntries", "dayMarks", "placentaEntries",
   ],
+  // v9 で増えた記録。古いバックアップとの照合（消える記録の確認）と件数表示に使う
+  V9_LISTS: ["bowelEntries", "dayMarks", "placentaEntries"],
+  LIST_LABELS: {
+    bowelEntries: "排便の記録",
+    dayMarks: "「なし」の宣言",
+    placentaEntries: "プラセンタの記録",
+    stockProducts: "薬剤名",
+    stockOrders: "在庫の注文",
+    stockAdjustments: "在庫の調整",
+  },
   // 後の版で増えた件数。旧バックアップや、旧アプリの「保存データをそのまま書き出す」には件数の記載が無いので、記載があるときだけ照合する
-  OPTIONAL_COUNT_KEYS: ["stockProducts", "stockOrders", "stockAdjustments"],
+  // v9 のファイルでも任意扱い（v35 の「保存データをそのまま書き出す」は、件数欄が10項目だけのため）
+  OPTIONAL_COUNT_KEYS: ["stockProducts", "stockOrders", "stockAdjustments", "bowelEntries", "dayMarks", "placentaEntries"],
   KNOWN_TOP_KEYS: [
     "schemaVersion", "profile", "goals", "dailyRecords", "proteinEntries", "conditionEntries", "cycleEntries",
     "guardrails", "injections", "injectionSchedule", "injectionStock", "proteinProducts", "registeredFoods", "ui",
-    "stockProducts", "stockOrders", "stockAdjustments",
+    "stockProducts", "stockOrders", "stockAdjustments", "bowelEntries", "dayMarks", "placentaEntries",
   ],
   SCREENS: ["home", "records", "injection", "composition", "settings"],
 
@@ -235,7 +247,15 @@ const Backup = {
     }
 
     const warnings = [];
-    if (uncounted.length) warnings.push("在庫の記録の件数情報がないため、その件数は照合していません。");
+    // 件数の記載が無いのに記録があるファイルは、欠けていても気づけないので、本人の確認を必要とする
+    const mustConfirm = [];
+    if (uncounted.length) {
+      const names = uncounted.map((k) => `${this.LIST_LABELS[k]} ${actual[k]}件`).join("、");
+      const note = `件数情報がないため、その件数は照合していません（${names}）。`;
+      warnings.push(note);
+      mustConfirm.push(note);
+    }
+    if (fileVersion < 9) warnings.push("このバックアップには排便・補給なし・プラセンタの項目がありません。これらは空になります。");
     // 在庫の設定が無いバックアップ（開発中の形式）は、初期値を入れる。既存の投与済みの記録は削除せず、
     // 実記録かテスト用か判別できないので「要確認」にする（24本から自動で差し引かない）
     if (this._isObj(candidate) && candidate.schemaVersion === SCHEMA_VERSION) {
@@ -275,11 +295,13 @@ const Backup = {
       return fail("MIGRATION_FAILED", "変換後のデータの版が現在の版と一致しません。");
     }
 
+    const summary = this.summarize(candidate, currentState, fileVersion);
+    summary.mustConfirm = mustConfirm;
     return {
       ok: true,
       state: candidate,
       envelope: { exportedAt: env.exportedAt, schemaVersion: fileVersion, counts: env.counts },
-      summary: this.summarize(candidate, currentState, fileVersion),
+      summary,
       warnings,
     };
   },
@@ -309,6 +331,7 @@ const Backup = {
     for (const r of Array.isArray(state.dailyRecords) ? state.dailyRecords : []) push(r && r.date);
     for (const r of Array.isArray(state.proteinEntries) ? state.proteinEntries : []) push(r && r.date);
     for (const r of Array.isArray(state.conditionEntries) ? state.conditionEntries : []) push(r && r.date);
+    for (const k of this.V9_LISTS) for (const r of Array.isArray(state[k]) ? state[k] : []) push(r && r.date);
     for (const r of Array.isArray(state.cycleEntries) ? state.cycleEntries : []) {
       push(r && r.startDate);
       push(r && r.endDate);
@@ -399,12 +422,43 @@ const Backup = {
     return { older: reasons.length > 0, reasons };
   },
 
+  // 現在あるのに、置き換え後の内容に無い v9 の記録の件数（id と createdAt の両方で照合。id は削除後に再利用されるため）。
+  // 中身の編集だけが巻き戻る場合は検出しない
+  lostRecords(incoming, current) {
+    const out = {};
+    const keyOf = (r) => `${r.id}|${r.createdAt}`;
+    for (const k of this.V9_LISTS) {
+      const cur = current && Array.isArray(current[k]) ? current[k].filter((r) => this._isObj(r)) : [];
+      const inc = new Set((incoming && Array.isArray(incoming[k]) ? incoming[k] : []).filter((r) => this._isObj(r)).map(keyOf));
+      out[k] = cur.filter((r) => !inc.has(keyOf(r))).length;
+    }
+    return out;
+  },
+
+  // 「復元前のデータに戻す」で、今の画面から外れる v9 の記録の件数。読めなければ null
+  preRestoreLoss() {
+    try {
+      const pre = JSON.parse(localStorage.getItem(this.PRE_RESTORE_KEY));
+      const cur = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      if (!this._isObj(pre) || !this._isObj(cur)) return null;
+      return this.lostRecords(pre, cur);
+    } catch (_) {
+      return null;
+    }
+  },
+
   summarize(candidate, currentState, fileVersion) {
     const dates = this._weightRecords(candidate).map((r) => r.date).sort();
     const representative = {
       incoming: this._representative(candidate),
       current: currentState ? this._representative(currentState) : null,
     };
+    const freshness = this._freshness(representative.incoming, representative.current);
+    const lost = this.lostRecords(candidate, currentState);
+    for (const k of this.V9_LISTS) {
+      if (lost[k] > 0) freshness.reasons.push(`現在ある${this.LIST_LABELS[k]}のうち${lost[k]}件が、バックアップにありません。`);
+    }
+    freshness.older = freshness.reasons.length > 0;
     return {
       fileVersion,
       currentVersion: SCHEMA_VERSION,
@@ -415,7 +469,7 @@ const Backup = {
       compositionDays: { incoming: this._compositionDays(candidate), current: currentState ? this._compositionDays(currentState) : null },
       range: dates.length > 0 ? { from: dates[0], to: dates[dates.length - 1] } : null,
       representative,
-      freshness: this._freshness(representative.incoming, representative.current),
+      freshness,
     };
   },
 
@@ -695,6 +749,9 @@ const Backup = {
     });
     if (scheduledCount > 1) warn("未投与の予定が複数あります（最も早いものを使います）");
 
+    // 排便・宣言・プラセンタ（v9）
+    this._validateV9(s, { err, warn, str, date, time, ts, intId, oneOf, isObj, list, uniqueIds });
+
     // 在庫の記録（v8）: 薬剤名・注文と入庫・調整・費用
     this._validateStock(s, { err, warn, str, date, dateOrNull, tsOrNull, num, intId, oneOf, isObj, list, uniqueIds, doseOptions });
 
@@ -786,6 +843,79 @@ const Backup = {
     }
 
     return { errors, warnings };
+  },
+
+  // 排便・宣言・プラセンタの検証。記録内の知らない項目は拒否しない（任意の項目を後から足せるようにするため）
+  _validateV9(s, v) {
+    const { err, warn, str, date, time, ts, intId, oneOf, isObj, list, uniqueIds } = v;
+    const nul = (x) => (x === undefined ? null : x);
+    const stamps = (e, p, keys) => {
+      for (const k of keys) if (!ts(e[k])) err(`${p}.${k} が不正です`);
+    };
+    const common = (e, p) => {
+      if (!date(e.date)) err(`${p}.date が日付ではありません`);
+      if (!time(nul(e.time))) err(`${p}.time が時刻(HH:MM)ではありません`);
+      if (!str(e.memo, this.LIMITS.text)) err(`${p}.memo が不正です`);
+      stamps(e, p, ["createdAt", "updatedAt"]);
+    };
+
+    const bowel = list("bowelEntries");
+    uniqueIds("bowelEntries", bowel, true);
+    bowel.forEach((e, i) => {
+      if (!isObj(e)) return;
+      const p = `bowelEntries[${i}]`;
+      common(e, p);
+      if (!oneOf(e.kind, BOWEL_KINDS)) err(`${p}.kind が不正です`);
+      if (!(nul(e.residual) === null || typeof e.residual === "boolean")) err(`${p}.residual が不正です`);
+    });
+
+    const marks = list("dayMarks");
+    uniqueIds("dayMarks", marks, true);
+    marks.forEach((e, i) => {
+      if (!isObj(e)) return;
+      const p = `dayMarks[${i}]`;
+      if (!date(e.date)) err(`${p}.date が日付ではありません`);
+      stamps(e, p, ["createdAt"]);
+      // 知らない種類は、書式が正しければ警告にとどめて保持する（後の版で増えた宣言）
+      if (typeof e.type !== "string" || !/^[A-Za-z]{1,32}$/.test(e.type)) err(`${p}.type が不正です`);
+      else if (!oneOf(e.type, DAY_MARK_TYPES)) warn(`${p} の種類(${e.type})はこのアプリの選択肢にありません`);
+    });
+
+    const placenta = list("placentaEntries");
+    uniqueIds("placentaEntries", placenta, true);
+    const externalKeys = new Set();
+    placenta.forEach((e, i) => {
+      if (!isObj(e)) return;
+      const p = `placentaEntries[${i}]`;
+      common(e, p);
+      if (!str(e.productName, this.LIMITS.name) || e.productName === "") err(`${p}.productName が不正です`);
+      if (!(Number.isInteger(e.ampoules) && e.ampoules >= 1 && e.ampoules <= PLACENTA_MAX_AMPOULES)) err(`${p}.ampoules が不正です`);
+      if (!oneOf(e.source, PLACENTA_SOURCES)) err(`${p}.source が不正です`);
+      const key = nul(e.externalKey);
+      if (key === null) return;
+      if (typeof key !== "string" || !/^[A-Za-z0-9:._-]{1,128}$/.test(key)) err(`${p}.externalKey が不正です`);
+      else if (externalKeys.has(key)) err(`${p}.externalKey が重複しています`);
+      else externalKeys.add(key);
+    });
+    this._mergeDayMarks(s, warn);
+  },
+
+  // 同じ日・同じ種類の宣言は1件にまとめる（状態は有無で決まるので、重複で復元全体を止めない）。
+  // createdAt が最も古いもの（同じなら id が小さいもの）を残す
+  _mergeDayMarks(s, warn) {
+    if (!Array.isArray(s.dayMarks) || !s.dayMarks.every((e) => this._isObj(e))) return;
+    const kept = new Map();
+    // 表記（ミリ秒の有無など）が混ざっても順序が狂わないよう、時刻として比べる（読めない値は後ろ）
+    const time = (e) => Date.parse(e.createdAt) || Infinity;
+    const older = (a, b) => (time(a) !== time(b) ? time(a) < time(b) : a.id < b.id);
+    for (const e of s.dayMarks) {
+      const k = `${e.date}|${e.type}`;
+      if (!kept.has(k) || older(e, kept.get(k))) kept.set(k, e);
+    }
+    if (kept.size === s.dayMarks.length) return;
+    warn(`同じ日の同じ宣言が重複していたため、1件にまとめました（${s.dayMarks.length - kept.size}件）`);
+    const keep = new Set(kept.values());
+    s.dayMarks = s.dayMarks.filter((e) => keep.has(e));
   },
 
   // 在庫の記録の検証。形式を変えるときは、この検証とテストを同じ変更で更新すること

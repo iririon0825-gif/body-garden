@@ -93,6 +93,9 @@ const CsvLogic = {
     stock_receipts: "在庫の入庫",
     stock_charges: "在庫の費用明細",
     stock_adjustments: "在庫の調整",
+    bowel: "排便",
+    day_marks: "「なし」の宣言",
+    placenta: "プラセンタ",
     export_info: "書き出し情報",
   },
 
@@ -385,6 +388,56 @@ const CsvLogic = {
     return { headers, rows };
   },
 
+  // ---- v9: 排便・宣言・プラセンタ ----
+  _byDate(list) {
+    return list.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.time || "").localeCompare(String(b.time || "")) || (a.id || 0) - (b.id || 0));
+  },
+  _BOWEL_KIND_LABEL: { normal: "あり", hard: "硬便", diarrhea: "下痢" },
+  buildBowel(state) {
+    const headers = ["ID", "日付", "時刻", "種類", "残便感", "メモ", "記録日時", "更新日時"];
+    const rows = this._byDate(this._list(state.bowelEntries)).map((e) => [
+      e.id,
+      e.date,
+      e.time || null,
+      this._BOWEL_KIND_LABEL[e.kind] || e.kind || "",
+      e.residual === true ? "あり" : e.residual === false ? "なし" : "", // 未入力は空欄
+      e.memo || "",
+      this._localTs(e.createdAt),
+      this._localTs(e.updatedAt),
+    ]);
+    return { headers, rows };
+  },
+
+  _DAY_MARK_LABEL: { noBowel: "排便なし", noProteinSupplement: "補給なし" },
+  // 実績がある日の宣言は、残っていても無効（画面の状態と同じ規則）。知らない種類は判定しない
+  _markStatus(state, mark) {
+    const has = (list, test) => this._list(list).some((e) => e.date === mark.date && test(e));
+    if (mark.type === "noBowel") return has(state.bowelEntries, () => true) ? "実績により無効" : "有効";
+    if (mark.type === "noProteinSupplement") return has(state.proteinEntries, (e) => e.sourceType === "whey" || e.sourceType === "food") ? "実績により無効" : "有効";
+    return "";
+  },
+  buildDayMarks(state) {
+    const headers = ["ID", "日付", "宣言", "有効／無効", "記録日時"];
+    const rows = this._byDate(this._list(state.dayMarks)).map((m) => [m.id, m.date, this._DAY_MARK_LABEL[m.type] || m.type || "", this._markStatus(state, m), this._localTs(m.createdAt)]);
+    return { headers, rows };
+  },
+
+  buildPlacenta(state) {
+    const headers = ["ID", "日付", "時刻", "製剤名", "アンプル数_A", "メモ", "入力元", "記録日時", "更新日時"];
+    const rows = this._byDate(this._list(state.placentaEntries)).map((e) => [
+      e.id,
+      e.date,
+      e.time || null,
+      e.productName || "",
+      e.ampoules,
+      e.memo || "",
+      e.source === "import" ? "取り込み" : "アプリ",
+      this._localTs(e.createdAt),
+      this._localTs(e.updatedAt),
+    ]);
+    return { headers, rows };
+  },
+
   buildExportInfo(state, now = new Date()) {
     const weight = this._weightRecords(state);
     const comp = this._compositionRecords(state);
@@ -421,6 +474,9 @@ const CsvLogic = {
       ["injections 投与済みのうち実施日なし（旧データ）", administeredNoDate],
       ["conditions 件数", (state.conditionEntries || []).length],
       ["cycles 件数", (state.cycleEntries || []).length],
+      ["bowel 件数", this._list(state.bowelEntries).length],
+      ["day_marks 件数", this._list(state.dayMarks).length],
+      ["placenta 件数", this._list(state.placentaEntries).length],
       ["身長_cm", state.profile ? state.profile.heightCm : null],
       ["在庫_初期本数", initial],
       ["在庫_数える本数", counts],
@@ -466,6 +522,9 @@ const CsvLogic = {
       { sheet: "stock_receipts", ...this.buildStockReceipts(state) },
       { sheet: "stock_charges", ...this.buildStockCharges(state) },
       { sheet: "stock_adjustments", ...this.buildStockAdjustments(state) },
+      { sheet: "bowel", ...this.buildBowel(state) },
+      { sheet: "day_marks", ...this.buildDayMarks(state) },
+      { sheet: "placenta", ...this.buildPlacenta(state) },
       { sheet: "export_info", ...info },
     ];
   },

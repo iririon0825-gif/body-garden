@@ -43,7 +43,7 @@ test("復元に失敗しても、以前の退避の世代は変わらない", ()
 
 test("復元・戻す: 保存済みのデータが新しい版なら上書きしない", () => {
   const env = loadEnv();
-  const newer = JSON.stringify({ schemaVersion: 9, future: true });
+  const newer = JSON.stringify({ schemaVersion: env.get("SCHEMA_VERSION") + 1, future: true });
   env.ls.setItem(env.STORAGE_KEY, newer);
   env.ls.setCalls.length = 0;
   assert.equal(env.Backup.applyRestore(sampleState(env)).code, "NEWER_STORED");
@@ -59,7 +59,7 @@ test("復元後の保存データは schemaVersion が先頭の項目になる",
   const s = sampleState(env);
   const reordered = { profile: s.profile, ...s }; // 先頭が schemaVersion でない形
   assert.equal(env.Backup.applyRestore(reordered).ok, true);
-  assert.match(env.ls.getItem(env.STORAGE_KEY), /^\{"schemaVersion":8,/);
+  assert.match(env.ls.getItem(env.STORAGE_KEY), /^\{"schemaVersion":9,/);
 });
 
 // ============ ストレージの安全策 ============
@@ -71,7 +71,7 @@ test("読み込み: 壊れたデータの退避に失敗したら、初期状態
   const s = env.Storage.load();
   assert.equal(env.Storage.readOnly, true);
   assert.equal(env.Storage.readOnlyReason, "corruptBackupFailed");
-  assert.equal(s.schemaVersion, 8, "メモリ上の初期状態で起動できる");
+  assert.equal(s.schemaVersion, 9, "メモリ上の初期状態で起動できる");
   assert.equal(env.ls.getItem(env.STORAGE_KEY), "{壊れている", "元のデータは消されない");
 });
 
@@ -82,7 +82,7 @@ test("保存の失敗・新しい版の検出は、画面側へ通知される",
   env.ls.failSetKeys.add(env.STORAGE_KEY);
   assert.equal(env.Storage.save(sampleState(env)), false);
   env.ls.failSetKeys.clear();
-  env.ls.setItem(env.STORAGE_KEY, JSON.stringify({ schemaVersion: 9 }));
+  env.ls.setItem(env.STORAGE_KEY, JSON.stringify({ schemaVersion: env.get("SCHEMA_VERSION") + 1 }));
   assert.equal(env.Storage.save(sampleState(env)), false);
   assert.deepEqual(clone(seen), ["saveFailed", "newerSchema"]);
 });
@@ -164,9 +164,9 @@ test("__proto__ を含むファイルでも、プロトタイプは汚染され�
 
 test("wrapRaw: 生データを、将来のアプリが読める包みに入れる／壊れた生データはそのまま", () => {
   const env = loadEnv();
-  const wrapped = JSON.parse(env.Backup.wrapRaw(JSON.stringify({ schemaVersion: 9, injections: [{ id: 1 }] }), new Date("2026-10-01T00:00:00Z")));
+  const wrapped = JSON.parse(env.Backup.wrapRaw(JSON.stringify({ schemaVersion: env.get("SCHEMA_VERSION") + 1, injections: [{ id: 1 }] }), new Date("2026-10-01T00:00:00Z")));
   assert.equal(wrapped.app, "body-garden");
-  assert.equal(wrapped.schemaVersion, 9);
+  assert.equal(wrapped.schemaVersion, env.get("SCHEMA_VERSION") + 1);
   assert.equal(wrapped.counts.injections, 1);
   assert.equal(env.Backup.wrapRaw("{壊れている"), "{壊れている");
 });
