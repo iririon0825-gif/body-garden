@@ -84,7 +84,7 @@ const PROTECTED = {
   "js/stock-logic.js": "60a8a50c793e2e594397e6a00fffc2f7706f649224a61ced6f81d0767a796e6b",
   "js/injection-logic.js": "107efc42910dadc5ddcefaeca775dc7f9b9252d93a92dc5313bfc5281ba08442",
   "js/storage.js": "97b294e64619bae26c2c0b9231cbbef37dd23eb3b93a96f9530241f6d5a37973", // v36.0（schema 9。承認済み）
-  "js/backup.js": "eb4a8247ef611ee431789e3b81e0aaedf4dd706b5df19e12245857c4b5c25c05", // v36.0（schema 9。承認済み）
+  "js/backup.js": "bb165c6d5254df357cbe65438fb8c3fcdbe0f712f37c3fc037e48ee66125ef32", // v36.1.2（取り込み記録の任意項目 legacyCycle の検証を足した。schema 9 のまま）
   "js/data.js": "90d729ec46f9e9a67fb61f760c4c9e2eb2c020875863d8b3d6840af86e722edc", // v36.0（schema 9。承認済み）
   "js/sheets-sync.js": "cf4c60ef06e96652e34af7e6545e264bd0268aefc9a456b2d3706f0e35883c35", // v35.4（同期の上書き保護。承認済み）
   "js/ui-sheets-sync.js": "b3a0eed848b84e69f60f249e3788150926c1fe5f1cf72ee38ab469a016ccc0d3", // v36.0（schema 9。承認済み）
@@ -126,11 +126,11 @@ test("schema は 9（v36.0）、バックアップ形式は 1 のまま。新し
 
 // ---------- 版番号の整合・読み込み ----------
 
-test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.1.1 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
+test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.1.2 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
   const html = read("index.html");
-  assert.match(html, /<meta name="app-version" content="36\.1\.1"/);
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.1\.1";/);
-  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.1\.1";/);
+  assert.match(html, /<meta name="app-version" content="36\.1\.2"/);
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.1\.2";/);
+  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.1\.2";/);
   for (const f of ["done-logic", "ui-done", "ui-cycle-home", "ui-injection-done"]) assert.equal([...html.matchAll(new RegExp(`js/${f}\\.js\\?t=\\d+`, "g"))].length, 1, f);
   // 読み込み順：どれも実行時に参照するだけ（読み込み時に呼ばない）ので、app.js より前に揃っていればよい
   const pos = (f) => html.indexOf(`js/${f}.js`);

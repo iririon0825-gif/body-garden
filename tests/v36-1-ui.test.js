@@ -28,7 +28,7 @@ function makeRoot() {
     get: () => html,
     set: (v) => {
       html = v;
-      elements = [...v.matchAll(/<(button|details|input|select|p)\b([^>]*)>/g)].map((m) => {
+      elements = [...v.matchAll(/<(button|details|input|select|textarea|p)\b([^>]*)>/g)].map((m) => {
         const [whole, tag, raw] = m;
         const attrs = {};
         for (const [, k, val] of raw.replace(/\saria-label="[^"]*"/g, "").matchAll(/([a-z][a-z-]*)(?:="([^"]*)")?/g)) attrs[k] = val === undefined ? "" : val;
@@ -38,6 +38,10 @@ function makeRoot() {
         if (tag === "select") {
           const body = v.slice(m.index + whole.length, v.indexOf("</select>", m.index));
           value = (body.match(/<option value="([^"]*)" selected/) || [, ""])[1];
+        }
+        if (tag === "textarea") {
+          const from = m.index + whole.length;
+          value = v.slice(from, v.indexOf("</textarea>", from)).replace(/^\n/, "");
         }
         return {
           attrs,
@@ -295,7 +299,7 @@ test("プラセンタの画面は注射・在庫を読み書きせず、直接�
   const code = read("js/ui-placenta.js").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
   assert.doesNotMatch(code, /injection|stock|InjectionLogic|StockLogic|localStorage|STORAGE_KEY|\.setItem\(/i);
   const html = read("index.html");
-  assert.equal([...html.matchAll(/js\/ui-placenta\.js\?t=1/g)].length, 1);
+  assert.equal([...html.matchAll(/js\/ui-placenta\.js\?t=2/g)].length, 1);
   assert.match(html, /<div id="placenta-root"><\/div>/);
   assert.match(read("js/ui-highlight.js"), /"placenta-root"/);
 });
@@ -542,3 +546,81 @@ test("v36.1.1: HOME の主ボタン（月経・プラセンタ・プロテイン
   assert.match(rule, /color: #fff;/);
   assert.match(rule, /border-radius: 999px;/);
 });
+
+// ---------- v36.1.2: 過去の記録の取り込み画面（ダミー） ----------
+
+const CSV = ["日付,本数(A),周期Day,フェーズ,メモ", "2025-09-05,2,,unknown,", "2025-09-19,3,5,menstrual,", "2026-12-14,2,3,menstrual,", "2026-02-30,2,,unknown,"].join("\r\n");
+
+function openImport(x, text = CSV) {
+  x.renderRecords();
+  x.records.querySelectorAll("[data-placenta-import]")[0].click();
+  x.modal.byId("placenta-csv-text").value = text;
+  x.modal.byId("placenta-csv-next").click();
+}
+const chooseName = (x, v) => x.modal.byId("placenta-import-name").set(v);
+
+test("取り込み画面: 確認するまで保存せず、薬剤名を選ぶまで押せない。二度押ししても1回だけ入り、内訳を出す", () => {
+  const x = setup({ entries: [{ date: "2026-12-14", ampoules: 2 }] });
+  const before = others(x.s);
+  openImport(x);
+  assert.equal(x.stored().placentaEntries.length, 1, "確認画面を出しただけでは保存しない");
+  const ok = x.modal.byId("placenta-import-ok");
+  assert.equal(ok.disabled, true);
+  chooseName(x, "__other");
+  assert.equal(ok.disabled, true, "その他が空なら押せない");
+  chooseName(x, "ラエンネック");
+  assert.equal(ok.disabled, false);
+  assert.equal(ok.textContent, "2件・5A を取り込む");
+  ok.click();
+  const result = x.modal.innerHTML.replace(/<[^>]+>/g, " ");
+  ok.click();
+  assert.equal(x.s.placentaEntries.length, 3);
+  assert.match(result, /追加：2件・5A/);
+  assert.match(result, /CSV：4件・9A/);
+  assert.match(result, /取り込み済み 0件／同じ日で選ばなかった 1件／取り込めない 1件/);
+  assert.deepEqual(others(x.s), before);
+});
+
+test("取り込み画面: 同じ日の行は、チェックした行だけが追加される", () => {
+  const x = setup({ entries: [{ date: "2026-12-14", ampoules: 2 }] });
+  openImport(x);
+  chooseName(x, "ラエンネック");
+  const box = x.modal.byId("placenta-same-0");
+  box.checked = true;
+  box.handlers.change();
+  assert.equal(x.modal.byId("placenta-import-ok").textContent, "3件・7A を取り込む");
+  x.modal.byId("placenta-import-ok").click();
+  assert.equal(x.s.placentaEntries.length, 4);
+});
+
+test("取り込み画面: 表示のあとで同じ日の記録が増えたら、何も追加せず知らせる。形式違いは確認画面に進まない", () => {
+  const x = setup();
+  openImport(x);
+  chooseName(x, "ラエンネック");
+  x.s.placentaEntries = [{ id: 1, date: "2025-09-05", time: null, productName: "ラエンネック", ampoules: 2, memo: "", source: "app", externalKey: null, createdAt: "2026-12-21T00:00:00.000Z", updatedAt: "2026-12-21T00:00:00.000Z" }];
+  x.modal.byId("placenta-import-ok").click();
+  assert.equal(x.s.placentaEntries.length, 1);
+  assert.match(x.modal.byId("placenta-import-error").textContent, /内容が変わりました/);
+  openImport(x, "a,b\n1,2");
+  assert.equal(x.modal.byId("placenta-import-ok"), null);
+  assert.match(x.modal.byId("placenta-csv-error").textContent, /対応していない形式/);
+});
+
+test("取り込み: 保存できない状態では開けない。取り消しの保存に失敗したら記録は残る", () => {
+  const x = setup();
+  openImport(x);
+  chooseName(x, "ラエンネック");
+  x.modal.byId("placenta-import-ok").click();
+  const count = x.s.placentaEntries.length;
+  x.renderRecords();
+  x.records.querySelectorAll("[data-placenta-unimport]")[0].click();
+  x.env.ls.failAllSet = true;
+  x.modal.byId("placenta-unimport-ok").click();
+  assert.equal(x.s.placentaEntries.length, count);
+  x.env.ls.failAllSet = false;
+  x.env.get("Storage").readOnly = true;
+  x.renderRecords();
+  assert.equal(x.records.querySelectorAll("[data-placenta-import]")[0].disabled, true);
+  assert.equal(x.records.querySelectorAll("[data-placenta-unimport]").length, 0);
+});
+

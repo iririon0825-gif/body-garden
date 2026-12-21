@@ -891,6 +891,9 @@ const Backup = {
       if (!str(e.productName, this.LIMITS.name) || e.productName === "") err(`${p}.productName が不正です`);
       if (!(Number.isInteger(e.ampoules) && e.ampoules >= 1 && e.ampoules <= PLACENTA_MAX_AMPOULES)) err(`${p}.ampoules が不正です`);
       if (!oneOf(e.source, PLACENTA_SOURCES)) err(`${p}.source が不正です`);
+      // v36.1.2: 旧ツールから取り込んだ記録の、周期の参考値（任意）
+      const c = e.legacyCycle;
+      if (c !== undefined && !(isObj(c) && (c.day === null || (Number.isInteger(c.day) && c.day >= 0 && c.day <= 999)) && typeof c.phase === "string" && c.phase.length <= 32)) err(`${p}.legacyCycle が不正です`);
       const key = nul(e.externalKey);
       if (key === null) return;
       if (typeof key !== "string" || !/^[A-Za-z0-9:._-]{1,128}$/.test(key)) err(`${p}.externalKey が不正です`);

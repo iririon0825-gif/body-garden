@@ -162,7 +162,8 @@ const PlacentaUI = {
       <label class="form-field"><span>時刻（任意）</span><input type="time" id="placenta-time" value="${escapeHtml(init.time)}" /></label>
       <label class="form-field"><span>製剤名</span><input type="text" id="placenta-name" maxlength="${PlacentaLogic.NAME_MAX}" value="${escapeHtml(init.productName)}" /></label>
       <label class="form-field"><span>投与量（A）</span><select id="placenta-ampoules">${options.join("")}</select></label>
-      <label class="form-field"><span>メモ（任意）</span><input type="text" id="placenta-memo" maxlength="${RecordLogic.MEMO_MAX}" value="${escapeHtml(init.memo)}" /></label>
+      <label class="form-field"><span>メモ（任意）</span><textarea id="placenta-memo" rows="2" maxlength="${RecordLogic.MEMO_MAX}">
+${escapeHtml(init.memo)}</textarea></label>
       <p class="form-error" id="placenta-error" role="alert" hidden></p>
       <div class="modal-actions">
         <button class="btn-secondary" data-modal-action="close-generic">キャンセル</button>
@@ -295,17 +296,27 @@ const PlacentaUI = {
       .join("");
     const now = this.monthSummary(state, this._today().slice(0, 7));
     const writable = !Storage.readOnly;
+    const batches = PlacentaLogic.importBatches(state)
+      .map((b) => {
+        const kept = b.count - b.removable;
+        return `<div class="placenta-batch">
+          <p class="cond-note">${escapeHtml(this._stamp(b.createdAt))} に取り込んだ記録：${b.count}件・${b.ampoules}A${kept ? `（直した${kept}件は、取り消しの対象外です）` : ""}</p>
+          ${b.removable && writable ? `<button type="button" class="btn-text" data-placenta-unimport="${escapeHtml(b.createdAt)}">この取り込みを取り消す</button>` : ""}
+        </div>`;
+      })
+      .join("");
     return `
       <section class="card placenta-records" id="placenta-section">
         <p class="card-title">${UI.lineIcon("ampoule")}プラセンタ</p>
         <p class="cond-note">今月：${now.count}回・計${now.ampoules}A</p>
         ${this._recordsMsg ? `<p class="cond-msg" role="status">${escapeHtml(this._recordsMsg)}</p>` : ""}
         ${writable ? "" : `<p class="cond-note">いまは変更を保存できません（画面上部の案内を確認してください）。</p>`}
-        <div class="cond-actions"><button type="button" class="btn-secondary" data-placenta-add${writable ? "" : " disabled"}>記録を追加</button></div>
+        <div class="cond-actions"><button type="button" class="btn-secondary" data-placenta-add${writable ? "" : " disabled"}>記録を追加</button><button type="button" class="btn-text" data-placenta-import${writable ? "" : " disabled"}>過去の記録を取り込む</button></div>
         <details class="bowel-details" data-placenta-open${this._open ? " open" : ""}>
           <summary>これまでの記録を見る・直す</summary>
           ${months.size ? history : `<p class="cond-note">まだ記録がありません。</p>`}
         </details>
+        ${batches}
       </section>`;
   },
 
@@ -313,6 +324,8 @@ const PlacentaUI = {
     const click = (sel, fn) => root.querySelectorAll(sel).forEach((b) => b.addEventListener("click", () => fn(b)));
     root.querySelectorAll("[data-placenta-open]").forEach((d) => d.addEventListener("toggle", () => (this._open = d.open)));
     click("[data-placenta-add]", () => this._openSheet(state, null));
+    click("[data-placenta-import]", () => this._openImport(state));
+    click("[data-placenta-unimport]", (b) => this._confirmUnimport(state, b.dataset.placentaUnimport));
     click("[data-placenta-edit]", (b) => {
       const e = this._byRef(state, { id: b.dataset.placentaEdit, created: b.dataset.created });
       if (e) this._openSheet(state, e);
@@ -336,6 +349,149 @@ const PlacentaUI = {
       UI.hideModal();
       const r = PlacentaLogic.remove(state, source);
       this._recordsMsg = r.ok ? `${this._md(r.entry.date)} の記録を取り消しました。` : r.message;
+      this.renderRecords(state);
+    });
+  },
+
+  // ============ 過去の記録の取り込み（旧「素肌美チェック記録」の CSV） ============
+
+  _stamp(iso) {
+    const d = new Date(iso);
+    const p = (n) => String(n).padStart(2, "0");
+    return Number.isNaN(d.getTime()) ? String(iso) : `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  },
+
+  _openImport(state) {
+    if (Storage.readOnly) return;
+    UI.showModal(`
+      <p class="modal-title">過去の記録を取り込む</p>
+      <p class="modal-body">旧「素肌美チェック記録」から書き出したCSVを選ぶか、中身を貼り付けてください。次の画面で確認するまで、何も保存しません。</p>
+      <label class="form-field"><span>CSVファイル</span><input type="file" id="placenta-csv-file" accept=".csv,text/csv,text/plain" /></label>
+      <label class="form-field"><span>または貼り付け</span><textarea id="placenta-csv-text" rows="4"></textarea></label>
+      <p class="form-error" id="placenta-csv-error" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button class="btn-secondary" data-modal-action="close-generic">キャンセル</button>
+        <button class="btn-primary" id="placenta-csv-next">内容を確認</button>
+      </div>`);
+    const el = (id) => document.getElementById(id);
+    const fail = (message) => {
+      el("placenta-csv-error").textContent = message;
+      el("placenta-csv-error").hidden = false;
+    };
+    el("placenta-csv-file").addEventListener("change", async () => {
+      const file = el("placenta-csv-file").files && el("placenta-csv-file").files[0];
+      if (!file) return;
+      const next = el("placenta-csv-next");
+      next.disabled = true;
+      try {
+        el("placenta-csv-text").value = await file.text();
+        next.disabled = false;
+      } catch (e) {
+        next.disabled = false;
+        fail("ファイルを読めませんでした。中身を貼り付けてください。");
+      }
+    });
+    el("placenta-csv-next").addEventListener("click", () => {
+      const parsed = PlacentaLogic.parseCsv(el("placenta-csv-text").value);
+      if (!parsed.ok) return fail(parsed.message);
+      this._previewImport(state, parsed.rows);
+    });
+  },
+
+  _previewImport(state, rows) {
+    const list = PlacentaLogic.classify(state, rows, this._now());
+    const sum = PlacentaLogic.csvSummary(rows);
+    const current = PlacentaLogic.totals(state);
+    const of = (status) => list.filter((c) => c.status === status);
+    const fresh = of("new");
+    const same = of("sameDay");
+    const invalid = of("invalid");
+    const imported = of("imported");
+    const ymd = (d) => (d ? d.replace(/-/g, "/") : "—");
+    const existing = PlacentaLogic.entries(state);
+    const names = [...new Set([PLACENTA_DEFAULT_PRODUCT_NAME, ...existing.map((e) => e.productName)])];
+    const table = sum.months.map((m) => `<tr><td>${escapeHtml(m.month.replace("-", "/"))}</td><td>${m.count}</td><td>${m.ampoules}</td></tr>`).join("");
+    const sameList = same
+      .map((c, i) => {
+        const had = existing.filter((e) => e.date === c.row.date).map((e) => `${e.productName} ${e.ampoules}A`).join("、");
+        return `<label class="form-field-inline"><input type="checkbox" id="placenta-same-${i}" /><span>${escapeHtml(ymd(c.row.date))} ${escapeHtml(c.row.ampoules)}A を追加する（記録済み：${escapeHtml(had)}）</span></label>`;
+      })
+      .join("");
+    const invalidList = invalid.map((c) => `<li>${c.row.line}件目 ${escapeHtml(c.row.date)}：${escapeHtml(c.problem)}</li>`).join("");
+    UI.showModal(`
+      <p class="modal-title">取り込む内容の確認</p>
+      <p class="modal-body">CSV：${sum.count}件・${sum.ampoules}A（${escapeHtml(ymd(sum.from))}〜${escapeHtml(ymd(sum.to))}）</p>
+      <table class="placenta-month"><tr><th>月</th><th>回数</th><th>合計A</th></tr>${table}<tr><th>合計</th><th>${sum.count}</th><th>${sum.ampoules}</th></tr></table>
+      <p class="cond-note">新しく取り込める ${fresh.length}件／取り込み済み ${imported.length}件／同じ日の記録あり ${same.length}件／取り込めない ${invalid.length}件</p>
+      <p class="cond-note">周期の情報：あり ${sum.cycleKnown}件・なし ${sum.count - sum.cycleKnown}件（参考として保存します。月経の記録は変えません）</p>
+      ${same.length ? `<p class="cond-note">同じ日の記録がある分は、選んだものだけを追加します。</p>${sameList}` : ""}
+      ${invalid.length ? `<p class="cond-note">取り込めない分（必要なら「記録を追加」で入力してください）</p><ul class="placenta-invalid">${invalidList}</ul>` : ""}
+      <label class="form-field"><span>薬剤名（旧記録にはありません）</span><select id="placenta-import-name"><option value="" selected>選んでください</option>${names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("")}<option value="__other">その他（入力する）</option></select></label>
+      <input type="text" id="placenta-import-other" class="placenta-other" maxlength="${PlacentaLogic.NAME_MAX}" placeholder="薬剤名を入力" aria-label="薬剤名を入力" hidden />
+      <p class="cond-note">時刻は空のまま、日付はCSVのまま取り込みます。心配な場合は、先に「設定」で「バックアップを書き出す」をしてください。</p>
+      <p class="cond-note">いまの記録：${current.count}件・${current.ampoules}A</p>
+      <p class="form-error" id="placenta-import-error" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button class="btn-secondary" data-modal-action="close-generic">やめる</button>
+        <button class="btn-primary" id="placenta-import-ok" disabled></button>
+      </div>`);
+
+    const el = (id) => document.getElementById(id);
+    const productName = () => (el("placenta-import-name").value === "__other" ? el("placenta-import-other").value : el("placenta-import-name").value).trim();
+    const selected = () => [...fresh, ...same.filter((c, i) => el(`placenta-same-${i}`).checked)];
+    const refresh = () => {
+      const picked = selected();
+      el("placenta-import-ok").textContent = `${picked.length}件・${picked.reduce((n, c) => n + c.row.ampoules, 0)}A を取り込む`;
+      el("placenta-import-ok").disabled = !picked.length || !productName();
+      el("placenta-import-other").hidden = el("placenta-import-name").value !== "__other";
+    };
+    el("placenta-import-name").addEventListener("change", refresh);
+    el("placenta-import-other").addEventListener("input", refresh);
+    same.forEach((c, i) => el(`placenta-same-${i}`).addEventListener("change", refresh));
+    refresh();
+
+    let busy = false;
+    el("placenta-import-ok").addEventListener("click", () => {
+      if (busy || el("placenta-import-ok").disabled) return;
+      busy = true;
+      const picked = selected();
+      const r = PlacentaLogic.importCsvRows(state, rows, { productName: productName(), selected: picked.map((c) => ({ key: c.row.externalKey, status: c.status })) }, this._now());
+      if (!r.ok) {
+        busy = false;
+        el("placenta-import-error").textContent = r.message;
+        el("placenta-import-error").hidden = false;
+        return;
+      }
+      this._recordsMsg = `過去の記録を${r.added}件取り込みました。`;
+      this._close(state);
+      this._showImportResult(r, sum, { imported: imported.length, sameDay: same.length + fresh.length - picked.length, invalid: invalid.length });
+    });
+  },
+
+  // CSV全体との内訳も出す（CSVの件数 ＝ 追加 ＋ 外した件数）
+  _showImportResult(r, sum, left) {
+    UI.showModal(`
+      <p class="modal-title">取り込みました</p>
+      <p class="modal-body">取り込み前：${r.before.count}件・${r.before.ampoules}A<br />取り込み後：${r.after.count}件・${r.after.ampoules}A<br />追加：${r.added}件・${r.expected.ampoules}A</p>
+      <p class="modal-body">CSV：${sum.count}件・${sum.ampoules}A<br />追加しなかった分：取り込み済み ${left.imported}件／同じ日で選ばなかった ${left.sameDay}件／取り込めない ${left.invalid}件</p>
+      <p class="cond-note">${r.matched ? "記録の増えた件数と合計Aは、追加した分と一致しています。" : "件数か合計Aが一致しません。「この取り込みを取り消す」で戻してください。"}</p>
+      <div class="modal-actions"><button class="btn-primary" data-modal-action="close-generic">閉じる</button></div>`);
+  },
+
+  _confirmUnimport(state, createdAt) {
+    const batch = PlacentaLogic.importBatches(state).find((b) => b.createdAt === createdAt);
+    if (!batch || !batch.removable) return this.renderRecords(state);
+    UI.showModal(`
+      <p class="modal-title">この取り込みを取り消します</p>
+      <p class="modal-body">${escapeHtml(this._stamp(createdAt))} に取り込んだ記録のうち、直していない${batch.removable}件だけが消えます。</p>
+      <div class="modal-actions">
+        <button class="btn-secondary" data-modal-action="close-generic">やめる</button>
+        <button class="btn-primary" id="placenta-unimport-ok">取り消す</button>
+      </div>`);
+    document.getElementById("placenta-unimport-ok").addEventListener("click", () => {
+      UI.hideModal();
+      const r = PlacentaLogic.removeImportBatch(state, createdAt, batch.removable);
+      this._recordsMsg = r.ok ? `取り込んだ記録を${r.removed}件取り消しました。` : r.message;
       this.renderRecords(state);
     });
   },

@@ -2402,3 +2402,12 @@ body:has([data-screen="settings"]:not([hidden])) {
 /* 小さい文字（量・回数）は白のままだと読みにくいので、級数を上げ、文字の縁に濃い影を置く。色と形は変えない */
 [data-screen="home"] .home-lower .protein-card button.protein-main { text-shadow: 0 0 2px rgba(46, 36, 104, 0.75), 0 1px 2px rgba(46, 36, 104, 0.6); }
 [data-screen="home"] .home-lower .protein-main-sub { font-size: 0.74rem; font-weight: 700; }
+
+/* ============ v36.1.2: プラセンタの過去の記録の取り込み ============ */
+.modal-card .form-field textarea { font-family: var(--font-body); font-size: 1rem; padding: 8px 10px; border-radius: var(--radius-md); border: 1px solid var(--card-border); background: rgba(255, 255, 255, 0.6); max-width: 100%; min-width: 0; resize: vertical; }
+.placenta-month { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin: 0 0 10px; font-variant-numeric: tabular-nums; }
+.placenta-month th, .placenta-month td { padding: 2px 6px; text-align: right; }
+.placenta-month th:first-child, .placenta-month td:first-child { text-align: left; }
+.placenta-invalid { font-size: 0.78rem; margin: 0 0 10px; padding-left: 18px; overflow-wrap: anywhere; }
+.placenta-other { width: 100%; box-sizing: border-box; font-family: var(--font-body); font-size: 1rem; padding: 8px 10px; margin-bottom: 8px; border-radius: var(--radius-md); border: 1px solid var(--card-border); }
+.placenta-records .placenta-batch button { min-height: 44px; }
