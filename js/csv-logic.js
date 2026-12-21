@@ -411,10 +411,8 @@ const CsvLogic = {
   _DAY_MARK_LABEL: { noBowel: "排便なし", noProteinSupplement: "補給なし" },
   // 実績がある日の宣言は、残っていても無効（画面の状態と同じ規則）。知らない種類は判定しない
   _markStatus(state, mark) {
-    const has = (list, test) => this._list(list).some((e) => e.date === mark.date && test(e));
-    if (mark.type === "noBowel") return has(state.bowelEntries, () => true) ? "実績により無効" : "有効";
-    if (mark.type === "noProteinSupplement") return has(state.proteinEntries, (e) => e.sourceType === "whey" || e.sourceType === "food") ? "実績により無効" : "有効";
-    return "";
+    if (!DAY_MARK_TYPES.includes(mark.type)) return "";
+    return DayMarkLogic.isEffective(state, mark) ? "有効" : "実績により無効";
   },
   buildDayMarks(state) {
     const headers = ["ID", "日付", "宣言", "有効／無効", "記録日時"];
