@@ -936,3 +936,162 @@ test("往復: v36.3 が書いた schema 9 のバックアップ（件数欄あ�
   assert.equal(env.Backup.applyRestore(r.state).ok, true);
   assert.deepEqual(stored(env).skinEntries, []);
 });
+
+// ---------- 移行前の控え（preMigration.v9）を消さない ----------
+// 方針: 自動削除しない。移行の成功・照合・Sheets 同期・独立バックアップの確認が済むまで保持する。
+// 容量が足りないときは移行を中止する（削除による回避はしない）
+
+const PRE_KEY = "bodyGarden.state.preMigration.v9";
+
+// 本体以外のキー（消えていないことの確認用）
+function seedOthers(env) {
+  const others = {
+    "bodyGarden.state.preRestore": '{"x":1}',
+    "bodyGarden.state.preRestoreAt": "2030-01-01T00:00:00.000Z",
+    "bodyGarden.state.corrupted.1893456000000": "{壊れた控え",
+    "bodyGarden.meta.lastBackupAt": "2030-01-01T00:00:00.000Z",
+    "bodyGarden.viewPrefs": "{}",
+    "otherApp.key": "keep",
+  };
+  for (const [k, v] of Object.entries(others)) env.ls.map.set(k, v);
+  return others;
+}
+const holds = (env, others) => Object.entries(others).every(([k, v]) => env.ls.getItem(k) === v);
+
+test("控え: 容量不足で preMigration.v9 を書けない → 移行しない。本体は一文字も変わらず、他のキーも消さない", () => {
+  const env = loadEnv();
+  const raw = JSON.stringify(v9State(env));
+  env.ls.map.set(env.STORAGE_KEY, raw);
+  const others = seedOthers(env);
+  env.ls.failSetKeys.add(PRE_KEY);
+  const loaded = env.Storage.load();
+  assert.equal(env.Storage.readOnly, true);
+  assert.equal(env.Storage.readOnlyReason, "preMigrationBackupFailed");
+  assert.equal(env.ls.getItem(env.STORAGE_KEY), raw, "本体は一文字も変わらない");
+  assert.equal(JSON.parse(env.ls.getItem(env.STORAGE_KEY)).schemaVersion, 9);
+  assert.equal(env.ls.getItem(PRE_KEY), null);
+  assert.ok(holds(env, others), "削除で空きを作らない（他のキーはそのまま）");
+  assert.equal(env.ls.setCalls.filter((k) => k === env.STORAGE_KEY).length, 0, "本体へ書き込もうとしない");
+  assert.equal(loaded.schemaVersion, 10, "メモリ上だけで使う（保存しない）");
+  assert.equal(env.Storage.save(loaded), false);
+  assert.equal(env.ls.getItem(env.STORAGE_KEY), raw);
+  // 容量が空いたら、次の起動でやり直せる
+  env.ls.failSetKeys.clear();
+  env.Storage.readOnly = false;
+  env.Storage.readOnlyReason = null;
+  env.Storage.load();
+  assert.equal(env.Storage.readOnly, false);
+  assert.equal(env.ls.getItem(PRE_KEY), raw);
+  assert.equal(JSON.parse(env.ls.getItem(env.STORAGE_KEY)).schemaVersion, 10);
+});
+
+test("控え: 控えは書けたが本体の保存に失敗 → 読み取り専用（migrationSaveFailed）。本体は移行前のまま、控えは残り、次の起動でやり直せる", () => {
+  const env = loadEnv();
+  const raw = JSON.stringify(v9State(env));
+  env.ls.map.set(env.STORAGE_KEY, raw);
+  const others = seedOthers(env);
+  env.ls.failSetKeys.add(env.STORAGE_KEY);
+  env.Storage.load();
+  assert.equal(env.Storage.readOnly, true);
+  assert.equal(env.Storage.readOnlyReason, "migrationSaveFailed");
+  assert.equal(env.ls.getItem(env.STORAGE_KEY), raw, "本体は移行前のまま");
+  assert.equal(env.ls.getItem(PRE_KEY), raw, "控えは残る");
+  assert.ok(holds(env, others));
+  // 次の起動（同じ localStorage）。容量が空いたら成功し、控えは変わらない
+  env.ls.failSetKeys.clear();
+  env.Storage.readOnly = false;
+  env.Storage.readOnlyReason = null;
+  env.Storage.load();
+  assert.equal(env.Storage.readOnly, false);
+  assert.equal(JSON.parse(env.ls.getItem(env.STORAGE_KEY)).schemaVersion, 10);
+  assert.equal(env.ls.getItem(PRE_KEY), raw, "控えは一文字も変わらない");
+  // 控えが既にあるときは上書きしない（やり直しの途中で本体が変わっていても、最初の控えを守る）
+  const env2 = loadEnv();
+  const raw2 = JSON.stringify(v9State(env2));
+  env2.ls.map.set(env2.STORAGE_KEY, raw2);
+  env2.ls.map.set(PRE_KEY, "最初の控え");
+  env2.Storage.load();
+  assert.equal(env2.ls.getItem(PRE_KEY), "最初の控え");
+});
+
+test("控え: 移行成功後の通常操作（記録・保存・Sheets 同期・書き出し・復元・復元前に戻す）でも、preMigration.v9 は一文字も変わらず残る", async () => {
+  const gs = loadAppsScript();
+  const c = setupClient();
+  c.net.impl = async (_u, o) => readable(gs.post(o.body));
+  const env = c.env;
+  env.Backup._today = () => "2030-04-20";
+  const raw = JSON.stringify(v9State(env));
+  env.ls.map.set(env.STORAGE_KEY, raw);
+  const state = env.Storage.load();
+  assert.equal(env.Storage.readOnly, false);
+  assert.equal(env.ls.getItem(PRE_KEY), raw);
+  const same = () => assert.equal(env.ls.getItem(PRE_KEY), raw, "preMigration.v9 が変わった");
+  // 記録の追加・保存
+  const r = env.get("BowelLogic").add(state, { date: "2026-10-10", time: "07:30", kind: "normal" }, new Date(2026, 9, 12));
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(env.Storage.save(state), true);
+  env.get("SkinLogic").add(state, { date: "2026-10-10", total: 70 }, new Date(2026, 9, 12));
+  assert.equal(env.Storage.save(state), true);
+  same();
+  // Sheets 同期（モック）
+  assert.equal((await c.S.flush({ force: true })).confirmed, true);
+  same();
+  // 独立バックアップの書き出し
+  const file = env.Backup.serialize(state, NOW);
+  env.Backup.setLastBackupAt(new Date().toISOString());
+  same();
+  // 復元（別の内容に置き換える）→ 復元前に戻す → もう一度戻す
+  const other = clone(state);
+  other.bowelEntries = [];
+  const parsed = env.Backup.parse(env.Backup.serialize(other, NOW), state);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed));
+  assert.equal(env.Backup.applyRestore(parsed.state).ok, true);
+  same();
+  assert.equal(env.Backup.rollbackToPreRestore().ok, true);
+  same();
+  assert.equal(env.Backup.rollbackToPreRestore().ok, true);
+  same();
+  // 書き出したファイルからの復元
+  const again = env.Backup.parse(file, null);
+  assert.equal(again.ok, true);
+  assert.equal(env.Backup.applyRestore(again.state).ok, true);
+  same();
+  // 起動し直し（同じ localStorage で再度 load）
+  env.Storage.load();
+  same();
+  assert.ok(env.ls.setCalls.length > 0);
+});
+
+test("控え（静的）: js/*.js で preMigration を扱うのは storage.js の load() の作成処理だけ。削除・上書き・切り詰めの経路は無い", () => {
+  const dir = path.join(ROOT, "js");
+  const hits = [];
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js"))) {
+    fs.readFileSync(path.join(dir, f), "utf8").split("\n").forEach((line, i) => {
+      if (/preMigration/.test(line) && !line.trim().startsWith("//")) hits.push(`${f}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  const code = hits.filter((h) => !h.startsWith("storage.js:"));
+  // storage.js の作成処理（getItem が null のときだけ setItem）以外に、preMigration を removeItem / setItem の対象にしていない
+  for (const h of hits) assert.doesNotMatch(h, /removeItem|\.clear\(/, h);
+  const storage = hits.filter((h) => h.startsWith("storage.js:"));
+  assert.ok(storage.some((h) => /const backupKey = `\$\{STORAGE_KEY\}\.preMigration\.v\$\{storedVersion\}`/.test(h)));
+  assert.ok(storage.some((h) => /preMigrationBackupFailed/.test(h)));
+  // ほかのファイルは「読み取り専用の集計・文言」のみ（ui-backup.js: 容量の表示・帯の文言）
+  for (const h of code) {
+    assert.match(h.split(": ").slice(1).join(": "), /startsWith\(`\$\{STORAGE_KEY\}\.preMigration\.`\)|preMigration: 0|\["データ形式の更新前の控え"|preMigrationBackupFailed:|u\.preMigration|group = "preMigration"/, `想定外の preMigration の扱い: ${h}`);
+  }
+  // 削除する処理（removeItem・clear）は、決まったキーだけが対象
+  const src = (f) => fs.readFileSync(path.join(dir, f), "utf8");
+  const removes = [];
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js"))) {
+    src(f).split("\n").forEach((line, i) => {
+      if (/localStorage\.(removeItem|clear)\(|storage\.(removeItem|clear)\(/.test(line) && !/sessionStorage/.test(line)) removes.push(`${f}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  for (const r of removes) assert.match(r, /^(backup\.js:\d+: .*(PRE_RESTORE_KEY|PRE_RESTORE_AT_KEY|STORAGE_KEY)|sheets-sync\.js:\d+: localStorage\.removeItem\(k\))/, `削除の対象を確認: ${r}`);
+  assert.equal(removes.filter((r) => /\.clear\(/.test(r)).length, 0, "localStorage 全消去は無い");
+  // Sheets 連携が消すのは META のキーだけ（bodyGarden.meta.sheets.*）で、本体や控えの名前を含まない
+  const env = loadEnv();
+  const meta = JSON.parse(JSON.stringify(vm.runInContext(fs.readFileSync(path.join(dir, "sheets-sync.js"), "utf8") + "\nSheetsSync.META", vm.createContext({ localStorage: new FakeStorage(), console, TextEncoder, Date, JSON, Math, STORAGE_KEY: env.STORAGE_KEY, Storage: {}, Backup: {}, SCHEMA_VERSION: 10, APP_VERSION: "x", window: {}, document: {}, navigator: {} }))));
+  for (const v of Object.values(meta)) assert.ok(String(v).startsWith("bodyGarden.meta."), String(v));
+});
