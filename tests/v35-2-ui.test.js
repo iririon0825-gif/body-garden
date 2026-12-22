@@ -84,7 +84,7 @@ const PROTECTED = {
   "js/stock-logic.js": "60a8a50c793e2e594397e6a00fffc2f7706f649224a61ced6f81d0767a796e6b",
   "js/injection-logic.js": "107efc42910dadc5ddcefaeca775dc7f9b9252d93a92dc5313bfc5281ba08442",
   "js/storage.js": "d8dd1ce789092819bc0af7c5fe929969ce1e15e0b8f68e5b8a54585e04f3baa9", // v36.4（schema 10。MIGRATIONS[9]・同じ版の補完を移行後にも通す。レビュー反映）
-  "js/backup.js": "1444dfafb4fa1bfd7888d0ab4726558132cde1ed9816391d1aa869a88936606d", // v36.4（skinEntries の検証・件数欄・復元の確認。schema 10）
+  "js/backup.js": "4e2d91c5a01147f530a8349e19da7ed5fedcf4564a9472f73522fed7cf1247c7", // v36.5（cycleEntries[].source の検証を足しただけ。v36.4: skinEntries の検証・件数欄・復元の確認。schema 10）
   "js/data.js": "7c370881a74846802cc54612066253d8324c265fb85be740858de6155f0a0cf1", // v36.4（schema 10・skinEntries・肌の定数）
   "js/sheets-sync.js": "cf4c60ef06e96652e34af7e6545e264bd0268aefc9a456b2d3706f0e35883c35", // v35.4（同期の上書き保護。承認済み）
   "js/ui-sheets-sync.js": "e9b4ce1cc5742dd792e9f1832c9422995a90d5578146b59e56b2b5743e9a09e6", // v36.4（比較画面に肌の記録の行）
@@ -126,11 +126,11 @@ test("schema は 10（v36.4）、バックアップ形式は 1 のまま。新�
 
 // ---------- 版番号の整合・読み込み ----------
 
-test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.4.0 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
+test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.5.0 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
   const html = read("index.html");
-  assert.match(html, /<meta name="app-version" content="36\.4\.0"/);
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.4\.0";/);
-  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.4\.0";/);
+  assert.match(html, /<meta name="app-version" content="36\.5\.0"/);
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.5\.0";/);
+  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.5\.0";/);
   for (const f of ["done-logic", "ui-done", "ui-cycle-home", "ui-injection-done"]) assert.equal([...html.matchAll(new RegExp(`js/${f}\\.js\\?t=\\d+`, "g"))].length, 1, f);
   // 読み込み順：どれも実行時に参照するだけ（読み込み時に呼ばない）ので、app.js より前に揃っていればよい
   const pos = (f) => html.indexOf(`js/${f}.js`);

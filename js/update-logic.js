@@ -8,7 +8,7 @@
 // 「新版があるか」は、Service Worker の導入イベントではなく、公開中の index.html の版と
 // 実行中の APP_VERSION を比べて決める。公開中の版が大きいときだけ案内するので、最新版では案内が出ない。
 
-const APP_VERSION = "36.4.0";
+const APP_VERSION = "36.5.0";
 
 const UpdateLogic = {
   // この問い合わせは Service Worker が素通しする（保存しない・オフラインで古い応答を返さない）
@@ -60,6 +60,7 @@ const UpdateLogic = {
       error: null, // 更新できなかった理由: "offline" | "install"
       stuck: false, // 再読み込みを繰り返しても切り替わらない
       attempts: 0,
+      blockedNotice: false, // 再読み込みを断った（データの書き出しが先: v36.5。force でも断る）
     };
     let inflight = null;
     let applying = false;
@@ -71,7 +72,17 @@ const UpdateLogic = {
         // 表示の失敗で、確認や更新の流れを止めない
       }
     };
-    const view = () => ({ ...s, noticeVisible: s.available && s.dismissed !== s.latest });
+    // 再読み込みを止めるか（v36.5: 保存データを確かめられない間は、先にデータを書き出してもらう）。
+    // 判定が例外になるときは、止める側に倒す。無ければ止めない
+    const blocked = () => {
+      if (typeof deps.isBlocked !== "function") return false;
+      try {
+        return !!deps.isBlocked();
+      } catch (_) {
+        return true;
+      }
+    };
+    const view = () => ({ ...s, blockedNotice: s.blockedNotice && blocked(), noticeVisible: s.available && s.dismissed !== s.latest });
 
     const readAttempt = () => {
       try {
@@ -198,8 +209,17 @@ const UpdateLogic = {
     // 「更新する」。force: 未保存の入力があると知らせたうえで、利用者が破棄を選んだ
     const apply = async ({ force = false } = {}) => {
       if (applying) return view();
+      // 1か所め: 最初。force（入力を破棄して更新）でも断る
+      if (blocked()) {
+        s.blockedNotice = true;
+        s.dismissed = null;
+        s.phase = null;
+        emit();
+        return view();
+      }
       applying = true;
       try {
+        s.blockedNotice = false;
         s.error = null;
         s.phase = "applying";
         s.dismissed = null;
@@ -226,6 +246,12 @@ const UpdateLogic = {
         // 準備を待つ間に入力が始まった場合も、勝手に読み直さない
         if (!force && deps.isEditing()) {
           s.phase = "confirm";
+          return view();
+        }
+        // 2か所め: 再読み込みの直前（準備を待つ間に、断る状態になった場合も）
+        if (blocked()) {
+          s.blockedNotice = true;
+          s.phase = null;
           return view();
         }
         writeAttempt({ target: s.latest, count: s.attempts + 1 });

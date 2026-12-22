@@ -51,6 +51,8 @@ const AppUpdateUI = {
     }
     if (typeof CycleUI !== "undefined" && CycleUI._view === "edit" && CycleUI._edit) return true;
     if (typeof RecordsUI !== "undefined" && RecordsUI._editingDate !== null) return true;
+    // 過去データの移行の途中、照合レポートを書き出していない結果（黙って消さず、更新の前に確認を1回出す）
+    if (typeof ImportUI !== "undefined" && ImportUI.hasDraft()) return true;
     if (typeof ProteinSettingsUI !== "undefined" && (ProteinSettingsUI._productForm || ProteinSettingsUI._foodForm)) return true;
     return this._settingsDraftChanged();
   },
@@ -75,6 +77,7 @@ const AppUpdateUI = {
     const btn = (id, label, cls) => `<button type="button" class="${cls}" data-update-act="${id}">${label}</button>`;
     const box = (text, buttons) => `<p class="update-notice-text">${text}</p><div class="update-notice-actions">${buttons}</div>`;
     if (v.phase === "applying") return box("更新を準備しています…", "");
+    if (v.blockedNotice) return box("先にデータを書き出してください。", ""); // 破棄のボタンは出さない（v36.5）
     if (v.stuck) {
       return box("更新が反映されません。アプリを一度終了して、開き直してください。ホーム画面のアイコンは削除しないでください。", btn("later", "閉じる", "btn-secondary"));
     }
@@ -99,6 +102,7 @@ const AppUpdateUI = {
   _statusText(v) {
     if (v.phase === "checking") return "確認しています…";
     if (v.phase === "applying") return "更新を準備しています…";
+    if (v.blockedNotice) return "先にデータを書き出してください。";
     if (v.error) return this._errorText(v.error);
     if (v.result === "offline") return "オフラインのため、確認できませんでした。";
     if (v.result === "failed") return "確認できませんでした。時間をおいて、もう一度お試しください。";
@@ -183,6 +187,8 @@ const AppUpdateUI = {
         removeItem: (k) => sessionStorage.removeItem(k),
       },
       isEditing: () => this.hasUnsavedInput(document),
+      // 保存データを確かめられない間（過去データの移行の失敗 F3）は、書き出しが済むまで再読み込みしない
+      isBlocked: () => typeof ImportUI !== "undefined" && ImportUI.isUpdateBlocked(),
       onChange: (v) => this.render(v),
     });
 

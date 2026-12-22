@@ -211,6 +211,66 @@ const CycleLogic = {
     return { ok: true };
   },
 
+  // ============ 過去の月経の取り込み案（v36.5。純粋関数。state を変えず、保存もしない） ============
+  // list: 今の cycleEntries（変えない）。adds: [{ startDate, endDate }]（新しく足す回）。
+  // endFixes: [{ id, startDate, endDate, newEndDate }]（今ある回の終了日だけを直す。startDate・endDate は表示したときの値で、
+  //   違っていたら断る）。月経中（endDate が null）の回には触れない。
+  // 返り値: { ok:true, list（新しい配列）, added, fixed } | { ok:false, code, message, kind, index }
+  //   kind/index は、どの入力で失敗したか（"add"|"fix" と、渡された配列の位置）。1件でも不正なら全体が失敗する。
+  // 追加する形: { id, startDate, endDate, comment:"", source:"import", createdAt, updatedAt }。終了日を直しただけの回には source を付けない。
+  planPast(list, { adds = [], endFixes = [] } = {}, now = new Date()) {
+    const bad = (code, message, kind, index) => ({ ok: false, code, message, kind, index });
+    if (!Array.isArray(list) || !Array.isArray(adds) || !Array.isArray(endFixes)) return bad("INVALID_INPUT", "取り込む内容の形式が正しくありません。", null, null);
+    const nowIso = now.toISOString();
+    let work = list.slice(); // 配列は新しく作る。直す回は新しいオブジェクトに差し替える（元の記録は書き換えない）
+
+    // 2. 終了日の修正
+    const fixedIds = new Set();
+    const fixed = [];
+    for (let i = 0; i < endFixes.length; i++) {
+      const f = endFixes[i];
+      if (!f || typeof f !== "object") return bad("INVALID_INPUT", "終了日を直す内容の形式が正しくありません。", "fix", i);
+      if (fixedIds.has(f.id)) return bad("DUPLICATE_FIX", "同じ回の終了日を2回直そうとしています。", "fix", i);
+      fixedIds.add(f.id);
+      const cur = work.find((e) => e && e.id === f.id);
+      if (!cur) return bad("NOT_FOUND", "終了日を直す回が見つかりません。", "fix", i);
+      if (cur.startDate !== f.startDate || (cur.endDate === undefined ? null : cur.endDate) !== (f.endDate === undefined ? null : f.endDate)) {
+        return bad("STALE_SOURCE", "表示したあとで、この回が変わりました。", "fix", i);
+      }
+      if (cur.endDate == null) return bad("OPEN_ENTRY", "月経中の記録の終了日は、ここでは直せません。", "fix", i);
+      const err = this._checkDate(f.newEndDate, now);
+      if (err) return bad(err.code, err.message, "fix", i);
+      if (f.newEndDate < cur.startDate) return bad("END_BEFORE_START", "終了日は、開始日より前にできません。", "fix", i);
+      if (f.newEndDate === cur.endDate) return bad("NO_CHANGE", "終了日が変わりません。", "fix", i);
+      const next = { ...cur, endDate: f.newEndDate, updatedAt: nowIso };
+      work = work.map((e) => (e === cur ? next : e));
+      fixed.push({ id: cur.id, startDate: cur.startDate, before: cur.endDate, after: f.newEndDate });
+    }
+    // 3. 直した期間を、ほかの既存の回・ほかの直した回・月経中の回と比べる（月経中は今日までとみなす）
+    for (let i = 0; i < endFixes.length; i++) {
+      const mine = work.find((e) => e && e.id === endFixes[i].id);
+      const hit = work.find((e) => e && e !== mine && this._overlaps(mine.startDate, mine.endDate, e.startDate, e.endDate, now));
+      if (hit) return bad("OVERLAP", "直した終了日が、別の月経記録の期間と重なります。", "fix", i);
+    }
+    // 4. 追加（直したあとの既存の記録と、先に追加した回の両方と比べる）
+    const added = [];
+    for (let i = 0; i < adds.length; i++) {
+      const a = adds[i];
+      if (!a || typeof a !== "object") return bad("INVALID_INPUT", "追加する内容の形式が正しくありません。", "add", i);
+      const err = this._checkDate(a.startDate, now) || this._checkDate(a.endDate, now);
+      if (err) return bad(err.code, err.message, "add", i);
+      if (a.endDate < a.startDate) return bad("END_BEFORE_START", "終了日は、開始日より前にできません。", "add", i);
+      if (work.some((e) => e && this._overlaps(a.startDate, a.endDate, e.startDate, e.endDate, now))) {
+        return bad("OVERLAP", "この期間は、別の月経記録と重なっています。", "add", i);
+      }
+      // 5. 追加する形
+      const entry = { id: nextSequentialId(work), startDate: a.startDate, endDate: a.endDate, comment: "", source: "import", createdAt: nowIso, updatedAt: nowIso };
+      work = [...work, entry];
+      added.push(entry);
+    }
+    return { ok: true, list: work, added, fixed };
+  },
+
   // ============ 周期の判定（表示専用。stateを変えない） ============
 
   // 「完了済み周期」＝ある月経の開始日から、次の月経の開始日まで（＝次回開始日の実績がある）。

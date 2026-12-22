@@ -2563,3 +2563,29 @@ html:has([data-screen="skin"]:not([hidden])) body {
 .skin-vals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0 0 6px; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .skin-vals span { padding: 3px 6px; border-radius: 8px; background: rgba(222, 214, 238, 0.45); overflow-wrap: anywhere; }
 .skin-detail .cond-actions button { min-height: 44px; }
+
+/* ============ 過去データの移行（v36.5。設定画面の「過去の記録を取り込む」）============
+   幅 375px・390px で横にはみ出さない（長い文は折り返し、並びは wrap する）。既存のカード・ボタンの見た目を使い回す */
+.import-card { min-width: 0; overflow-wrap: anywhere; }
+.import-card .import-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 10px; }
+.import-card .import-actions .btn-primary,
+.import-card .import-actions .btn-secondary,
+.import-card .import-actions .btn-text { min-height: 44px; min-width: 44px; max-width: 100%; }
+.import-block { margin: 0 0 12px; padding-top: 8px; border-top: 1px solid rgba(0, 0, 0, 0.06); min-width: 0; }
+.import-step { margin: 8px 0 4px; font-size: 0.88rem; font-weight: 700; line-height: 1.5; }
+.import-sum { margin: 0 0 4px; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.import-list { margin: 0 0 8px; padding-left: 1.2em; font-size: 0.8rem; line-height: 1.7; color: var(--text-lo); overflow-wrap: anywhere; }
+.import-result { list-style: none; padding-left: 0; font-size: 0.9rem; color: inherit; }
+.import-ok { margin: 4px 0 8px; font-size: 0.85rem; line-height: 1.6; color: #3f7a5a; }
+.import-file { display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; min-height: 44px; margin: 4px 0 8px; font-size: 0.85rem; }
+.import-check, .import-radio { display: flex; align-items: flex-start; gap: 8px; min-height: 44px; padding: 6px 0; font-size: 0.85rem; line-height: 1.5; }
+.import-check input, .import-radio input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; }
+.import-check > span, .import-radio > span { min-width: 0; overflow-wrap: anywhere; }
+.import-pick { min-width: 0; margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; background: rgba(222, 214, 238, 0.35); }
+.import-pick-head { margin: 0 0 6px; font-size: 0.85rem; line-height: 1.6; overflow-wrap: anywhere; }
+.import-hist { min-width: 0; padding: 10px 0 2px; border-top: 1px solid rgba(0, 0, 0, 0.06); }
+.import-hist-title { margin: 0; font-size: 0.88rem; font-weight: 700; }
+.import-hist-count { margin: 0 0 4px; font-size: 0.85rem; }
+.import-confirm { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: rgba(222, 214, 238, 0.45); }
+.import-info { min-width: 0; margin: 4px 0; }
+.import-info > summary { min-height: 44px; }

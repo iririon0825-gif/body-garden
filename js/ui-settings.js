@@ -76,6 +76,7 @@ const SettingsUI = {
     this._updateComputedDisplays(state);
     ProteinSettingsUI.render(state);
     BackupUI.render(state);
+    if (typeof ImportUI !== "undefined") ImportUI.render(state); // 過去の記録を取り込む（v36.5）
   },
 
   _goalFieldsHtml(key, goal, profile) {

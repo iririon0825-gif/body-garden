@@ -702,6 +702,8 @@ const Backup = {
       if (e.comment !== undefined && !str(e.comment, this.LIMITS.text)) err(`cycleEntries[${i}].comment が不正です`);
       if (e.createdAt !== undefined && !tsOrNull(e.createdAt)) err(`cycleEntries[${i}].createdAt が不正です`);
       if (e.updatedAt !== undefined && !tsOrNull(e.updatedAt)) err(`cycleEntries[${i}].updatedAt が不正です`);
+      // 取り込みで追加した回の印（v36.5）。無いか、app・import のどれか。v36.4 は知らない項目を拒否しないので、読み書きできる
+      if (e.source !== undefined && !oneOf(e.source, ["app", "import"])) err(`cycleEntries[${i}].source が不正です`);
     });
     if (cy.filter((e) => isObj(e) && e.endDate == null).length > 1) err("cycleEntries に「月経中」の記録が複数あります");
 
