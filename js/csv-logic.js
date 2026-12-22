@@ -437,11 +437,11 @@ const CsvLogic = {
     return { headers, rows };
   },
 
-  // 肌の記録。季節・周期Day・フェーズは保存値ではなく、書き出す時点で表示と同じ計算（SkinLogic）で出す。手で直した値がある記録は、その値
+  // 肌の記録。季節・周期Day・フェーズは保存値ではなく、書き出す時点で表示と同じ計算（SkinLogic.resolve）で出す。手で直した値がある過去・当日の記録は、その値。未来の日付は分析に使わないので空・不明（原値は「手入力」の2列に出す）
   buildSkin(state, now = new Date()) {
-    const headers = ["ID", "日付", ...SKIN_FIELDS.map((f) => f.csv), "季節", "周期Day", "フェーズ", "手動で直した", "メモ", "入力元", "記録日時", "更新日時"];
+    const headers = ["ID", "日付", ...SKIN_FIELDS.map((f) => f.csv), "季節", "周期Day", "フェーズ", "手動で直した", "手入力Day", "手入力フェーズ", "メモ", "入力元", "記録日時", "更新日時"];
     const rows = this._byDate(this._list(state.skinEntries)).map((e) => {
-      const r = typeof SkinLogic !== "undefined" ? SkinLogic.resolve(state, e, now) : { season: null, day: null, phaseLabel: "", dayOverridden: false, phaseOverridden: false };
+      const r = typeof SkinLogic !== "undefined" ? SkinLogic.resolve(state, e, now) : { season: null, day: null, phaseLabel: "", dayOverridden: false, phaseOverridden: false, override: { cycleDay: null, phase: null } };
       const manual = r.dayOverridden && r.phaseOverridden ? "Dayとフェーズ" : r.dayOverridden ? "Day" : r.phaseOverridden ? "フェーズ" : "";
       return [
         e.id,
@@ -451,6 +451,8 @@ const CsvLogic = {
         r.day,
         r.phaseLabel,
         manual,
+        r.override.cycleDay, // 手で入れた原値（未来の日付でもそのまま。周期Day・フェーズ列は分析に使う値なので、未来日は空・不明）
+        r.override.phase ? SKIN_PHASE_LABELS[r.override.phase] || "" : "",
         e.memo || "",
         e.source === "import" ? "取り込み" : "アプリ",
         this._localTs(e.createdAt),

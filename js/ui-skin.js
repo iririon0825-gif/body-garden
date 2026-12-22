@@ -155,7 +155,7 @@ const SkinUI = {
     if (!SkinLogic.isDate(raw.date)) return "日付を入れると、周期を表示します。";
     const r = SkinLogic.resolve(state, { date: raw.date, override }, this._now());
     const dayText = r.day === null ? "周期 Day —" : `周期 Day ${r.day}`;
-    const manual = r.dayOverridden || r.phaseOverridden ? "（手で直した値）" : "";
+    const manual = r.source === "manual" ? "（手で直した値）" : "";
     return `${dayText}・${r.phaseLabel}${manual}`;
   },
 
@@ -281,7 +281,10 @@ ${escapeHtml(d.memo)}</textarea></label>
     const items = SKIN_FIELDS.filter((f) => f.group === "item")
       .map((f) => `<span>${escapeHtml(f.label)} ${escapeHtml(this._num(e[f.key]))}</span>`)
       .join("");
-    const manual = r.dayOverridden || r.phaseOverridden ? `<p class="cond-note">周期Day・フェーズは、手で直した値を表示しています。</p>` : "";
+    // 未来の日付の記録は、手で入れた値を保存してあるが、分析には使わない（一覧には原値を見せる）
+    const raw = r.override;
+    const rawText = [raw.cycleDay !== null ? `Day ${raw.cycleDay}` : "", raw.phase ? SKIN_PHASE_LABELS[raw.phase] || "" : ""].filter(Boolean).join("・");
+    const manual = r.source === "manual" ? `<p class="cond-note">周期Day・フェーズは、手で直した値を表示しています。</p>` : r.excluded && rawText ? `<p class="cond-note">手で入れた値（${escapeHtml(rawText)}）は保存してありますが、未来の日付のため分析には使いません。</p>` : "";
     const detail = open
       ? `<div class="skin-detail">
           <div class="skin-vals">${items}</div>

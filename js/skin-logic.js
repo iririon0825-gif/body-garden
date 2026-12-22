@@ -315,26 +315,39 @@ const SkinLogic = {
     return { day: loc.day, phase: p.phase, reason: p.reason || null, length: loc.length, lengthSource: loc.lengthSource };
   },
 
-  // 表示する Day・区分。手で直した値がある側はその値を使い、Day だけ直したときは、直した Day で区分を出し直す
-  //  - override.phase があれば、その値
-  //  - override.cycleDay だけなら、その日を含む周期の L（自動と同じ求め方）で、直した Day を当てはめる
+  // 手で入れた値の原値（保存されている値そのまま）。一覧・編集・CSV・バックアップなど「データとして見せる」側はこちらを使う。
+  // 分析・集計・区分の判定に使う値は resolve() だけを通す（未来日は、手で入れた値があっても使わない）
+  rawOverride(entry) {
+    const o = entry && entry.override && typeof entry.override === "object" ? entry.override : null;
+    const cycleDay = o && o.cycleDay !== null && o.cycleDay !== undefined ? o.cycleDay : null;
+    const phase = o && o.phase ? o.phase : null;
+    return { cycleDay, phase };
+  },
+
+  // 分析に使う Day・区分（表示も同じ値）。返り値の source は "auto"（月経の記録からの計算）| "manual"（手で入れた値が優先）| "excluded"（未来の日付）
+  //  - 過去・当日: 手で直した値がある側はその値を使う。Day だけ直したときは、その日を含む周期の L（自動と同じ求め方）で、直した Day を当てはめる
+  //  - 未来の日付: 手で入れた値があっても使わず、Day なし・不明にする（excluded: true）。原値は rawOverride()／override に残る
+  //  - dayOverridden・phaseOverridden・override は保存されている原値の有無（分析に使ったかどうかは source で見る）
   resolve(state, entry, now = new Date()) {
     const auto = this.auto(state, entry.date, now);
-    const o = entry.override && typeof entry.override === "object" ? entry.override : null;
-    const dayOverridden = !!o && o.cycleDay !== null && o.cycleDay !== undefined;
-    const phaseOverridden = !!o && !!o.phase;
-    const day = dayOverridden ? o.cycleDay : auto.day;
+    const raw = this.rawOverride(entry);
+    const dayOverridden = raw.cycleDay !== null;
+    const phaseOverridden = !!raw.phase;
+    const base = { season: this.season(entry.date), dayOverridden, phaseOverridden, override: raw, auto };
+    if (this.isFuture(entry.date, now)) {
+      return { ...base, day: null, phase: "unknown", phaseLabel: SKIN_PHASE_LABELS.unknown, source: "excluded", excluded: true };
+    }
+    const day = dayOverridden ? raw.cycleDay : auto.day;
     let phase = auto.phase;
-    if (phaseOverridden) phase = o.phase;
-    else if (dayOverridden) phase = this.isFuture(entry.date, now) ? "unknown" : this.phaseOfDay(this.locate(state, entry.date, now), o.cycleDay).phase;
+    if (phaseOverridden) phase = raw.phase;
+    else if (dayOverridden) phase = this.phaseOfDay(this.locate(state, entry.date, now), raw.cycleDay).phase;
     return {
-      season: this.season(entry.date),
+      ...base,
       day,
       phase,
       phaseLabel: SKIN_PHASE_LABELS[phase] || SKIN_PHASE_LABELS.unknown,
-      dayOverridden,
-      phaseOverridden,
-      auto,
+      source: dayOverridden || phaseOverridden ? "manual" : "auto",
+      excluded: false,
     };
   },
 

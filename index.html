@@ -30,6 +30,17 @@
     <div id="csv-root"></div>
     <div id="backup-root"></div>
     <div id="update-root"></div>
+    <!-- 記録の形式（schema 10）の案内。保存や表示済みの管理は持たない静的な説明（v36.4）。説明は ⓘ の中 -->
+    <section class="card" id="schema-note">
+      <p class="card-title">記録の形式</p>
+      <p class="backup-note">記録の形式が新しくなりました（v10）。以前のバージョンには戻せません。</p>
+      <details class="bowel-details">
+        <summary>ⓘ くわしく</summary>
+        <p class="cond-note">肌の記録を保存するため、記録の形式が新しくなりました。これまでの記録は、そのまま引き継がれています。</p>
+        <p class="cond-note">以前のバージョン（v36.3 まで）で開くと、更新の案内だけが表示され、記録の表示や変更はできません（記録はそのまま残ります）。ほかの端末でも使っている場合は、そちらも更新してください。この端末から新しい形式で送信したあとは、更新していない端末からの Google Sheets への自動バックアップは受け付けられません。更新後に確認が必要な場合は、バックアップ欄に表示されます。</p>
+        <p class="cond-note">念のため、「バックアップ」でデータを書き出しておくと安心です。</p>
+      </details>
+    </section>
   </section>
 
   <!-- 肌の画面（v36.4）。記録タブの「肌の記録」カードから開く内部画面。下のメニューは増やさない -->
@@ -81,12 +92,12 @@
 <script src="js/protein-habit-logic.js?t=1"></script>
 <script src="js/bowel-logic.js?t=1"></script>
 <script src="js/placenta-logic.js?t=2"></script>
-<script src="js/skin-logic.js?t=2"></script>
+<script src="js/skin-logic.js?t=3"></script>
 <script src="js/yearly-logic.js?t=1"></script>
 <script src="js/yearly-specs.js?t=1"></script>
 <script src="js/done-logic.js?t=1"></script>
 <script src="js/highlight-logic.js?t=8"></script>
-<script src="js/csv-logic.js?t=6"></script>
+<script src="js/csv-logic.js?t=7"></script>
 <script src="js/ui-settings.js?t=11"></script>
 <script src="js/ui-protein-settings.js?t=11"></script>
 <script src="js/ui-done.js?t=3"></script>
@@ -100,7 +111,7 @@
 <script src="js/ui-bowel.js?t=1"></script>
 <script src="js/ui-yearly.js?t=1"></script>
 <script src="js/ui-placenta.js?t=3"></script>
-<script src="js/ui-skin.js?t=4"></script>
+<script src="js/ui-skin.js?t=5"></script>
 <script src="js/ui-condition.js?t=6"></script>
 <script src="js/ui-cycle.js?t=1"></script>
 <script src="js/ui-cycle-home.js?t=4"></script>

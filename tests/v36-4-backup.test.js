@@ -478,7 +478,7 @@ test("CSV: 肌の表を追加。季節・周期Day・フェーズ・手動で直
   const C = env.get("CsvLogic");
   const def = C.buildAll(s, NOW).find((d) => d.sheet === "skin");
   assert.ok(def);
-  assert.deepEqual(Array.from(def.headers), ["ID", "日付", "肌スコア", "肌年齢", "シミ", "シワ", "キメ", "水分", "くすみ", "毛穴", "弾力", "下顔ハリ", "上顔ハリ", "季節", "周期Day", "フェーズ", "手動で直した", "メモ", "入力元", "記録日時", "更新日時"]);
+  assert.deepEqual(Array.from(def.headers), ["ID", "日付", "肌スコア", "肌年齢", "シミ", "シワ", "キメ", "水分", "くすみ", "毛穴", "弾力", "下顔ハリ", "上顔ハリ", "季節", "周期Day", "フェーズ", "手動で直した", "手入力Day", "手入力フェーズ", "メモ", "入力元", "記録日時", "更新日時"]);
   const file = C.toFile(def, NOW);
   assert.match(file.fileName, /^body-garden-skin-/);
   const rows = env.get("PlacentaLogic")._csvRows(file.text);
@@ -717,9 +717,9 @@ test("R1 分析から除外: 未来日の記録は、周期の区分・最新・
   const auto = L.auto(s, "2030-05-02", NOW);
   assert.deepEqual([auto.day, auto.phase, auto.reason], [null, "unknown", "future"]);
   const r2 = L.resolve(s, s.skinEntries[1], NOW);
-  assert.deepEqual([r2.day, r2.phase, r2.dayOverridden], [9, "unknown", true], "Day だけ直した未来日でも、区分は計算しない");
+  assert.deepEqual([r2.day, r2.phase, r2.dayOverridden, r2.source], [null, "unknown", true, "excluded"], "Day だけ直した未来日でも、分析の値は使わない（原値は残る）");
   const r3 = L.resolve(s, s.skinEntries[2], NOW);
-  assert.deepEqual([r3.phase, r3.phaseOverridden], ["ovulation", true]);
+  assert.deepEqual([r3.phase, r3.phaseOverridden, r3.source], ["unknown", true, "excluded"], "手で入れたフェーズも、未来日は分析に使わない");
   assert.equal(L.resolve(s, s.skinEntries[0], NOW).phase, "luteal-early", "過去日は従来どおり（Day 16）");
   assert.equal(L.cycleContext(s, "2030-05-02", NOW), null);
   // 最新（カード）
@@ -793,4 +793,146 @@ test("R-A: 古いバックアップに未来日の肌が1件あっても、「�
   assert.equal(r2.ok, true);
   assert.equal(r2.summary.freshness.older, false);
   assert.equal(r2.summary.representative.current.latestRecordDate, "2030-04-10");
+});
+
+// ---------- 管理の回答: 未来日は、手入力も含めて分析に使わない。原値は保持する ----------
+
+test("分析の値: 未来日は手入力のフェーズ・Day があっても unknown/null。過去・当日の手入力は従来どおり入る。自動と手入力を source で区別する", () => {
+  const env = loadEnv();
+  const L = env.get("SkinLogic");
+  const s = current(env, [
+    skin({ id: 1, date: "2030-04-10" }), // 過去・手入力なし → auto
+    skin({ id: 2, date: "2030-04-10", override: { cycleDay: null, phase: "ovulation" } }), // 過去・手入力フェーズ
+    skin({ id: 3, date: "2030-04-20", override: { cycleDay: 14, phase: null } }), // 当日・手入力 Day
+    skin({ id: 4, date: "2030-04-21", override: { cycleDay: null, phase: "luteal-late" } }), // 未来・手入力フェーズ
+    skin({ id: 5, date: "2030-04-21", override: { cycleDay: 14, phase: "ovulation" } }), // 未来・両方
+    skin({ id: 6, date: "2030-04-21" }), // 未来・手入力なし
+  ]);
+  s.cycleEntries = [cycle(1, "2030-01-01", "2030-01-06"), cycle(2, "2030-01-29", "2030-02-03"), cycle(3, "2030-02-26", "2030-03-03"), cycle(4, "2030-03-26", "2030-03-31")];
+  const r = (i) => L.resolve(s, s.skinEntries[i], NOW);
+  assert.deepEqual([r(0).source, r(0).phase, r(0).day, r(0).excluded], ["auto", "luteal-early", 16, false]);
+  assert.deepEqual([r(1).source, r(1).phase, r(1).day], ["manual", "ovulation", 16], "過去の手入力フェーズは入る");
+  assert.deepEqual([r(2).source, r(2).phase, r(2).day], ["manual", "ovulation", 14], "当日の手入力 Day は入る（その日の周期で区分を出し直す）");
+  for (const i of [3, 4, 5]) assert.deepEqual([r(i).source, r(i).phase, r(i).day, r(i).excluded, r(i).phaseLabel], ["excluded", "unknown", null, true, "不明"], `未来日 #${i + 1}`);
+  assert.equal(r(5).source, "excluded");
+  assert.equal(r(5).auto.reason, "future");
+  // 原値は resolve の外でも残る
+  assert.deepEqual(clone(r(3).override), { cycleDay: null, phase: "luteal-late" });
+  assert.deepEqual(clone(L.rawOverride(s.skinEntries[4])), { cycleDay: 14, phase: "ovulation" });
+  assert.deepEqual(clone(L.rawOverride(s.skinEntries[0])), { cycleDay: null, phase: null });
+  // 「今日」を進めると、同じ記録が分析に入る（日付だけで決まる。保存値は変えない）
+  const later = new Date(2030, 3, 22);
+  assert.deepEqual([L.resolve(s, s.skinEntries[3], later).source, L.resolve(s, s.skinEntries[3], later).phase], ["manual", "luteal-late"]);
+});
+
+test("原値の保持: 未来日の手入力は、保存・一覧・CSV・バックアップの往復で変わらない", () => {
+  const env = loadEnv();
+  const L = env.get("SkinLogic");
+  const R = env.get("RecordLogic");
+  const s = current(env, [skin({ id: 1, date: "2030-04-21", override: { cycleDay: 9, phase: "luteal-early" } })]);
+  s.cycleEntries = [cycle(1, "2030-01-01", "2030-01-06"), cycle(2, "2030-01-29", "2030-02-03"), cycle(3, "2030-02-26", "2030-03-03"), cycle(4, "2030-03-26", "2030-03-31")];
+  const before = JSON.stringify(s.skinEntries);
+  // 一覧（view）は原値のまま
+  assert.deepEqual(clone(L.view(s, {})[0].override), { cycleDay: 9, phase: "luteal-early" });
+  // 分析の値を取り出しても、保存データは変わらない
+  L.resolve(s, s.skinEntries[0], NOW);
+  L.auto(s, "2030-04-21", NOW);
+  assert.equal(JSON.stringify(s.skinEntries), before);
+  // 日付を変えない編集で、手入力はそのまま残る
+  assert.equal(L.edit(s, R.sourceOf(s.skinEntries[0]), { date: "2030-04-21", memo: "直した" }, NOW).ok, true);
+  assert.deepEqual(clone(s.skinEntries[0].override), { cycleDay: 9, phase: "luteal-early" });
+  // CSV: 周期Day・フェーズは分析の値（空・不明）、手入力の2列に原値、「手動で直した」は印
+  const C = env.get("CsvLogic");
+  const def = C.buildAll(s, NOW).find((d) => d.sheet === "skin");
+  const rows = env.get("PlacentaLogic")._csvRows(C.toFile(def, NOW).text);
+  const col = (n) => rows[0].indexOf(n);
+  assert.equal(rows[1][col("周期Day")], "");
+  assert.equal(rows[1][col("フェーズ")], "不明");
+  assert.equal(rows[1][col("手動で直した")], "Dayとフェーズ");
+  assert.equal(rows[1][col("手入力Day")], "9");
+  assert.equal(rows[1][col("手入力フェーズ")], "黄体前期");
+  // バックアップ往復（未来日は警告＋確認必須。値は同一）
+  const r = env.Backup.parse(env.Backup.serialize(s), null);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(clone(r.state.skinEntries), clone(s.skinEntries));
+  assert.deepEqual(clone(r.state.skinEntries[0].override), { cycleDay: 9, phase: "luteal-early" });
+});
+
+test("過去の記録の CSV は、手入力の2列にも原値が出る（Day だけ・フェーズだけ・なし）", () => {
+  const env = loadEnv();
+  const s = current(env, [skin({ id: 1, date: "2030-04-10" }), skin({ id: 2, date: "2030-04-10", override: { cycleDay: 12, phase: null } }), skin({ id: 3, date: "2030-04-10", override: { cycleDay: null, phase: "menstrual" } })]);
+  s.cycleEntries = [cycle(1, "2030-01-01", "2030-01-06"), cycle(2, "2030-01-29", "2030-02-03"), cycle(3, "2030-02-26", "2030-03-03"), cycle(4, "2030-03-26", "2030-03-31")];
+  const C = env.get("CsvLogic");
+  const rows = env.get("PlacentaLogic")._csvRows(C.toFile(C.buildAll(s, NOW).find((d) => d.sheet === "skin"), NOW).text);
+  const col = (n) => rows[0].indexOf(n);
+  assert.deepEqual([rows[1][col("手入力Day")], rows[1][col("手入力フェーズ")]], ["", ""]);
+  assert.deepEqual([rows[2][col("手入力Day")], rows[2][col("手入力フェーズ")], rows[2][col("周期Day")], rows[2][col("フェーズ")]], ["12", "", "12", "卵胞期"]);
+  assert.deepEqual([rows[3][col("手入力Day")], rows[3][col("手入力フェーズ")], rows[3][col("フェーズ")]], ["", "月経期", "月経期"]);
+});
+
+// ---------- 公開前の安全確認: 旧端末（v36.3）が schema 10 を上書きしない／往復 ----------
+
+test("旧端末: schema 10 の保存データを v36.3 が開くと読み取り専用になり、Sheets へも送らない（送信は Storage.readOnly で止まる）", async () => {
+  const gs = loadAppsScript();
+  const c = setupClient();
+  c.net.impl = async (_u, o) => readable(gs.post(o.body));
+  const s = current(c.env, [skin()]);
+  c.env.ls.map.set(c.env.STORAGE_KEY, JSON.stringify(s));
+  assert.equal((await c.S.flush({ force: true })).confirmed, true); // 更新した端末が schema 10 を送る
+  assert.equal(gs.props.BG_SCHEMA_FLOOR, "10");
+  const written = JSON.stringify(gs.snapshot.dataRows());
+  // v36.3（fixtures）で同じ保存データを開く → 読み取り専用。保存は false、保存データは変わらない
+  const raw = JSON.stringify(s);
+  const old = loadV363();
+  old.ls.map.set(old.STORAGE_KEY, raw);
+  old.Storage.load();
+  assert.equal(old.Storage.readOnly, true);
+  assert.equal(old.Storage.save({ ...clone(s), schemaVersion: 9 }), false);
+  assert.equal(old.ls.getItem(old.STORAGE_KEY), raw);
+  assert.deepEqual(old.ls.setCalls.filter((k) => k === old.STORAGE_KEY), [], "保存データへ書き込もうとすらしない");
+  // 送信側（v36.4 と同じ js/sheets-sync.js。v36.3 から変更なし）は、読み取り専用のあいだ送らない
+  c.env.Storage.readOnly = true;
+  const r = await c.S.flush({ force: true });
+  assert.equal(r.skipped, "readOnly");
+  assert.equal(JSON.stringify(gs.snapshot.dataRows()), written, "Sheets は変わらない");
+});
+
+test("旧端末: 更新していない端末（schema 9 のまま）の送信は、Sheets の版の下限 10 で断られ、Sheets は変わらない", async () => {
+  const gs = loadAppsScript();
+  const mk = () => {
+    const c = setupClient();
+    c.net.impl = async (_u, o) => readable(gs.post(o.body));
+    return c;
+  };
+  const updated = mk();
+  const s10 = current(updated.env, [skin()]);
+  updated.env.ls.map.set(updated.env.STORAGE_KEY, JSON.stringify(s10));
+  assert.equal((await updated.S.flush({ force: true })).confirmed, true);
+  const written = JSON.stringify(gs.snapshot.dataRows());
+  const logRows = JSON.stringify(gs.log.rows);
+  const stale = mk(); // v36.3 のまま（schema 9）の端末
+  const s9 = v9State(stale.env);
+  s9.dailyRecords.push({ date: "2030-01-05", weight: 59, comment: "" });
+  stale.env.ls.map.set(stale.env.STORAGE_KEY, JSON.stringify(s9));
+  stale.clock.t += 60000;
+  const r = await stale.S.flush({ force: true });
+  assert.notEqual(r.confirmed, true);
+  assert.equal(r.serverError, "schema_downgrade");
+  assert.equal(JSON.stringify(gs.snapshot.dataRows()), written, "latest_snapshot は変わらない");
+  assert.equal(JSON.stringify(gs.log.rows), logRows, "backup_log も変わらない");
+});
+
+test("往復: v36.3 が書いた schema 9 のバックアップ（件数欄あり・肌なし）を v36.4 が復元できる。確認は要らず、肌は空になる", () => {
+  const env = loadEnv();
+  const old = loadV363();
+  const s9 = v9State(env);
+  const file = old.Backup.serialize(s9, NOW);
+  assert.equal(JSON.parse(file).schemaVersion, 9);
+  const r = env.Backup.parse(file, null);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.state.schemaVersion, 10);
+  assert.deepEqual(clone(r.state.skinEntries), []);
+  assert.deepEqual(clone(r.summary.mustConfirm), []);
+  assert.equal(env.Backup.applyRestore(r.state).ok, true);
+  assert.deepEqual(stored(env).skinEntries, []);
 });

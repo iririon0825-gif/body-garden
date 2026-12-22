@@ -609,3 +609,33 @@ test("R-B: 未来日の記録だけのとき、カードは「まだ記録があ
   assert.match(none.text(none.card), /まだ記録がありません/);
   assert.equal(none.card.querySelectorAll('[data-skin-open="list"]').length, 0);
 });
+
+test("未来日の手入力: 一覧は原値を示し、分析に使わないと伝える。過去の手入力は従来どおり表示する", () => {
+  const x = setup({ cycles: regular(), skins: [skin({ id: 1, date: "2030-04-10", override: { cycleDay: null, phase: "ovulation" } }), skin({ id: 2, date: "2030-05-02", override: { cycleDay: 9, phase: "luteal-late" } })] });
+  x.show("list");
+  x.row(2).click();
+  assert.match(x.screen.innerHTML, /手で入れた値（Day 9・黄体後期）は保存してありますが、未来の日付のため分析には使いません/);
+  assert.doesNotMatch(x.screen.innerHTML, /周期Day・フェーズは、手で直した値を表示しています/);
+  x.row(1).click();
+  assert.match(x.screen.innerHTML, /周期Day・フェーズは、手で直した値を表示しています/);
+  assert.match(x.screen.innerHTML, /春・Day 16・排卵期（目安）/);
+  assert.match(x.screen.innerHTML, /春・未来の日付（分析に含めません）/);
+});
+
+test("schema 10 の案内: 設定画面に、短い主表示と ⓘ の詳細。HOME には出さず、保存先も増やさない", () => {
+  const html = read("index.html");
+  const settings = html.slice(html.indexOf('<section data-screen="settings"'), html.indexOf("</section>\n\n  <!-- 肌の画面"));
+  assert.match(settings, /id="schema-note"/);
+  const main = settings.slice(settings.indexOf('id="schema-note"'), settings.indexOf("<details", settings.indexOf('id="schema-note"')));
+  assert.match(main, /記録の形式が新しくなりました（v10）。以前のバージョンには戻せません。/);
+  assert.doesNotMatch(main, /読み取り専用|更新の案内|Google Sheets|バックアップ/, "詳しい説明は主表示に出さない");
+  const details = settings.slice(settings.indexOf("<details", settings.indexOf('id="schema-note"')));
+  assert.match(details, /ⓘ くわしく/);
+  for (const w of ["更新の案内だけ", "ほかの端末", "Google Sheets", "バックアップ"]) assert.ok(details.includes(w), w);
+  assert.doesNotMatch(details, /!|必ず|危険|失われ/, "煽らない");
+  const home = html.slice(html.indexOf('data-screen="home"'), html.indexOf('data-screen="records"') > 0 ? html.indexOf('data-screen="records"') : undefined);
+  assert.doesNotMatch(home, /schema-note/);
+  assert.equal([...html.matchAll(/id="schema-note"/g)].length, 1);
+  // 静的な説明だけ: JS・保存キーを足さない
+  assert.doesNotMatch(read("js/ui-update.js"), /schema-note|schema10Seen/);
+});
