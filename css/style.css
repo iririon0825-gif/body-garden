@@ -1931,14 +1931,20 @@ body:has([data-screen="composition"]:not([hidden])),
 body:has([data-screen="settings"]:not([hidden])) {
   background: var(--tab-page-bg);
 }
+/* 肌の画面（v36.4）は記録タブの中の画面なので、記録タブと同じ背景にする（上の規則とは別に書く） */
+html:has([data-screen="skin"]:not([hidden])) body {
+  background: var(--tab-page-bg);
+}
 
 [data-screen="records"] .card,
+[data-screen="skin"] .card,
 [data-screen="injection"] .card,
 [data-screen="composition"] .card,
 [data-screen="settings"] .card {
   background: linear-gradient(var(--tab-wash), var(--tab-wash)), var(--card-wash), var(--card-bg);
 }
 [data-screen="records"] .card-title,
+[data-screen="skin"] .card-title,
 [data-screen="injection"] .card-title,
 [data-screen="composition"] .card-title,
 [data-screen="settings"] .card-title {
@@ -1946,7 +1952,8 @@ body:has([data-screen="settings"]:not([hidden])) {
 }
 /* .cond-msg はHOMEの体調カードとも共有するクラスなので、記録タブの分だけを紫にする
    （HOMEの体調カードの .cond-msg は従来どおり var(--teal) のまま、変更しない） */
-[data-screen="records"] .cond-msg {
+[data-screen="records"] .cond-msg,
+[data-screen="skin"] .cond-msg {
   color: var(--tab-ink);
 }
 
@@ -2521,3 +2528,35 @@ body:has([data-screen="settings"]:not([hidden])) {
 .yearly-info summary::-webkit-details-marker { display: none; }
 .yearly-info p { margin: 4px 0 0; font-weight: 700; }
 .yearly-info ul { margin: 0 0 6px; padding-left: 1.2em; }
+
+/* ============ 肌の記録（v36.4）：記録タブのカードと、肌の画面。固定ライト、書体は1ファミリーのまま ============ */
+.skin-latest { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; margin: 0 0 8px; padding: 6px 10px; border-radius: 10px; background: rgba(222, 214, 238, 0.45); font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+.skin-card .cond-actions .btn-primary, .skin-form .cond-actions .btn-primary { min-height: 44px; }
+.skin-back { display: block; min-height: 44px; margin: 0 0 4px; text-align: left; }
+.skin-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+.skin-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.skin-grid .form-field { min-width: 0; }
+.skin-grid .form-field input,
+.skin-grid .form-field select { width: 100%; min-width: 0; min-height: 44px; }
+.skin-shot { border: 1px dashed rgba(120, 100, 170, 0.5); border-radius: var(--radius-md); padding: 10px 12px; margin-bottom: 10px; text-align: center; }
+.skin-shot .cond-note { margin-bottom: 6px; }
+.skin-shot-img { display: block; max-width: 100%; max-height: 60vh; margin: 8px auto 2px; object-fit: contain; border-radius: var(--radius-md); }
+.skin-cycle { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 10px; border-radius: 10px; background: rgba(222, 214, 238, 0.45); font-size: 0.84rem; }
+.skin-cycle .btn-text { min-height: 44px; min-width: 44px; flex: none; }
+.skin-memo { margin-bottom: 8px; }
+.skin-memo textarea { min-height: 64px; }
+#skin-sameday:empty { display: none; }
+.skin-list { margin: 0 0 8px; }
+.skin-row { padding: 0; }
+.skin-row-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; width: 100%; min-height: 52px; padding: 8px 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.skin-row-head small { font-size: 0.72rem; color: var(--text-lo); overflow-wrap: anywhere; }
+.skin-row-head small:nth-of-type(2) { text-align: right; }
+.skin-date { font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+.skin-score { font-size: 1.1rem; font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; color: var(--tab-ink); }
+.skin-score.tone-high { color: #1f6b52; }
+.skin-score.tone-mid { color: #7a5a00; }
+.skin-score.tone-low { color: #8a3148; }
+.skin-detail { padding: 0 0 8px; }
+.skin-vals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0 0 6px; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.skin-vals span { padding: 3px 6px; border-radius: 8px; background: rgba(222, 214, 238, 0.45); overflow-wrap: anywhere; }
+.skin-detail .cond-actions button { min-height: 44px; }

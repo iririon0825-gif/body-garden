@@ -26,7 +26,7 @@ test("移行 → 記録 → 送信 → 読み戻し → 復元を通して、元
   env.ls.map.set(env.STORAGE_KEY, JSON.stringify(v8));
   const s = env.Storage.load();
   assert.equal(env.Storage.readOnly, false);
-  assert.equal(s.schemaVersion, 9);
+  assert.equal(s.schemaVersion, 10);
   assert.deepEqual(without(s), without(v8), "移行で既存の記録は変わらない");
   assert.ok(env.ls.getItem(`${env.STORAGE_KEY}.preMigration.v8`), "移行前の控えが残る");
 
@@ -68,7 +68,7 @@ test("移行 → 記録 → 送信 → 読み戻し → 復元を通して、元
 
 // 公開直後の Sheets 側の動き: 最初の schema 9 の送信の前に schema 8 の控えができ、以後は古い端末が上書きできない。
 // 送信側（js/sheets-sync.js）と受け皿（apps-script/Code.gs）は、公開中の版から変えていない
-test("公開後の最初の送信: 更新前の内容が控えタブに残り、下限が9になる。v35 の端末も、別の版9の端末も上書きできない", async () => {
+test("公開後の最初の送信: 更新前の内容が控えタブに残り、下限が10になる。v35 の端末も、別の版10の端末も上書きできない", async () => {
   const gs = loadAppsScript();
   const device = () => {
     const c = setupClient();
@@ -94,9 +94,9 @@ test("公開後の最初の送信: 更新前の内容が控えタブに残り、
 
   main.env.Storage.load(); // 更新して起動（移行）
   assert.equal((await send(main)).confirmed, true);
-  assert.equal(sheet(main).schemaVersion, 9);
+  assert.equal(sheet(main).schemaVersion, 10);
   assert.equal(gs.book.copies.length, copies + 1, "版が上がる書き込みの前に、控えタブを作る");
-  assert.equal(gs.props.BG_SCHEMA_FLOOR, "9");
+  assert.equal(gs.props.BG_SCHEMA_FLOOR, "10");
   const written = JSON.stringify(gs.snapshot.dataRows());
 
   const changed = JSON.parse(old.env.ls.getItem(old.env.STORAGE_KEY));

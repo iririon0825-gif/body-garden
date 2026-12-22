@@ -17,6 +17,7 @@ const BackupUI = {
     bowelEntries: "排便の記録",
     dayMarks: "「なし」の宣言",
     placentaEntries: "プラセンタの記録",
+    skinEntries: "肌の記録",
   },
 
   render(state) {
@@ -409,7 +410,7 @@ const BackupUI = {
                ${staleReasons ? `<ul class="backup-list">${staleReasons}</ul>` : ""}
                <label>
                  <input type="checkbox" id="backup-stale-confirm" />
-                 ${freshness.older ? "現在より古い可能性のあるバックアップで、現在のデータが置き換わることを理解しました。" : "内容を確認できないまま、現在のデータが置き換わることを理解しました。"}
+                 ${freshness.older ? "現在より古い可能性のあるバックアップで、現在のデータが置き換わることを理解しました。" : "上の確認事項を読んだうえで、現在のデータが置き換わることを理解しました。"}
                </label>
              </div>`
           : ""
@@ -494,21 +495,37 @@ const BackupUI = {
 
   // ---------- 復元前に戻す ----------
 
+  // 「復元前に戻す」の確認の中身。lost は Backup.preRestoreLoss() の結果（読めなければ null）。
+  // 外れる記録が1件以上、または比べられないときは、チェックを入れるまで「戻す」を押せない（v36.4）
+  rollbackWarning(lost) {
+    const parts = lost ? Backup.LOST_KEYS.filter((k) => lost[k] > 0).map((k) => `${Backup.LIST_LABELS[k]} ${lost[k]}件`) : [];
+    const unknown = lost === null || lost === undefined;
+    return { needsCheck: unknown || parts.length > 0, unknown, text: parts.join("、") };
+  },
+
   _confirmRollback() {
-    const lost = Backup.preRestoreLoss();
-    const lostText = lost
-      ? Backup.V9_LISTS.filter((k) => lost[k] > 0).map((k) => `${Backup.LIST_LABELS[k]} ${lost[k]}件`).join("、")
-      : "";
+    const w = this.rollbackWarning(Backup.preRestoreLoss());
     UI.showModal(`
       <p class="modal-title">復元前のデータに戻します</p>
       <p class="modal-body">いまのデータと、直前の復元の前のデータを入れ替えます。もう一度押せば、元の状態に戻せます。</p>
-      ${lostText ? `<p class="modal-body">入れ替えると、今の画面から次の記録が外れます：${escapeHtml(lostText)}</p>` : ""}
+      ${
+        w.needsCheck
+          ? `<div class="backup-pre" role="alert">
+               <p class="modal-body"><strong>${w.unknown ? "⚠ 比較できません。" : "⚠ 入れ替えると、今の画面から次の記録が外れます。"}</strong></p>
+               <p class="modal-body">${w.unknown ? "退避したデータを読めないため、外れる記録があるか確認できません。" : escapeHtml(w.text)}</p>
+               <label><input type="checkbox" id="backup-rollback-confirm" />${w.unknown ? "確認できないまま、入れ替えることを理解しました。" : "これらの記録が今の画面から外れることを確認しました。"}</label>
+             </div>`
+          : ""
+      }
       <div class="modal-actions">
         <button class="btn-secondary" id="backup-rollback-cancel">キャンセル</button>
-        <button class="btn-primary" id="backup-rollback-ok">戻す</button>
+        <button class="btn-primary" id="backup-rollback-ok"${w.needsCheck ? " disabled" : ""}>戻す</button>
       </div>`);
     document.getElementById("backup-rollback-cancel").addEventListener("click", () => UI.hideModal());
+    const check = document.getElementById("backup-rollback-confirm");
+    if (check) check.addEventListener("change", () => (document.getElementById("backup-rollback-ok").disabled = !check.checked));
     document.getElementById("backup-rollback-ok").addEventListener("click", () => {
+      if (check && !check.checked) return;
       const r = Backup.rollbackToPreRestore();
       if (r.ok) return this._showReloadModal("戻しました", "復元前のデータに戻しました。画面を再読み込みします。");
       this._showError({ message: r.message, details: [] }, false); // 状態は各メッセージが説明する

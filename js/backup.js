@@ -21,25 +21,33 @@ const Backup = {
   COUNT_KEYS: [
     "dailyRecords", "proteinEntries", "conditionEntries", "cycleEntries", "injections", "proteinProducts", "registeredFoods",
     "stockProducts", "stockOrders", "stockAdjustments",
-    "bowelEntries", "dayMarks", "placentaEntries",
+    "bowelEntries", "dayMarks", "placentaEntries", "skinEntries",
   ],
-  // v9 で増えた記録。古いバックアップとの照合（消える記録の確認）と件数表示に使う
+  // v9 で増えた記録（v10 の肌の記録は RECORD_LISTS）
   V9_LISTS: ["bowelEntries", "dayMarks", "placentaEntries"],
+  // 日付を持つ、アプリの画面から入力する記録（最新の記録日の計算に使う）
+  RECORD_LISTS: ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries"],
+  // 復元・「復元前に戻す」で、置き換え後に無くなる記録を数えて、本人の確認を必須にする対象（v36.4）
+  LOST_KEYS: ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries", "cycleEntries"],
   LIST_LABELS: {
     bowelEntries: "排便の記録",
     dayMarks: "「なし」の宣言",
     placentaEntries: "プラセンタの記録",
+    skinEntries: "肌の記録",
+    cycleEntries: "月経の記録",
     stockProducts: "薬剤名",
     stockOrders: "在庫の注文",
     stockAdjustments: "在庫の調整",
   },
   // 後の版で増えた件数。旧バックアップや、旧アプリの「保存データをそのまま書き出す」には件数の記載が無いので、記載があるときだけ照合する
   // v9 のファイルでも任意扱い（v35 の「保存データをそのまま書き出す」は、件数欄が10項目だけのため）
-  OPTIONAL_COUNT_KEYS: ["stockProducts", "stockOrders", "stockAdjustments", "bowelEntries", "dayMarks", "placentaEntries"],
+  // skinEntries は版に関係なく任意（v36.4）。v10 のファイルでも、v36.3 が「保存データをそのまま書き出す」と件数欄が無いため。
+  // 件数欄があるときは、どの版でも一致を必須にする。件数欄が無く記録が1件以上あるときは、本人の確認を必須にする
+  OPTIONAL_COUNT_KEYS: ["stockProducts", "stockOrders", "stockAdjustments", "bowelEntries", "dayMarks", "placentaEntries", "skinEntries"],
   KNOWN_TOP_KEYS: [
     "schemaVersion", "profile", "goals", "dailyRecords", "proteinEntries", "conditionEntries", "cycleEntries",
     "guardrails", "injections", "injectionSchedule", "injectionStock", "proteinProducts", "registeredFoods", "ui",
-    "stockProducts", "stockOrders", "stockAdjustments", "bowelEntries", "dayMarks", "placentaEntries",
+    "stockProducts", "stockOrders", "stockAdjustments", "bowelEntries", "dayMarks", "placentaEntries", "skinEntries",
   ],
   SCREENS: ["home", "records", "injection", "composition", "settings"],
 
@@ -256,6 +264,7 @@ const Backup = {
       mustConfirm.push(note);
     }
     if (fileVersion < 9) warnings.push("このバックアップには排便・補給なし・プラセンタの項目がありません。これらは空になります。");
+    if (fileVersion < 10) warnings.push("このバックアップには肌の記録の項目がありません。肌の記録は空になります（いまの肌の記録は、復元すると消えます）。");
     // 在庫の設定が無いバックアップ（開発中の形式）は、初期値を入れる。既存の投与済みの記録は削除せず、
     // 実記録かテスト用か判別できないので「要確認」にする（24本から自動で差し引かない）
     if (this._isObj(candidate) && candidate.schemaVersion === SCHEMA_VERSION) {
@@ -287,6 +296,11 @@ const Backup = {
 
     const result = this.validateState(candidate);
     warnings.push(...result.warnings);
+    // 未来の日付の肌の記録は、そのまま取り込み、分析には含めない。取り込む前に本人の確認を必須にする
+    const futureSkin = this._futureSkinCount(candidate);
+    if (futureSkin > 0 && result.errors.length === 0) {
+      mustConfirm.push(`肌の記録に未来の日付が${futureSkin}件あります。記録はそのまま取り込みますが、周期の区分など分析には含めません。`);
+    }
     if (result.errors.length > 0) {
       return fail("INVALID_STRUCTURE", "データの内容に問題があるため読み込めません。", result.errors.slice(0, 5).concat(result.errors.length > 5 ? [`ほか ${result.errors.length - 5} 件`] : []));
     }
@@ -331,7 +345,11 @@ const Backup = {
     for (const r of Array.isArray(state.dailyRecords) ? state.dailyRecords : []) push(r && r.date);
     for (const r of Array.isArray(state.proteinEntries) ? state.proteinEntries : []) push(r && r.date);
     for (const r of Array.isArray(state.conditionEntries) ? state.conditionEntries : []) push(r && r.date);
-    for (const k of this.V9_LISTS) for (const r of Array.isArray(state[k]) ? state[k] : []) push(r && r.date);
+    for (const k of this.RECORD_LISTS) {
+      // 肌の記録の未来日は最後の記録日にしない（復元の新旧比較・Sheets の最新記録日を、先の日付にしない）。ほかの記録は従来どおり
+      const today = k === "skinEntries" ? this._today() : null;
+      for (const r of Array.isArray(state[k]) ? state[k] : []) if (!(today && r && r.date > today)) push(r && r.date);
+    }
     for (const r of Array.isArray(state.cycleEntries) ? state.cycleEntries : []) {
       push(r && r.startDate);
       push(r && r.endDate);
@@ -422,12 +440,13 @@ const Backup = {
     return { older: reasons.length > 0, reasons };
   },
 
-  // 現在あるのに、置き換え後の内容に無い v9 の記録の件数（id と createdAt の両方で照合。id は削除後に再利用されるため）。
-  // 中身の編集だけが巻き戻る場合は検出しない
+  // 現在あるのに、置き換え後の内容に無い記録の件数（LOST_KEYS。id と createdAt の両方で照合。id は削除後に再利用されるため）。
+  // 件数の増減ではなく「現在ある記録のうち、置き換え後に id|createdAt が同じものが無い件数」で数える
+  // （差し替わって件数が同じ場合を見逃さない）。中身の編集だけが巻き戻る場合は検出しない
   lostRecords(incoming, current) {
     const out = {};
     const keyOf = (r) => `${r.id}|${r.createdAt}`;
-    for (const k of this.V9_LISTS) {
+    for (const k of this.LOST_KEYS) {
       const cur = current && Array.isArray(current[k]) ? current[k].filter((r) => this._isObj(r)) : [];
       const inc = new Set((incoming && Array.isArray(incoming[k]) ? incoming[k] : []).filter((r) => this._isObj(r)).map(keyOf));
       out[k] = cur.filter((r) => !inc.has(keyOf(r))).length;
@@ -435,7 +454,7 @@ const Backup = {
     return out;
   },
 
-  // 「復元前のデータに戻す」で、今の画面から外れる v9 の記録の件数。読めなければ null
+  // 「復元前のデータに戻す」で、今の画面から外れる記録の件数（LOST_KEYS）。読めなければ null
   preRestoreLoss() {
     try {
       const pre = JSON.parse(localStorage.getItem(this.PRE_RESTORE_KEY));
@@ -455,7 +474,7 @@ const Backup = {
     };
     const freshness = this._freshness(representative.incoming, representative.current);
     const lost = this.lostRecords(candidate, currentState);
-    for (const k of this.V9_LISTS) {
+    for (const k of this.LOST_KEYS) {
       if (lost[k] > 0) freshness.reasons.push(`現在ある${this.LIST_LABELS[k]}のうち${lost[k]}件が、バックアップにありません。`);
     }
     freshness.older = freshness.reasons.length > 0;
@@ -752,6 +771,9 @@ const Backup = {
     // 排便・宣言・プラセンタ（v9）
     this._validateV9(s, { err, warn, str, date, time, ts, intId, oneOf, isObj, list, uniqueIds });
 
+    // 肌の記録（v10）
+    this._validateSkin(s, { err, warn, str, date, ts, oneOf, isObj, list, uniqueIds });
+
     // 在庫の記録（v8）: 薬剤名・注文と入庫・調整・費用
     this._validateStock(s, { err, warn, str, date, dateOrNull, tsOrNull, num, intId, oneOf, isObj, list, uniqueIds, doseOptions });
 
@@ -901,6 +923,60 @@ const Backup = {
       else externalKeys.add(key);
     });
     this._mergeDayMarks(s, warn);
+  },
+
+  // 今日の日付（YYYY-MM-DD）。未来の日付の判定に使う。テストでは差し替える
+  _today() {
+    return typeof todayISODate === "function" ? todayISODate() : null;
+  },
+
+  // 肌の記録の検証（v10）。範囲は SKIN_FIELDS（data.js）。記録内の知らない項目は拒否しない
+  _futureSkinCount(s) {
+    const today = this._today();
+    if (!today || !s || !Array.isArray(s.skinEntries)) return 0;
+    return s.skinEntries.filter((e) => this._isObj(e) && this._isRealISODate(e.date) && e.date > today).length;
+  },
+
+  _validateSkin(s, v) {
+    const { err, warn, str, date, ts, oneOf, isObj, list, uniqueIds } = v;
+    const skin = list("skinEntries");
+    uniqueIds("skinEntries", skin, true);
+    const today = this._today();
+    const keys = new Set();
+    const primitive = (x) => x === null || (typeof x === "number" && Number.isFinite(x)) || (typeof x === "string" && x.length <= 64);
+    skin.forEach((e, i) => {
+      if (!isObj(e)) return;
+      const p = `skinEntries[${i}]`;
+      if (!date(e.date)) err(`${p}.date が日付ではありません`);
+      // 未来の日付は、形式が正しく実在する日なら拒否しない（dailyRecords・cycleEntries と同じ警告）。元の記録はそのまま保つ。
+      // 不正な形式・実在しない日付は、上の判定で従来どおり拒否する。本人の確認は parse() の mustConfirm
+      else if (today && e.date > today) warn(`${p}.date が未来の日付です（${e.date}）`);
+      for (const f of SKIN_FIELDS) {
+        // 11項目のキーは必ず持つ（アプリは全項目を書く）。欠けた記録は、あとで直せず「undefined」が出るため受けない
+        if (!Object.prototype.hasOwnProperty.call(e, f.key)) { err(`${p}.${f.key} がありません`); continue; }
+        const x = e[f.key];
+        if (x !== null && !(typeof x === "number" && Number.isFinite(x) && x >= f.min && x <= f.max)) err(`${p}.${f.key} が不正です（${f.min}〜${f.max}）`);
+      }
+      // メモの制御文字の基準は SkinLogic._memoError と同じ（復元できたのに直せない記録を作らない）
+      if (typeof e.memo !== "string" || [...e.memo].length > SKIN_MEMO_MAX || /[\u0000-\u0009\u000b-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(e.memo)) err(`${p}.memo が不正です`);
+      for (const k of ["createdAt", "updatedAt"]) if (!ts(e[k])) err(`${p}.${k} が不正です`);
+      const o = e.override === undefined ? null : e.override;
+      if (o !== null) {
+        const day = isObj(o) && o.cycleDay !== undefined ? o.cycleDay : null;
+        const phase = isObj(o) && o.phase !== undefined ? o.phase : null;
+        const ok = isObj(o) && (day === null || (Number.isInteger(day) && day >= 1 && day <= SKIN_OVERRIDE_DAY_MAX)) && (phase === null || oneOf(phase, SKIN_OVERRIDE_PHASES));
+        if (!ok) err(`${p}.override が不正です`);
+      }
+      if (!oneOf(e.source, SKIN_SOURCES)) err(`${p}.source が不正です`);
+      const key = e.externalKey === undefined ? null : e.externalKey;
+      if (key !== null) {
+        if (typeof key !== "string" || !/^[\x21-\x7e]{1,256}$/.test(key)) err(`${p}.externalKey が不正です`);
+        else if (keys.has(key)) err(`${p}.externalKey が重複しています`);
+        else keys.add(key);
+      }
+      const c = e.legacy;
+      if (c !== undefined && !(isObj(c) && Object.keys(c).length <= 20 && Object.values(c).every(primitive))) err(`${p}.legacy が不正です`);
+    });
   },
 
   // 同じ日・同じ種類の宣言は1件にまとめる（状態は有無で決まるので、重複で復元全体を止めない）。

@@ -107,7 +107,7 @@ test("利用開始日を保存しても、他の記録・schemaVersion・注射�
   const after = clone(state);
   const strip = (s) => ({ ...s, profile: { ...s.profile, startDate: null } });
   assert.deepEqual(strip(after), strip(before), "startDate以外はすべて同じ");
-  assert.equal(after.schemaVersion, 9);
+  assert.equal(after.schemaVersion, 10);
   assert.equal(Object.keys(after.profile).sort().join(), Object.keys(before.profile).sort().join(), "profileに新規fieldを増やさない");
 });
 

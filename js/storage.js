@@ -301,6 +301,20 @@ const MIGRATIONS = {
     state.schemaVersion = 9;
     return state;
   },
+
+  // v9: 肌の記録の入れ物が無い。v10: 空の skinEntries を足すだけの冪等な移行（v36.4）。
+  // 既存の項目は、schemaVersion の値以外を一切変えない（id・日時を作らないので、何度やっても同じ結果になる）。
+  9: (state) => {
+    // 無い・null だけを空にする。配列でない壊れた値は上書きせず、移行失敗（何も保存しない）にする
+    // 排便・宣言・プラセンタも同じ。v36.3 までの「同じ版の守り」（配列でない値は上書きしない）が、移行の経路でも外れないようにする
+    for (const k of ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries"]) {
+      if (state[k] === undefined || state[k] === null) {
+        if (k === "skinEntries") state[k] = [];
+      } else if (!Array.isArray(state[k])) throw new Error("記録の形式が正しくありません");
+    }
+    state.schemaVersion = 10;
+    return state;
+  },
 };
 
 const Storage = {
@@ -407,6 +421,8 @@ const Storage = {
         this.readOnlyReason = "migrationFailed";
         return JSON.parse(raw); // 途中まで書き換わったものは使わず、保存されている内容のまま返す
       }
+      // 移行のあとにも「同じ版の補完」（在庫の入れ物・記録の入れ物）を通す。揃っていれば何も変えない
+      this._completeContainers(state);
       if (backedUp) {
         // マイグレーション結果を保存し、次回読み込みで同じ変換を繰り返さないようにする。
         // 保存できなければ読み取り専用にして知らせる（保存データは移行前のまま残り、次の起動でやり直せる）
@@ -424,22 +440,29 @@ const Storage = {
     // 同じ版のデータは変換不要なので、読み込みだけでは書き込まない。
     // ただし在庫の設定（開発中のv5データ）や在庫の記録の入れ物が無いときだけ、初期値を入れて保存する
     // （既存の記録は変更しない。入れ物が無いままだと、書き出したバックアップを復元できないため）
-    const v9Lists = ["bowelEntries", "dayMarks", "placentaEntries"];
+    const recordLists = ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries"];
     // 配列でない値は上書きしない。そのまま起動すると、書き出すバックアップがすべて復元できなくなる
-    if (v9Lists.some((k) => state[k] !== undefined && state[k] !== null && !Array.isArray(state[k]))) {
+    if (recordLists.some((k) => state[k] !== undefined && state[k] !== null && !Array.isArray(state[k]))) {
       console.error("[BodyGarden] 記録の形式が正しくありません。何も保存しません");
       this.readOnly = true;
       this.readOnlyReason = "migrationFailed";
       return state;
     }
-    const missingLists = ["stockProducts", "stockOrders", "stockAdjustments", ...v9Lists].filter((k) => state[k] === undefined || state[k] === null);
+    if (this._completeContainers(state)) this.save(state);
+    return state;
+  },
+
+  // 在庫の設定・在庫と記録の入れ物が無いときだけ初期値を入れる（既存の記録は変更しない）。補ったら true
+  _completeContainers(state) {
+    const recordLists = ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries"];
+    const missingLists = ["stockProducts", "stockOrders", "stockAdjustments", ...recordLists].filter((k) => state[k] === undefined || state[k] === null);
     if (!state.injectionStock || !state.injectionSchedule || missingLists.length) {
       if (!state.injectionSchedule) state.injectionSchedule = createDefaultInjectionSchedule();
       applyStockBaseline(state);
       for (const k of missingLists) state[k] = [];
-      this.save(state);
+      return true;
     }
-    return state;
+    return false;
   },
 
   // 初回起動時・復旧時の共通処理。startDateを今日にセットして保存する

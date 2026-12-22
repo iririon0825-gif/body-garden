@@ -178,7 +178,7 @@ test("2タップで記録し、Recorded と Undo を出す。注射・在庫・P
   assert.match(x.html(), /Recorded/);
   assert.equal(x.card.querySelectorAll('[data-placenta="record"]').length, 0, "記録直後は記録ボタンを出さない");
   assert.deepEqual(others(x.s), before);
-  assert.equal(x.s.schemaVersion, 9);
+  assert.equal(x.s.schemaVersion, 10);
 });
 
 test("連打: 「記録する」を続けて押しても1件。記録直後のボタンは短時間押せない", () => {

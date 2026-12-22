@@ -50,7 +50,7 @@ test("v7 → v8: 既存の全項目は1つも変わらず、残数も同じ。�
   const before = v7State(env);
   env.ls.setItem(env.STORAGE_KEY, JSON.stringify(before));
   const s = env.Storage.load();
-  assert.equal(s.schemaVersion, 9);
+  assert.equal(s.schemaVersion, 10);
   assert.deepEqual(stripV8(s), before);
   for (const k of NEW_TOP) assert.deepEqual(clone(s[k]), []);
   for (const k of NEW_STOCK) assert.equal(s.injectionStock[k], null, k);

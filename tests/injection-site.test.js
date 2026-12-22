@@ -21,7 +21,7 @@ test("INJECTION_SITES: 4つ・固定の並び・表示名（右腹部/左腹部�
     { id: LT, label: "左大腿" },
   ]);
   assert.equal(env.get("createEmptyInjection()").site, null, "新しい記録は site:null");
-  assert.equal(env.get("SCHEMA_VERSION"), 9, "schemaVersion は現行の版");
+  assert.equal(env.get("SCHEMA_VERSION"), 10, "schemaVersion は現行の版");
 });
 
 // ============ ローテーション ============

@@ -1,4 +1,4 @@
-// Body Garden — 排便・「なし」の宣言・プラセンタ（v9 の3項目）に共通する部品。DOM には触れない。
+// Body Garden — 排便・「なし」の宣言・プラセンタ（v9 の3項目）・肌の記録（v10）に共通する部品。DOM には触れない。
 //
 // 方針
 //  - 各ロジックの操作は、検証してから state の配列を「新しい配列に差し替える」。元の配列と記録は書き換えない
@@ -7,7 +7,7 @@
 
 const RecordLogic = {
   MEMO_MAX: 500,
-  KEYS: ["bowelEntries", "dayMarks", "placentaEntries"],
+  KEYS: ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries"],
 
   ymd(d) {
     const p = (n) => String(n).padStart(2, "0");

@@ -96,6 +96,7 @@ const CsvLogic = {
     bowel: "排便",
     day_marks: "「なし」の宣言",
     placenta: "プラセンタ",
+    skin: "肌",
     export_info: "書き出し情報",
   },
 
@@ -436,6 +437,29 @@ const CsvLogic = {
     return { headers, rows };
   },
 
+  // 肌の記録。季節・周期Day・フェーズは保存値ではなく、書き出す時点で表示と同じ計算（SkinLogic）で出す。手で直した値がある記録は、その値
+  buildSkin(state, now = new Date()) {
+    const headers = ["ID", "日付", ...SKIN_FIELDS.map((f) => f.csv), "季節", "周期Day", "フェーズ", "手動で直した", "メモ", "入力元", "記録日時", "更新日時"];
+    const rows = this._byDate(this._list(state.skinEntries)).map((e) => {
+      const r = typeof SkinLogic !== "undefined" ? SkinLogic.resolve(state, e, now) : { season: null, day: null, phaseLabel: "", dayOverridden: false, phaseOverridden: false };
+      const manual = r.dayOverridden && r.phaseOverridden ? "Dayとフェーズ" : r.dayOverridden ? "Day" : r.phaseOverridden ? "フェーズ" : "";
+      return [
+        e.id,
+        e.date,
+        ...SKIN_FIELDS.map((f) => (typeof e[f.key] === "number" ? e[f.key] : null)),
+        r.season ? SkinLogic.SEASON_LABELS[r.season] : "",
+        r.day,
+        r.phaseLabel,
+        manual,
+        e.memo || "",
+        e.source === "import" ? "取り込み" : "アプリ",
+        this._localTs(e.createdAt),
+        this._localTs(e.updatedAt),
+      ];
+    });
+    return { headers, rows };
+  },
+
   buildExportInfo(state, now = new Date()) {
     const weight = this._weightRecords(state);
     const comp = this._compositionRecords(state);
@@ -475,6 +499,7 @@ const CsvLogic = {
       ["bowel 件数", this._list(state.bowelEntries).length],
       ["day_marks 件数", this._list(state.dayMarks).length],
       ["placenta 件数", this._list(state.placentaEntries).length],
+      ["skin 件数", this._list(state.skinEntries).length],
       ["身長_cm", state.profile ? state.profile.heightCm : null],
       ["在庫_初期本数", initial],
       ["在庫_数える本数", counts],
@@ -523,6 +548,7 @@ const CsvLogic = {
       { sheet: "bowel", ...this.buildBowel(state) },
       { sheet: "day_marks", ...this.buildDayMarks(state) },
       { sheet: "placenta", ...this.buildPlacenta(state) },
+      { sheet: "skin", ...this.buildSkin(state, now) },
       { sheet: "export_info", ...info },
     ];
   },

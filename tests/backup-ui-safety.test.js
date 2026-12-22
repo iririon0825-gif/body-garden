@@ -42,12 +42,12 @@ function setupBackupUI() {
   return { env, ...env, ui:env.get("BackupUI"), t:env.get("__t"), events:env.get("__events"), els:env.get("__els"), UI:env.get("UI") };
 }
 
-test("R10: default stateの最上位項目とKNOWN_TOP_KEYSが一致し、schemaは9・formatは据え置き", () => {
+test("R10: default stateの最上位項目とKNOWN_TOP_KEYSが一致し、schemaは10・formatは据え置き", () => {
   const env = loadEnv();
   const state = env.get("createDefaultState()");
   assert.deepEqual(Object.keys(state).sort(), clone(env.Backup.KNOWN_TOP_KEYS).sort());
   assert.ok(env.Backup.COUNT_KEYS.every((k) => Array.isArray(state[k])));
-  assert.equal(state.schemaVersion, 9);
+  assert.equal(state.schemaVersion, 10);
   assert.equal(env.Backup.FORMAT_VERSION, 1);
 });
 
@@ -271,11 +271,100 @@ test("v36.0 UI: 復元前に戻す確認に、外れる記録の件数を出す"
   env.ls.map.set(env.STORAGE_KEY, JSON.stringify(cur));
   env.ls.map.set(env.Backup.PRE_RESTORE_KEY, JSON.stringify(sampleState(env)));
   ui._confirmRollback();
-  assert.match(t.modal, /今の画面から次の記録が外れます：「なし」の宣言 1件/);
+  assert.match(t.modal, /今の画面から次の記録が外れます/);
+  assert.match(t.modal, /「なし」の宣言 1件/);
+  assert.match(t.modal, /id="backup-rollback-ok" disabled/, "確認のチェックを入れるまで押せない");
 });
 
 test("v36.0 UI: 移行結果を保存できなかったときの帯がある", () => {
   const { ui } = setupBackupUI();
   assert.match(ui.BANNER_MESSAGES.migrationSaveFailed, /保存できませんでした/);
   assert.match(ui.BANNER_MESSAGES.migrationSaveFailed, /元のデータは残っています/);
+});
+
+// ---------- v36.4: 肌・月経が外れるときの確認（復元・復元前に戻す） ----------
+
+const skinRow = (o = {}) => ({ id: 1, date: "2030-02-10", total: 72, skinAge: 34, shimi: null, shiwa: null, kime: null, suibun: null, kusumi: null, keana: null, danryoku: null, hariShita: null, hariUe: null, memo: "", override: null, source: "app", externalKey: null, createdAt: "2030-02-10T00:00:00.000Z", updatedAt: "2030-02-10T00:00:00.000Z", ...o });
+
+test("v36.4 UI: 復元前に戻す。肌・月経が外れるなら件数を出し、チェックを入れるまで押せない（押してもチェックが無ければ戻さない）", () => {
+  const { env, ui, t, events, els } = setupBackupUI();
+  const cur = sampleState(env);
+  cur.skinEntries = [skinRow(), skinRow({ id: 2 })];
+  cur.cycleEntries = [{ id: 1, startDate: "2030-01-01", endDate: "2030-01-06", comment: "", createdAt: "2030-01-01T00:00:00.000Z", updatedAt: "2030-01-01T00:00:00.000Z" }];
+  env.ls.map.set(env.STORAGE_KEY, JSON.stringify(cur));
+  const pre = sampleState(env);
+  pre.schemaVersion = 9;
+  delete pre.skinEntries;
+  env.ls.map.set(env.Backup.PRE_RESTORE_KEY, JSON.stringify(pre));
+  let rolled = 0;
+  env.Backup.rollbackToPreRestore = () => (rolled++, { ok: false, message: "x" });
+  ui._confirmRollback();
+  assert.match(t.modal, /肌の記録 2件/);
+  assert.match(t.modal, /月経の記録 1件/);
+  assert.match(t.modal, /id="backup-rollback-confirm"/);
+  assert.match(t.modal, /id="backup-rollback-ok" disabled/);
+  events.get("backup-rollback-ok:click")();
+  assert.equal(rolled, 0, "チェックが無ければ戻さない");
+  els.get("backup-rollback-confirm").checked = true;
+  events.get("backup-rollback-confirm:change")();
+  assert.equal(els.get("backup-rollback-ok").disabled, false);
+  events.get("backup-rollback-ok:click")();
+  assert.equal(rolled, 1);
+});
+
+test("v36.4 UI: 復元前に戻す。退避が読めず比較できないときは「比較できません」と出し、チェック必須。外れる記録が無ければ確認は要らない", () => {
+  const { env, ui, t } = setupBackupUI();
+  env.ls.map.set(env.STORAGE_KEY, JSON.stringify(sampleState(env)));
+  env.ls.map.set(env.Backup.PRE_RESTORE_KEY, "{壊れている");
+  ui._confirmRollback();
+  assert.match(t.modal, /比較できません/);
+  assert.match(t.modal, /id="backup-rollback-confirm"/);
+  assert.match(t.modal, /id="backup-rollback-ok" disabled/);
+  // 比べられて、外れる記録が無い
+  env.ls.map.set(env.Backup.PRE_RESTORE_KEY, JSON.stringify(sampleState(env)));
+  ui._confirmRollback();
+  assert.doesNotMatch(t.modal, /backup-rollback-confirm|比較できません/);
+  assert.doesNotMatch(t.modal, /id="backup-rollback-ok" disabled/);
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.rollbackWarning(null))), { needsCheck: true, unknown: true, text: "" });
+  assert.equal(ui.rollbackWarning({ bowelEntries: 0, dayMarks: 0, placentaEntries: 0, skinEntries: 0, cycleEntries: 0 }).needsCheck, false);
+  assert.equal(ui.rollbackWarning({ skinEntries: 1 }).text, "肌の記録 1件");
+});
+
+test("v36.4 UI: 復元の確認。肌が差し替わる・減るときは、チェックを入れるまで「置き換えて復元」を押せない", () => {
+  const { env, ui, t, events, els } = setupBackupUI();
+  env.Backup._today = () => "2030-04-20";
+  const cur = sampleState(env);
+  cur.skinEntries = [skinRow(), skinRow({ id: 2 })];
+  const inc = sampleState(env);
+  inc.skinEntries = [skinRow({ createdAt: "2030-03-01T00:00:00.000Z" }), skinRow({ id: 2, createdAt: "2030-03-02T00:00:00.000Z" })];
+  const r = env.Backup.parse(env.Backup.serialize(inc), cur);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  ui._showConfirm(r);
+  assert.match(t.modal, /肌の記録のうち2件が、バックアップにありません/);
+  assert.match(t.modal, /肌の記録<\/th><td>2 件<\/td><td>2 件/);
+  assert.match(t.modal, /id="backup-confirm-ok" disabled/);
+  els.get("backup-stale-confirm").checked = true;
+  events.get("backup-stale-confirm:change")();
+  assert.equal(els.get("backup-confirm-ok").disabled, false);
+});
+
+test("v36.4 UI: 肌の未来日だけが理由の確認でも、チェック欄が出て、チェックするまで復元できない。文言は理由に合う", () => {
+  const { env, ui, t, events, els } = setupBackupUI();
+  env.Backup._today = () => "2030-04-20";
+  const cur = sampleState(env);
+  const inc = sampleState(env);
+  inc.skinEntries = [skinRow({ date: "2030-05-02" })];
+  const r = env.Backup.parse(env.Backup.serialize(inc), cur);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.summary.freshness.older, false);
+  assert.equal(r.summary.mustConfirm.length, 1);
+  ui._showConfirm(r);
+  assert.match(t.modal, /肌の記録に未来の日付が1件あります/);
+  assert.match(t.modal, /id="backup-stale-confirm"/);
+  assert.match(t.modal, /id="backup-confirm-ok" disabled/);
+  assert.match(t.modal, /上の確認事項を読んだうえで、現在のデータが置き換わることを理解しました/);
+  assert.doesNotMatch(t.modal, /内容を確認できないまま/);
+  els.get("backup-stale-confirm").checked = true;
+  events.get("backup-stale-confirm:change")();
+  assert.equal(els.get("backup-confirm-ok").disabled, false);
 });

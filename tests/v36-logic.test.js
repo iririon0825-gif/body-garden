@@ -288,7 +288,7 @@ test("読み取り専用のときは、どの操作も何も変えない", () =>
 
 test("別の新しい版が保存されていた場合も、上書きせず元に戻る", () => {
   const t = setup();
-  const newer = JSON.stringify({ schemaVersion: 10 });
+  const newer = JSON.stringify({ schemaVersion: 11 });
   t.env.ls.map.set(t.env.STORAGE_KEY, newer);
   assert.equal(t.B.add(t.s, bowel(), NOW).code, "SAVE_FAILED");
   assert.equal(t.s.bowelEntries.length, 0);

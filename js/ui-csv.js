@@ -113,6 +113,7 @@ const CsvUI = {
       bowel: "buildBowel",
       day_marks: "buildDayMarks",
       placenta: "buildPlacenta",
+      skin: "buildSkin",
     }[sheet];
     return { sheet, ...CsvLogic[fn](this._state) };
   },

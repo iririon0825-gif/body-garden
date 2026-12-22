@@ -36,8 +36,8 @@ test("版の下限が無い状態では v7 を受け付け、下限を記録す�
   assert.equal(gs.props.BG_SCHEMA_FLOOR, "7");
   assert.equal(gs.post(await payload(c, v7(c, 1), gen(2))).ok, true);
   assert.equal(gs.post(await payload(c, current(c), gen(3))).ok, true);
-  assert.equal(gs.props.BG_SCHEMA_FLOOR, "9");
-  assert.deepEqual(gs.log.dataRows().map((r) => r[1]), [7, 7, 9]);
+  assert.equal(gs.props.BG_SCHEMA_FLOOR, "10");
+  assert.deepEqual(gs.log.dataRows().map((r) => r[1]), [7, 7, 10]);
 });
 
 test("v8 を保存した後の v7 は、新しい世代でも拒否し、latest_snapshot と backup_log を変えない", async () => {
@@ -82,7 +82,7 @@ test("下限は書き込みの前に引き上げる（読み戻しに失敗し�
   };
   assert.equal(gs.post(await payload(c, current(c), gen(2))).error, "readback_mismatch");
   gs.snapshot.getRange = original;
-  assert.equal(gs.props.BG_SCHEMA_FLOOR, "9");
+  assert.equal(gs.props.BG_SCHEMA_FLOOR, "10");
   assert.equal(gs.post(await payload(c, v7(c), gen(3))).error, "schema_downgrade");
   assert.equal(gs.post(await payload(c, current(c), gen(4))).ok, true);
 });
@@ -123,6 +123,6 @@ test("旧い v7 のバックアップは、新しいアプリで復元（v8へ�
   for (const k of ["stockProducts", "stockOrders", "stockAdjustments"]) delete e.counts[k];
   const parsed = c.env.Backup.parse(JSON.stringify(e), null);
   assert.equal(parsed.ok, true, JSON.stringify(parsed));
-  assert.equal(parsed.state.schemaVersion, 9);
+  assert.equal(parsed.state.schemaVersion, 10);
   assert.equal(gs.post(await payload(c, parsed.state, gen(2))).ok, true);
 });

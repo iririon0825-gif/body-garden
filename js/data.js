@@ -3,7 +3,7 @@
 // すべて profile / goals / proteinProducts / registeredFoods に保持し、
 // UI側は必ずこれらを参照する。
 
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 
 // ============ 注射管理の定数 ============
 // 製剤規格（マンジャロ皮下注アテオス、各0.5mL）。出典: 日本イーライリリー電子添付文書
@@ -317,6 +317,39 @@ const PLACENTA_SOURCES = ["app", "import"];
 const PLACENTA_DEFAULT_PRODUCT_NAME = "ラエンネック";
 const PLACENTA_MAX_AMPOULES = 99;
 
+// v10: 肌の記録（Skin Insight 統合。v36.4）。1件＝1回の測定で、同じ日の複数件を許す。
+//   skinEntries: {id, date, total, skinAge, shimi, shiwa, kime, suibun, kusumi, keana, danryoku, hariShita, hariUe,
+//                 memo, override: null|{cycleDay, phase}, source, externalKey|null, legacy?, createdAt, updatedAt}
+//   数値の11項目は 数値|null。構造・表面・ハリの平均、季節、周期Day、フェーズは保存せず、表示のたびに計算する。
+//   override は、本人が手で直した値だけ（null の側は自動）。写真は保存しない。
+// 項目の定義は、ここの1か所だけ。入力・一覧・検証・CSV・取り込みがこれを参照する（手書きで複製しない）。
+const SKIN_FIELDS = [
+  { key: "total", label: "肌スコア", group: "main", min: 0, max: 100, csv: "肌スコア" },
+  { key: "skinAge", label: "肌年齢", group: "main", min: 10, max: 80, csv: "肌年齢" },
+  { key: "shimi", label: "シミ", group: "item", min: 0, max: 100, csv: "シミ" },
+  { key: "shiwa", label: "シワ", group: "item", min: 0, max: 100, csv: "シワ" },
+  { key: "kime", label: "キメ", group: "item", min: 0, max: 100, csv: "キメ" },
+  { key: "suibun", label: "水分", group: "item", min: 0, max: 100, csv: "水分" },
+  { key: "kusumi", label: "くすみ", group: "item", min: 0, max: 100, csv: "くすみ" },
+  { key: "keana", label: "毛穴", group: "item", min: 0, max: 100, csv: "毛穴" },
+  { key: "danryoku", label: "弾力", group: "item", min: 0, max: 100, csv: "弾力" },
+  { key: "hariShita", label: "下顔ハリ", group: "item", min: 0, max: 100, csv: "下顔ハリ" },
+  { key: "hariUe", label: "上顔ハリ", group: "item", min: 0, max: 100, csv: "上顔ハリ" },
+];
+const SKIN_SOURCES = ["app", "import"];
+const SKIN_MEMO_MAX = 500;
+const SKIN_OVERRIDE_DAY_MAX = 60; // 手で直す周期Day（1〜60）
+// 手で入れられるフェーズ。「不明」は自動の結果としてだけ出し、手で入れる値にしない
+const SKIN_OVERRIDE_PHASES = ["menstrual", "follicular", "ovulation", "luteal-early", "luteal-late"];
+const SKIN_PHASE_LABELS = {
+  menstrual: "月経期",
+  follicular: "卵胞期",
+  ovulation: "排卵期（目安）",
+  "luteal-early": "黄体前期",
+  "luteal-late": "黄体後期",
+  unknown: "不明",
+};
+
 // status: 'active' | 'archived'。使用済み商品は物理削除せずarchiveする（過去記録保護のため）。
 // isDefault: ACTIVEな商品が複数ある場合に自動選択される既定商品（常に高々1件のみtrue）。
 const DEFAULT_PROTEIN_PRODUCTS = [
@@ -346,6 +379,7 @@ function createDefaultState() {
     bowelEntries: [], // 排便の記録（v9）
     dayMarks: [], // 「排便なし」「補給なし」の宣言（v9）
     placentaEntries: [], // プラセンタの記録（v9。画面は後の版）
+    skinEntries: [], // 肌の記録（v10）
     proteinProducts: JSON.parse(JSON.stringify(DEFAULT_PROTEIN_PRODUCTS)),
     registeredFoods: JSON.parse(JSON.stringify(DEFAULT_REGISTERED_FOODS)),
     ui: {

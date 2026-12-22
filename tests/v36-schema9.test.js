@@ -16,7 +16,7 @@ const AT = "2026-10-01T09:00:00.000Z";
 // 公開中の版（v35.4）が保存している形: 17項目
 function v8State(env) {
   const s = clone(sampleState(env));
-  for (const k of V9) delete s[k];
+  for (const k of [...V9, "skinEntries"]) delete s[k];
   s.schemaVersion = 8;
   return s;
 }
@@ -51,7 +51,7 @@ const used = (env) => [...env.ls.map].reduce((n, [k, v]) => n + k.length + v.len
 
 // ---------- 移行 ----------
 
-test("v8 → v9: 既存の17項目は schemaVersion 以外そのまま。空の3項目が増え、移行前の生データが残る", () => {
+test("v8 → 現行（v10）: 既存の17項目は schemaVersion 以外そのまま。空の4項目が増え、移行前の生データが残る", () => {
   const env = loadEnv();
   const before = v8State(env);
   const raw = JSON.stringify(before);
@@ -60,10 +60,10 @@ test("v8 → v9: 既存の17項目は schemaVersion 以外そのまま。空の3
   assert.equal(env.Storage.readOnly, false);
   const after = stored(env);
   assert.equal(Object.keys(before).length, 17);
-  assert.equal(Object.keys(after).length, 20);
+  assert.equal(Object.keys(after).length, 21);
   for (const k of Object.keys(before)) if (k !== "schemaVersion") assert.deepEqual(after[k], before[k], k);
-  assert.equal(after.schemaVersion, 9);
-  for (const k of V9) assert.deepEqual(after[k], []);
+  assert.equal(after.schemaVersion, 10);
+  for (const k of [...V9, "skinEntries"]) assert.deepEqual(after[k], []);
   assert.deepEqual(clone(s), after);
   assert.equal(env.ls.getItem(`${env.STORAGE_KEY}.preMigration.v8`), raw);
 });
@@ -84,10 +84,10 @@ test("移行を繰り返しても同じ結果になり、2回目の起動は何�
   assert.equal(env.ls.getItem(env.STORAGE_KEY), once);
 });
 
-test("v1 からの連鎖でも v9 まで進む。既にある3項目の中身は残す", () => {
+test("v1 からの連鎖でも現行（v10）まで進む。既にある3項目の中身は残す", () => {
   const env = loadEnv();
   const migrated = env.Storage.migrate({ schemaVersion: 1, dailyRecords: [], injections: [] }, { strict: true });
-  assert.equal(migrated.schemaVersion, 9);
+  assert.equal(migrated.schemaVersion, 10);
   const s = v8State(env);
   s.bowelEntries = [bowel()];
   put(env, s);
@@ -156,7 +156,7 @@ test("移行時の使用量の最大は「移行前の全体 + 本体とほぼ�
     limit(env, quota);
     const state = env.Storage.load();
     assert.equal(env.Storage.readOnlyReason, reason, `quota=${quota}`);
-    assert.equal(state.schemaVersion, 9);
+    assert.equal(state.schemaVersion, 10);
     if (reason) {
       assert.equal(env.ls.getItem(env.STORAGE_KEY), raw, "保存データは移行前のまま");
       assert.equal(env.Storage.save(state), false);
@@ -178,18 +178,18 @@ test("移行の保存に失敗しても、次の起動（空きができた後�
   env.Storage.readOnly = false;
   env.Storage.readOnlyReason = null;
   env.Storage.load();
-  assert.equal(stored(env).schemaVersion, 9);
+  assert.equal(stored(env).schemaVersion, 10);
 });
 
 // ---------- バックアップと復元 ----------
 
-test("v9 の書き出し → 復元で、20項目すべてが一致する（記録内の知らない項目も残る）", () => {
+test("現行（v10）の書き出し → 復元で、21項目すべてが一致する（記録内の知らない項目も残る）", () => {
   const env = loadEnv();
   const s = v9State(env);
   const r = env.Backup.parse(env.Backup.serialize(s), s);
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual(clone(r.state), s);
-  assert.equal(Object.keys(r.state).length, 20);
+  assert.equal(Object.keys(r.state).length, 21);
   assert.deepEqual(clone(r.summary.mustConfirm), []);
   assert.equal(r.summary.freshness.older, false);
   assert.equal(env.Backup.applyRestore(r.state).ok, true);
@@ -213,7 +213,7 @@ test("同じ id でも createdAt が違えば別の記録として数える（id
   const cur = v9State(env);
   const inc = clone(cur);
   inc.bowelEntries[0].createdAt = "2026-09-01T00:00:00.000Z";
-  assert.deepEqual(clone(env.Backup.lostRecords(inc, cur)), { bowelEntries: 1, dayMarks: 0, placentaEntries: 0 });
+  assert.deepEqual(clone(env.Backup.lostRecords(inc, cur)), { bowelEntries: 1, dayMarks: 0, placentaEntries: 0, skinEntries: 0, cycleEntries: 0 });
 });
 
 test("v35 の「そのまま書き出す」で作った v9 ファイル（件数欄が10項目）は復元でき、確認を必要とする", () => {
@@ -291,7 +291,7 @@ test("最後の記録日に3項目を含める。復元前に戻すと外れる�
   const empty = v9State(env);
   for (const k of V9) empty[k] = [];
   env.ls.map.set(env.Backup.PRE_RESTORE_KEY, JSON.stringify(empty));
-  assert.deepEqual(clone(env.Backup.preRestoreLoss()), { bowelEntries: 2, dayMarks: 2, placentaEntries: 2 });
+  assert.deepEqual(clone(env.Backup.preRestoreLoss()), { bowelEntries: 2, dayMarks: 2, placentaEntries: 2, skinEntries: 0, cycleEntries: 0 });
 });
 
 // ---------- CSV ----------
@@ -332,7 +332,7 @@ function device(gs) {
 
 const sheetState = (gs, S) => S.reconstruct(gs.snapshot.dataRows().map((r) => ({ key: r[0], chunk_index: Number(r[1]), chunk_count: Number(r[2]), json_chunk: r[3] }))).state;
 
-test("更新後の初回送信: 保護を通り、版が上がる前の控えを作り、下限が 9 になる。以後の v8 は拒否", async () => {
+test("更新後の初回送信: 保護を通り、版が上がる前の控えを作り、下限が 10 になる。以後の v8 は拒否", async () => {
   const gs = loadAppsScript();
   const a = device(gs);
   const s8 = v8State(a.env);
@@ -341,9 +341,9 @@ test("更新後の初回送信: 保護を通り、版が上がる前の控えを
   assert.equal(gs.props.BG_REQUIRE_BASE, "1");
   assert.equal(gs.props.BG_SCHEMA_FLOOR, "8");
   assert.equal((await a.update()).confirmed, true);
-  assert.equal(gs.props.BG_SCHEMA_FLOOR, "9");
+  assert.equal(gs.props.BG_SCHEMA_FLOOR, "10");
   assert.equal(gs.book.copies.length, 1, "版が上がる前の控え");
-  assert.equal(sheetState(gs, a.S).schemaVersion, 9);
+  assert.equal(sheetState(gs, a.S).schemaVersion, 10);
   assert.equal(a.S.conflictInfo(), null);
   assert.equal(gs.post({ ...v8Request, snapshotCreatedAt: new Date(a.clock.t + 60000).toISOString() }).error, "schema_downgrade");
 });
@@ -380,12 +380,12 @@ test("更新後の初回送信が通信に失敗しても、端末も Sheets も
   };
   const r = await a.update();
   assert.notEqual(r.confirmed, true);
-  assert.equal(stored(a.env).schemaVersion, 9);
+  assert.equal(stored(a.env).schemaVersion, 10);
   assert.equal(JSON.stringify(gs.snapshot.rows), before);
   a.net.impl = ok;
   a.clock.t += 3 * 60 * 60 * 1000;
   assert.equal((await a.S.flush()).confirmed, true);
-  assert.equal(sheetState(gs, a.S).schemaVersion, 9);
+  assert.equal(sheetState(gs, a.S).schemaVersion, 10);
 });
 
 test("Google 側は書けたが応答が届かなかった場合も、競合にならず確認できる", async () => {
@@ -453,7 +453,7 @@ test("競合の比較表に、3項目の件数と双方のデータの版が出�
   assert.match(html, /排便の記録<\/th><td>7 件<\/td><td>2 件/);
   assert.match(html, /「なし」の宣言/);
   assert.match(html, /プラセンタの記録/);
-  assert.match(html, /Sheets側 v9 ／ この端末 v9/);
+  assert.match(html, /Sheets側 v9 ／ この端末 v10/);
 });
 
 // ---------- 公開中の版（v35.4）との組み合わせ ----------
@@ -501,7 +501,7 @@ test("版が上がる前の控え（v8 の内容）は、CSV → 照合ツール
   const fresh = loadEnv();
   const p = fresh.Backup.parse(r.json, null);
   assert.equal(p.ok, true, JSON.stringify(p));
-  assert.equal(p.state.schemaVersion, 9);
+  assert.equal(p.state.schemaVersion, 10);
   for (const k of Object.keys(s8)) if (k !== "schemaVersion") assert.deepEqual(clone(p.state[k]), s8[k], k);
   for (const k of V9) assert.deepEqual(clone(p.state[k]), []);
 });

@@ -94,6 +94,7 @@ const SheetsSyncUI = {
     ["bowelEntries", "排便の記録"],
     ["dayMarks", "「なし」の宣言"],
     ["placentaEntries", "プラセンタの記録"],
+    ["skinEntries", "肌の記録"],
   ],
 
   // HOME の知らせを閉じる操作（閉じても、バックアップの状態は変わらない）
