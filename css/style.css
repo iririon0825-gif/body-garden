@@ -2538,6 +2538,9 @@ html:has([data-screen="skin"]:not([hidden])) body {
 .skin-grid .form-field { min-width: 0; }
 .skin-grid .form-field input,
 .skin-grid .form-field select { width: 100%; min-width: 0; min-height: 44px; }
+/* iOS Safari の日付欄は固有の最小幅を持ち、min-width:0 だけでは列幅（minmax(0,1fr)）を超えて右隣に重なる。見た目の標準装飾を外して列内に収める（選択ピッカーはそのまま使える） */
+.skin-grid .form-field input[type="date"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; text-align: left; }
+.skin-grid .form-field input[type="date"]::-webkit-date-and-time-value { min-width: 0; text-align: left; }
 .skin-shot { border: 1px dashed rgba(120, 100, 170, 0.5); border-radius: var(--radius-md); padding: 10px 12px; margin-bottom: 10px; text-align: center; }
 .skin-shot .cond-note { margin-bottom: 6px; }
 .skin-shot-img { display: block; max-width: 100%; max-height: 60vh; margin: 8px auto 2px; object-fit: contain; border-radius: var(--radius-md); }
