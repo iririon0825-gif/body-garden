@@ -849,3 +849,69 @@ test("軽微1: 取り込み案の作成で例外が出ても、固まらず失�
   assert.equal(x.IU._s.stage, "fail");
   assert.equal(x.env.ls.stateSets, 0);
 });
+
+// ---------- 2026-12-24 iPhone 実機の指摘 ----------
+
+const named = (name, s) => ({ name, size: s.length, arrayBuffer: async () => new TextEncoder().encode(s).buffer, text: async () => s });
+const choose = (x, kind, file) => x.IU._onCsvFile(kind, { files: file ? [file] : [], value: "x" });
+
+test("②: 選んだファイル名が出る。選び直すと替わり、選ばずに閉じると前のまま、外すと未選択に戻る", async () => {
+  const x = setup();
+  x.toFiles();
+  assert.equal((x.text().match(/まだ選んでいません/g) || []).length, 2);
+  await choose(x, "skin", named("skin-a.csv", H.appendixSkinCsv()));
+  assert.match(x.text(), /選んだファイル：skin-a\.csv/);
+  assert.equal((x.text().match(/まだ選んでいません/g) || []).length, 1);
+  assert.match(x.html(), />選び直す<input type="file"[^>]*data-imp-file="skin"/);
+  await choose(x, "skin", named("<b>skin-b.csv", H.appendixSkinCsv()));
+  assert.doesNotMatch(x.text(), /skin-a\.csv/);
+  assert.match(x.html(), /選んだファイル：&lt;b&gt;skin-b\.csv/);
+  await choose(x, "skin", null);
+  assert.match(x.text(), /選んだファイル：/);
+  await choose(x, "cycles", named("cycle-bad.csv", "x"));
+  assert.match(x.text(), /選んだファイル：cycle-bad\.csv/); // 読めなくても、どれを選んだかは出る
+  x.click("cycles-clear");
+  assert.doesNotMatch(x.text(), /cycle-bad\.csv/);
+});
+
+test("①: 選んだバックアップの名前が出て、選び直しの前に戻ると消える", async () => {
+  const x = setup();
+  x.click("start");
+  assert.match(x.text(), /まだ選んでいません/);
+  await x.IU._onBackupFile({ files: [named("backup-a.json", x.backupText())], value: "x" });
+  assert.match(x.text(), /選んだファイル：backup-a\.json/);
+  assert.match(x.text(), /今の内容と同じです/);
+  x.click("to-backup");
+  assert.doesNotMatch(x.text(), /backup-a\.json/);
+  assert.match(x.text(), /まだ選んでいません/);
+});
+
+test("取り込みと取り消しのあと、保存容量の表示だけを作り直す（開閉は保つ）", async () => {
+  const x = setup();
+  let renders = 0;
+  const card = { open: true, set outerHTML(v) { this.written = v; renders++; this.open = false; } };
+  x.doc.querySelector = (q) => (q === "details.storage-usage" ? card : null);
+  vm.runInContext(`BackupUI._storageUsageHtml = () => "<details class=\\"storage-usage\\">新しい表示</details>";`, x.env.ctx);
+  await x.toConfirm();
+  assert.equal(renders, 0);
+  for (const [line, v] of Object.entries(H.appendixChoices())) x.IU._change({ dataset: { impChoice: line }, value: v });
+  if (/data-imp-ack/.test(x.html())) x.IU._change({ dataset: { impAck: "1" }, checked: true });
+  x.click("commit");
+  await flush();
+  assert.equal(x.IU._s.stage, "result");
+  const createdAt = x.IU._s.result.createdAt;
+  assert.equal(renders, 1);
+  assert.match(card.written, /新しい表示/);
+  assert.equal(card.open, true);
+  x.IU._finish();
+  x.click("undo-open", createdAt);
+  if (/data-imp-undo-ack/.test(x.html())) x.IU._change({ dataset: { impUndoAck: "1" }, checked: true });
+  x.click("undo-commit");
+  await flush();
+  assert.equal(x.IU._s.stage, "undoResult");
+  assert.equal(renders, 2);
+});
+
+test("無効なボタンは、ダイアログの外でも薄く表示する", () => {
+  assert.match(read("css/style.css"), /\.btn-primary:disabled,\s*\.btn-secondary:disabled,\s*\.btn-text:disabled\s*\{[^}]*opacity:\s*0\.45/);
+});

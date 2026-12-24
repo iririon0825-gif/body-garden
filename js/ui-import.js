@@ -116,6 +116,29 @@ const ImportUI = {
     return `<section class="card import-card"><p class="card-title">${typeof UI !== "undefined" ? UI.lineIcon("records") : ""}${title}</p>${body}</section>`;
   },
 
+  // ファイルを選ぶ欄。読み取りのあと input は空に戻すので、選んだ名前は自分で出す（実機で「ファイル未選択」のままに見えた）
+  _filePicker(kind, accept, name) {
+    return `<label class="btn-secondary import-pick-file">${name ? "選び直す" : "ファイルを選ぶ"}<input type="file" class="import-file" data-imp-file="${kind}" accept="${accept}" /></label>
+       <p class="backup-meta import-picked">${name ? `選んだファイル：${this._e(name)}` : "まだ選んでいません"}</p>`;
+  },
+
+  // 保存容量の表示だけを作り直す（読み取りのみ）。設定のほかの部分と、保存の処理には触れない
+  _refreshStorageUsage() {
+    try {
+      if (typeof document === "undefined" || typeof BackupUI === "undefined" || !BackupUI._storageUsageHtml) return;
+      const old = document.querySelector("details.storage-usage");
+      if (!old) return;
+      const html = BackupUI._storageUsageHtml();
+      if (!html) return;
+      const open = old.open;
+      old.outerHTML = html;
+      const next = document.querySelector("details.storage-usage");
+      if (next && open) next.open = true;
+    } catch (_) {
+      // 表示の失敗は無視
+    }
+  },
+
   // ---------- 描画 ----------
 
   // 設定画面から呼ばれる。途中の内容は _s に残っているので、そのまま描き直す
@@ -234,7 +257,7 @@ const ImportUI = {
        <div class="import-actions">${this._btn("backup-export", "バックアップを書き出す", "btn-secondary")}</div>
        ${b.exported ? this._p(this._e(b.exported), "backup-meta") : ""}
        <p class="import-step">2. 書き出したファイルを選ぶ</p>
-       <input type="file" class="import-file" data-imp-file="backup" accept=".json,application/json,text/plain" />
+       ${this._filePicker("backup", ".json,application/json,text/plain", b.status ? b.name : "")}
        ${msg}
        <div class="import-actions">${this._btn("cancel", "やめる", "btn-text")}</div>
        ${this._info("backup-info", "なぜ選び直すのか", this._p("ブラウザは、ファイルの保存が完了したかを確認できません。書き出したファイルを選び直して、今の内容と同じか確かめます。") + this._p("ファイルは、このアプリの外（ファイルアプリ・iCloud Drive など）に保管してください。"))}`
@@ -260,6 +283,7 @@ const ImportUI = {
     input.value = "";
     if (!file) return;
     const s = this._st();
+    s.backup.name = file.name || "";
     if (file.size > Backup.MAX_BYTES) {
       s.backup.status = "invalid";
       s.backup.message = "ファイルが大きすぎます（上限5MB）。バックアップではない可能性があります。";
@@ -313,7 +337,7 @@ const ImportUI = {
             .join("")}</ul>${f.rowErrors.length > 30 ? this._p(`ほか ${f.rowErrors.length - 30}件`) : ""}`;
         }
       }
-      return `<div class="import-slot"><p class="import-step">${label}</p><input type="file" class="import-file" data-imp-file="${kind}" accept=".csv,text/csv,text/plain" />${body}</div>`;
+      return `<div class="import-slot"><p class="import-step">${label}</p>${this._filePicker(kind, ".csv,text/csv,text/plain", f ? f.name : "")}${body}</div>`;
     };
     const chosen = ["skin", "cycles"].filter((k) => s.files[k]);
     const allOk = chosen.length > 0 && chosen.every((k) => s.files[k].ok);
@@ -347,7 +371,7 @@ const ImportUI = {
       const parsed = kind === "skin" ? ImportLogic.parseSkinCsv(read.text, this._now()) : ImportLogic.parseCycleCsv(read.text, this._now());
       entry = parsed.ok ? { ok: true, parsed } : { ok: false, message: parsed.message, rowErrors: parsed.rowErrors };
     }
-    s.files[kind] = entry;
+    s.files[kind] = { ...entry, name: file.name || "" };
     s.notice = "";
     this._rerender();
   },
@@ -585,7 +609,8 @@ const ImportUI = {
       }
       s.closeConfirm = null;
       s.reportMsg = "";
-      return this._rerender();
+      this._rerender();
+      return this._refreshStorageUsage();
     }
     if (res.code === "UNKNOWN_STATE") {
       s.f3 = { kind, prevRaw: res.prevRaw, exported: false, text: null };
