@@ -2607,6 +2607,7 @@ html:has([data-screen="skin"]:not([hidden])) body {
 .paste-stats > div { flex: 1 1 0; min-width: 0; padding: 8px 6px; border-radius: 10px; background: rgba(222, 214, 238, 0.35); font-size: 0.78rem; line-height: 1.4; text-align: center; }
 .paste-stats > div > b { display: block; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 .paste-raw { margin: 4px 0 6px; padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.04); font-size: 0.8rem; line-height: 1.6; overflow-wrap: anywhere; word-break: break-all; }
+.paste-src { white-space: pre-wrap; }
 .paste-nine { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 8px; font-size: 0.8rem; line-height: 1.6; }
 .paste-nine > b { font-weight: 600; font-variant-numeric: tabular-nums; }
 /* 日付は1行の全幅にする。3列のままだと、375px で年月日が切れる。肌スコア・肌年齢は次の行の2列 */

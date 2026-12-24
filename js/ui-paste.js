@@ -376,6 +376,8 @@ ${this._e(s.text)}</textarea></label>
       return this._rerender(kind);
     }
     s.parsed = parsed;
+    // 残りの区切りにある日付（同じ日があることを、先の区切りの行にも出すため。保存や区分には使わない）
+    s.laterDates = kind === "skin" ? s.sp.chunks.slice(s.i + 1).flatMap((c) => (PasteLogic.parseSkin(c.text).rows || []).map((r) => r.date).filter(Boolean)) : [];
     s.rows = kind === "skin" ? parsed.rows.map((r) => this._skinRowFrom(r)) : parsed.rows.map((r) => this._placentaRowFrom(r));
     s.baseRaw = null;
     s.colChecked = null;
@@ -798,10 +800,36 @@ ${this._e(s.text)}</textarea></label>
     const chars = Array.from(String(memo || "").replace(/\s+/g, " ").trim());
     return chars.length > 30 ? `${chars.slice(0, 30).join("")}…` : chars.join("");
   },
-  _memoLikeHtml(s, r) {
-    if (!r.memoLike) return "";
-    const other = r.date !== "" && s.rows.some((o) => o !== r && o.date === r.date);
-    return this._p(`日付で始まるメモかもしれないため、最初は「追加しない」です。記録なら、中身を確かめてから選んでください。${other ? "同じ日の行が、ほかにもあります。" : ""}`, "form-error");
+  _memoLikeHtml(r) {
+    return r.memoLike ? this._p("日付で始まるメモかもしれないため、最初は「追加しない」です。記録なら、中身を確かめてから選んでください。", "form-error") : "";
+  },
+
+  // 貼り付けの中で同じ日の行。表示だけで、区分・初期値・保存の内容は変えない
+  _sameDayRows(s, r) {
+    return r.date === "" ? [] : s.rows.filter((o) => o !== r && o.date === r.date);
+  },
+  _sameDayHtml(s, r, st) {
+    const others = this._sameDayRows(s, r);
+    const at = s.rows.indexOf(r);
+    const later = others.some((o) => s.rows.indexOf(o) > at);
+    const rest = r.date !== "" && (s.laterDates || []).includes(r.date);
+    const out = [];
+    // 後ろの行の「前の行に、同じ日があります」は、区分が inPaste のときは件数の欄がすでに出している
+    if (st !== "inPaste" && others.some((o) => s.rows.indexOf(o) < at)) out.push("前の行にも、同じ日があります。");
+    if (later) out.push("後ろの行にも、同じ日があります。中身を比べて、追加する行を選んでください。");
+    if (rest) out.push("残りの区切りにも、同じ日があります。");
+    if ((later || rest) && !r.memoLike && (r.info.unreadText || []).length) out.push("読まなかった文字があります。メモの行かもしれません。");
+    const adding = [r, ...others].filter((o) => o.action !== "skip").length;
+    if (adding >= 2) out.push("このまま登録すると、同じ日の記録が2件以上になります。");
+    return out.map((t) => this._p(t, "form-error")).join("");
+  },
+  // この行にまとめた元の文章。日付で始まるメモかもしれない行、同じ日の行があるとき、複数行を追加しないときに出す
+  _sourceHtml(s, r) {
+    const raw = r.info.raw || "";
+    const skip = r.action === "skip";
+    if (!(r.memoLike || this._sameDayRows(s, r).length || (s.laterDates || []).includes(r.date) || (skip && raw.includes("\n")))) return "";
+    const lead = skip ? "この行にまとめた文章です。「追加しない」のままだと、どれも保存されません。" : "この行にまとめた文章です。";
+    return `${this._p(lead, "cond-note")}<p class="paste-raw paste-src">${this._e(raw)}</p>`;
   },
 
   // 読めなかった項目などの注意の文
@@ -837,7 +865,7 @@ ${this._e(r.memo)}</textarea></label>`
     return `<div class="import-pick paste-row${st === "new" ? "" : " paste-warn"}" data-paste-rowbox="${r.rowId}">
       <p><span class="paste-chip">${this._e(this.STATUS_LABELS[st] || st)}</span></p>
       ${head}${r.form === "B" ? this._nineHtml(r) : ""}${this._memoHead(r.memo) ? this._line("メモ", this._e(this._memoHead(r.memo))) : ""}${edit}${changed}
-      ${this._memoLikeHtml(s, r)}${counter}${reasons}${finalMsg}${issuesHtml}${notes}${unreadPlain}
+      ${this._memoLikeHtml(r)}${this._sameDayHtml(s, r, st)}${counter}${reasons}${finalMsg}${issuesHtml}${notes}${unreadPlain}${this._sourceHtml(s, r)}
       ${r.note ? this._p(this._e(r.note), "form-error") : ""}${select}</div>`;
   },
 
