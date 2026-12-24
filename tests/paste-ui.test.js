@@ -782,3 +782,42 @@ test("375px・390px: 貼り付けの CSS は固定幅を使わず、折り返し
   assert.doesNotMatch(block, /font-family|prefers-color-scheme/);
   assert.match(block, /min-height: 44px/);
 });
+
+// ---------- 2026-12-24 照合のファイル欄：選んだ名前を出す（v36.5 と同じ形） ----------
+
+const namedFile = (name, s) => ({ name, size: s.length, text: async () => s });
+
+test("バックアップ照合: 選んだファイル名が出る。選び直すと替わり、選ばずに閉じると前のまま、やめて戻ると消える", async () => {
+  const { x } = replaceFlow();
+  x.act("replace-open", { pasteRow: "0" });
+  x.change({ pasteAck: "clear" }, { checked: true, type: "checkbox" });
+  x.change({ pasteAck: "replace" }, { checked: true, type: "checkbox" });
+  x.act("replace-done");
+  x.draw();
+  assert.match(x.text(), /まだ選んでいません/);
+  assert.match(x.html(), />ファイルを選ぶ<input type="file" class="import-file" data-paste-file="backup"/);
+  await x.PU._onBackupFile("skin", { files: [namedFile("<b>backup-a.json", "{ not json")], value: "x" });
+  x.draw();
+  assert.match(x.html(), /選んだファイル：&lt;b&gt;backup-a\.json/); // 読めなくても、どれを選んだかは出る
+  assert.match(x.html(), />選び直す<input/);
+  await x.PU._onBackupFile("skin", { files: [namedFile("backup-b.json", x.backupText())], value: "x" });
+  x.draw();
+  assert.match(x.text(), /選んだファイル：backup-b\.json/);
+  assert.doesNotMatch(x.text(), /backup-a/);
+  assert.match(x.text(), /✓ 今の内容と同じです/);
+  await x.PU._onBackupFile("skin", { files: [], value: "" });
+  x.draw();
+  assert.match(x.text(), /選んだファイル：backup-b\.json/);
+  x.act("drop-replace"); // 照合をやり直すときは、選んだ名前も消える
+  assert.equal(x.s().backup.name, undefined);
+  assert.equal(x.s().backup.status, null);
+});
+
+test("保存容量: 貼り付け画面は設定とは別の画面で、設定を開くたびに容量の表示を作り直す", () => {
+  const index = read("index.html");
+  const settings = index.slice(index.indexOf('data-screen="settings"'));
+  assert.match(settings, /id="backup-root"/);
+  assert.doesNotMatch(settings.slice(0, settings.indexOf("</section>")), /id="(skin|placenta)-root"/);
+  assert.match(read("js/ui-settings.js"), /BackupUI\.render\(state\);/);
+  assert.match(read("js/ui.js"), /if \(screenName === "settings"\) \{\s*SettingsUI\.render\(this\.state\);/);
+});

@@ -168,7 +168,8 @@ test("メモを直したあとは「その行はメモとして保存します�
   assert.match(text(x), WARN);
 });
 
-test("v36.5 の取り込み後も、貼り付け画面の素のファイル欄の見た目が残る", () => {
-  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "css/style.css"), "utf8");
-  assert.match(css, /^\.import-file \{ display: block;[^}]*min-height: 44px/m);
+test("貼り付け画面のファイル欄は、取り込み画面と同じ「ファイルを選ぶ」ボタンの形", () => {
+  const read = (f) => require("node:fs").readFileSync(require("node:path").join(__dirname, "..", f), "utf8");
+  assert.match(read("js/ui-paste.js"), /class="btn-secondary import-pick-file">[^\n]*data-paste-file="backup"/);
+  assert.match(read("css/style.css"), /\.import-pick-file \.import-file \{ position: absolute;/);
 });

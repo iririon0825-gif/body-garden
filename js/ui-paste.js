@@ -1152,7 +1152,8 @@ ${this._e(r.memo)}</textarea></label>`
        <div class="import-actions">${this._btn("backup-export", "バックアップを書き出す", "btn-secondary")}</div>
        ${b.exported ? this._p(this._e(b.exported), "backup-meta") : ""}
        <p class="import-step">2. 書き出したファイルを選ぶ</p>
-       <input type="file" class="import-file" data-paste-file="backup" accept=".json,application/json,text/plain" />
+       <label class="btn-secondary import-pick-file">${b.status && b.name ? "選び直す" : "ファイルを選ぶ"}<input type="file" class="import-file" data-paste-file="backup" accept=".json,application/json,text/plain" /></label>
+       <p class="backup-meta import-picked">${b.status && b.name ? `選んだファイル：${this._e(b.name)}` : "まだ選んでいません"}</p>
        ${msg}
        <div class="import-actions">${this._btn("commit", this._e(this.commitLabel(adds, repl)), "btn-primary", ok && !s.busy && !this._readOnly() ? "" : " disabled")}${this._btn("drop-replace", "置き換えをやめて、追加だけにする", "btn-secondary")}${this._btn("back-confirm", "もどる", "btn-text")}</div>
        ${ok ? "" : this._p("照合が合うと押せます", "backup-meta")}
@@ -1179,6 +1180,7 @@ ${this._e(r.memo)}</textarea></label>`
     input.value = "";
     if (!file) return;
     const s = this._st(kind);
+    s.backup.name = file.name || ""; // 読み取りのあと input は空に戻すので、選んだ名前は自分で出す
     if (file.size > Backup.MAX_BYTES) {
       s.backup.status = "invalid";
       s.backup.message = "ファイルが大きすぎます（上限5MB）。バックアップではない可能性があります。";
