@@ -9,7 +9,7 @@
 // - 表示する文字列はすべて escapeHtml を通す
 
 const SkinUI = {
-  _view: "input", // "input" | "list"
+  _view: "input", // "input" | "list" | "paste"（まとめて貼り付ける。v36.5.1）
   _editing: null, // 修正中の記録 { source }
   _draft: null, // 入力途中の内容（記録する／一覧を行き来しても消えないように）
   _ovOpen: false, // 周期Day・フェーズを直す欄の開閉
@@ -74,7 +74,7 @@ const SkinUI = {
   },
 
   open(view) {
-    this._view = view === "list" ? "list" : "input";
+    this._view = view === "list" ? "list" : view === "paste" && !this._editing && !Storage.readOnly ? "paste" : "input"; // "list" と "paste" 以外は、すべて "input"
     this._msg = "";
     // カードから開くときは、前回の「直す」途中の状態を引き継がない（一覧の行から開く編集は別の経路）
     if (this._editing) {
@@ -111,11 +111,35 @@ const SkinUI = {
   },
 
   screenHtml(state) {
-    const tab = (view, label) => `<button type="button" class="cond-tab${this._view === view ? " is-active" : ""}" data-skin-tab="${view}" aria-pressed="${this._view === view}">${label}</button>`;
+    // まとめて貼り付ける（paste）は「記録する」の中の画面なので、「記録する」のタブを選んだ状態にする
+    const on = (view) => (view === "input" ? this._view === "input" || this._view === "paste" : this._view === view);
+    const tab = (view, label) => `<button type="button" class="cond-tab${on(view) ? " is-active" : ""}" data-skin-tab="${view}" aria-pressed="${on(view)}">${label}</button>`;
+    const body = this._view === "list" ? this.listHtml(state) : this._view === "paste" ? this.pasteHtml(state) : this.inputHtml(state);
     return `
       <button type="button" class="btn-text skin-back" data-skin-back>‹ 記録にもどる</button>
       <div class="cond-tabs" role="group" aria-label="肌の画面">${tab("input", "記録する")}${tab("list", "一覧")}</div>
-      ${this._view === "list" ? this.listHtml(state) : this.inputHtml(state)}`;
+      ${body}`;
+  },
+
+  // ============ まとめて貼り付ける（v36.5.1。画面の中身は ui-paste.js） ============
+
+  pasteHtml(state) {
+    if (typeof PasteUI === "undefined") return `<section class="card"><p class="cond-note">この画面を表示できません。</p></section>`;
+    PasteUI.open("skin");
+    return PasteUI.html("skin", state);
+  },
+  // 入力画面の入口から。入力途中の内容を先に残す。「直す」の途中では入口を出さないが、念のためここでも開かない
+  openPaste() {
+    if (this._editing || Storage.readOnly) return;
+    this._saveDraft();
+    this._view = "paste";
+    this._msg = "";
+    this.renderScreen(UI.state);
+  },
+  closePaste() {
+    this._view = "input";
+    this._msg = "";
+    this.renderScreen(UI.state);
   },
 
   // ============ 入力 ============
@@ -200,6 +224,7 @@ const SkinUI = {
         <p class="card-title">${editing ? "肌の記録を直す" : "肌を記録"}</p>
         ${this._msg ? `<p class="cond-msg" role="status">${escapeHtml(this._msg)}</p>` : ""}
         ${Storage.readOnly ? `<p class="cond-note">いまは変更を保存できません（画面上部の案内を確認してください）。</p>` : ""}
+        ${editing ? "" : `<div class="cond-actions"><button type="button" class="btn-secondary" data-skin-paste${off}>まとめて貼り付ける${typeof PasteUI !== "undefined" && PasteUI.hasDraft() ? "（途中があります）" : ""}</button></div>`}
         <div class="skin-shot" id="skin-shot" data-skin-drop>
           <p class="cond-note" id="skin-shot-text">スクショを表示して見ながら入力します（保存しません）。ここにドラッグ＆ドロップするか、貼り付けてください。</p>
           <button type="button" class="btn-secondary" data-skin-pick>画像を選ぶ</button>
@@ -313,6 +338,8 @@ ${escapeHtml(d.memo)}</textarea></label>
       this.renderScreen(state);
     });
     if (this._view === "list") return this._bindList(root, state, click);
+    // 貼り付け画面は ui-paste.js が受ける。スクショの貼り付け（画像）は結びつけない（文章の貼り付けと混ざるため）
+    if (this._view === "paste") return typeof PasteUI !== "undefined" && PasteUI.bind("skin", root);
     this._bindInput(root, state, click);
   },
 
@@ -353,6 +380,7 @@ ${escapeHtml(d.memo)}</textarea></label>
       this.renderScreen(state);
     });
     click("[data-skin-save]", () => this._save(state));
+    click("[data-skin-paste]", () => this.openPaste());
     this._bindImage(root);
   },
 

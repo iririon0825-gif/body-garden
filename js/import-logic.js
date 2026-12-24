@@ -11,6 +11,8 @@
 //  G 控え（preMigration・preRestore・corrupted）には触れない。容量不足は中止だけ
 //  H Storage.save・RecordLogic.commit・Backup.applyRestore・Backup._restoreRaw・SheetsSync.cutLineage は呼ばない
 //  I SheetsSync が未定義でも動く
+// v36.5.1：commit の種類を表（COMMIT_KINDS）から引く。新しい4種（pasteSkin・pastePlacenta・undoPasteSkin・undoPastePlacenta）の持ち主は PasteLogic
+//   （js/paste-logic.js。呼ぶときに手順7〜9の try の中で参照し、読み込み時には触れない）。手順の順番は変えない。設計：body-garden-docs/v36.5.1-design.md §5-1・§5-2。
 // 範囲外の手動 Day の原値は legacy.cycleDay に保持し、分析には使わない（§5A (c)）。保存項目は増やさない（schema 10 のまま）。
 
 const ImportLogic = {
@@ -512,12 +514,25 @@ const ImportLogic = {
     return !!e && (e.name === "QuotaExceededError" || e.code === 22 || /quota/i.test(String(e.message || "")));
   },
 
+  // 確定の種類の表（v36.5.1 §5-1）。持ち主は owner（null は ImportLogic 自身。関数は呼ぶときに名前で引く）
+  //  keys：書き換えてよい最上位のキー（許可キー）。backup："first" は基準の1つ目が常にバックアップ時、"twoBaselines" は基準が2つのときだけ
+  //  verify：新しい4種だけ。commit が直接呼ぶ照合の関数の名前（案を作る処理が返す verify は使わない）
+  COMMIT_KINDS: {
+    import: { owner: null, plan: "_planImport", verify: null, keys: ["cycleEntries", "skinEntries"], backup: "first", paste: false },
+    undo: { owner: null, plan: "_planUndo", verify: null, keys: ["cycleEntries", "skinEntries"], backup: "none", paste: false },
+    pasteSkin: { owner: () => PasteLogic, plan: "_planPasteSkin", verify: "verifyPasteSkin", keys: ["skinEntries"], backup: "twoBaselines", paste: true, changed: true },
+    pastePlacenta: { owner: () => PasteLogic, plan: "_planPastePlacenta", verify: "verifyPastePlacenta", keys: ["placentaEntries"], backup: "none", paste: true, changed: true },
+    undoPasteSkin: { owner: () => PasteLogic, plan: "_planUndoPasteSkin", verify: "verifyUndoPasteSkin", keys: ["skinEntries"], backup: "none", paste: true, changed: false },
+    undoPastePlacenta: { owner: () => PasteLogic, plan: "_planUndoPastePlacenta", verify: "verifyUndoPastePlacenta", keys: ["placentaEntries"], backup: "none", paste: true, changed: false },
+  },
+
   commit(state, plan) {
     // F: 時刻は中で1回だけ
     const now = this._now();
     const nowIso = now.toISOString();
-    const undo = !!plan && plan.kind === "undo";
-    if (!plan || (plan.kind !== "import" && !undo) || !Array.isArray(plan.baselines)) return this._fail("PLAN_INVALID", { message: "確定する内容の形式が正しくありません。" });
+    // 種類は、表が自分で持つキーだけ（constructor・["import"] なども断る）
+    const spec = !!plan && typeof plan.kind === "string" && Object.prototype.hasOwnProperty.call(this.COMMIT_KINDS, plan.kind) ? this.COMMIT_KINDS[plan.kind] : null;
+    if (!spec || !Array.isArray(plan.baselines)) return this._fail("PLAN_INVALID", { message: "確定する内容の形式が正しくありません。" });
 
     // 1
     if (Storage.readOnly) return this._fail("READ_ONLY");
@@ -542,7 +557,8 @@ const ImportLogic = {
     if (this.canonicalRaw(prevRaw) !== this.canonicalState(state)) return this._mismatch();
     // 6（バックアップ時を先に見る）
     for (let i = 0; i < plan.baselines.length; i++) {
-      if (!this.sameContent(prevRaw, plan.baselines[i])) return this._fail("STALE_PREVIEW", { against: !undo && i === 0 ? "backup" : "preview" });
+      const backupSide = i === 0 && (spec.backup === "first" || (spec.backup === "twoBaselines" && plan.baselines.length === 2));
+      if (!this.sameContent(prevRaw, plan.baselines[i])) return this._fail("STALE_PREVIEW", { against: backupSide ? "backup" : "preview" });
     }
     if (!plan.baselines.length) return this._fail("PLAN_INVALID", { message: "基準になる保存内容がありません。" });
 
@@ -550,16 +566,39 @@ const ImportLogic = {
     let built;
     let json;
     let verified;
+    let next;
     try {
       const base = JSON.parse(JSON.stringify(state));
-      built = undo ? this._planUndo(base, plan, now) : this._planImport(base, plan, now, nowIso);
+      const owner = spec.owner ? spec.owner() : this;
+      let own = null; // 新しい4種だけ：比較元・plan の写し（案を作る処理には渡さない）
+      if (spec.paste) {
+        own = this._pastePrepare(spec, plan, state, prevRaw);
+        if (own.fail) return own.fail;
+        // 案を作る処理に渡すのは base・plan の写し（backupText なし）・now だけ
+        built = owner[spec.plan](base, own.planForPlan, now, nowIso);
+      } else {
+        built = owner[spec.plan](base, plan, now, nowIso);
+      }
       if (!built.ok) return built;
+      let keys;
+      if (spec.paste) {
+        // 7の5：バックアップの証明は commit 自身が調べる（PasteLogic には prevRaw も backupText も渡さない）
+        const proof = this._backupProof(spec, plan, own, prevRaw);
+        if (proof) return proof;
+        next = built.next;
+        keys = spec.keys.slice().sort().join(",");
+        if (!this._isObj(next) || Object.keys(next).sort().join(",") !== keys || !spec.keys.every((k) => Array.isArray(next[k]))) {
+          return this._fail("PLAN_INVALID", { message: "書き換える項目が、許されたものと一致しません。" });
+        }
+      } else {
+        next = { cycleEntries: built.cycles, skinEntries: built.skins };
+      }
       // 8
-      const next = { ...base, cycleEntries: built.cycles, skinEntries: built.skins };
-      json = JSON.stringify({ schemaVersion: next.schemaVersion, ...next });
+      const nextState = { ...base, ...next };
+      json = JSON.stringify({ schemaVersion: nextState.schemaVersion, ...nextState });
       // 9
       verified = JSON.parse(json);
-      const problems = built.verify(verified);
+      const problems = spec.paste ? this._pasteProblems(spec, owner, own, json, now) : built.verify(verified);
       if (problems.length) return this._fail("VERIFY_FAILED", { problems });
       const check = Backup.selfCheck(Backup.serialize(verified));
       if (!check.ok) return this._fail("VERIFY_FAILED", { problems: ["selfCheck"], message: check.message });
@@ -607,11 +646,90 @@ const ImportLogic = {
       return this._unknown(prevRaw);
     }
 
-    // 13
-    state.cycleEntries = verified.cycleEntries;
-    state.skinEntries = verified.skinEntries;
+    // 13（next にあるキーだけ差し替える）
+    for (const k of Object.keys(next)) state[k] = verified[k];
     Storage._notifySaved();
     return built.result;
+  },
+
+  // ---------- 新しい4種（v36.5.1）の、commit 自身の検査 ----------
+
+  // 比較元：prevRaw から別に作る。ui だけは保存データと state で違うことがあるので、state.ui の写しに置き換える（無ければキーも外す）
+  _comparisonOf(prevRaw, state) {
+    const cmp = JSON.parse(prevRaw);
+    if (this._isObj(state) && Object.prototype.hasOwnProperty.call(state, "ui")) cmp.ui = JSON.parse(JSON.stringify(state.ui));
+    else delete cmp.ui;
+    return cmp;
+  },
+
+  // 手順7の最初：plan の写しと比較元を作る（案を作る処理を呼ぶ前）。返り値：{ fail } | { planForPlan, planForVerify, planCopy, cmp, hasReplace, hasBackupText, backupText }
+  _pastePrepare(spec, plan, state, prevRaw) {
+    const hasBackupText = Object.prototype.hasOwnProperty.call(plan, "backupText");
+    const backupText = hasBackupText ? plan.backupText : undefined;
+    const rest = {};
+    for (const k of Object.keys(plan)) if (k !== "backupText") rest[k] = plan[k]; // 最大5MBの写しを避ける
+    const snap = JSON.stringify(rest);
+    const planForPlan = JSON.parse(snap);
+    const planForVerify = JSON.parse(snap);
+    const planCopy = JSON.parse(snap);
+    const n = plan.baselines.length;
+    if (spec.backup === "twoBaselines" ? n < 1 || n > 2 : n !== 1) return { fail: this._fail("PLAN_INVALID", { message: "基準になる保存内容の数が正しくありません。" }) };
+    const hasReplace = plan.kind === "pasteSkin" && Array.isArray(planCopy.rows) && planCopy.rows.some((r) => this._isObj(r) && r.action === "replace");
+    return { planForPlan, planForVerify, planCopy, cmp: this._comparisonOf(prevRaw, state), hasReplace, hasBackupText, backupText };
+  },
+
+  // 7の5：置き換えがあるのに、照合済みのバックアップの証明が無ければ断る（BACKUP_REQUIRED）。画面からの「照合済み」は受け取らず、ファイルの文字から調べ直す
+  _backupProof(spec, plan, own, prevRaw) {
+    if (spec.backup !== "twoBaselines") return null;
+    if (own.hasReplace) {
+      let ok = false;
+      if (plan.baselines.length === 2 && typeof own.backupText === "string") {
+        const chk = this.checkBackupFile(own.backupText, prevRaw);
+        ok = !!chk && chk.ok === true && chk.same === true;
+      }
+      if (!ok) return this._fail("PLAN_INVALID", { reason: "BACKUP_REQUIRED", message: "置き換えの前に、直前のバックアップの照合が必要です。" });
+      return null;
+    }
+    // 置き換えが無いのに、基準が2つある・backupText がある
+    if (plan.baselines.length !== 1 || own.hasBackupText) return this._fail("PLAN_INVALID", { reason: "BACKUP_UNEXPECTED", message: "置き換えが無いのに、バックアップの証明が付いています。" });
+    return null;
+  },
+
+  // 手順9（新しい4種）：表にある照合の関数を commit が直接呼ぶ。対象外のキーの検査と、変わった既存記録の検査も commit 自身が行う
+  _pasteProblems(spec, owner, own, json, now) {
+    const problems = [];
+    const cmp = own.cmp;
+    const after = JSON.parse(json);
+    problems.push(...this._otherKeysProblems(cmp, after, spec.keys));
+    if (spec.changed) problems.push(...this._changedProblems(cmp, after, spec.keys[0], own.planCopy));
+    const cmp2 = this._comparisonOf(JSON.stringify(cmp), cmp); // 照合の関数に渡す写し（commit 自身の検査の元は変えさせない）
+    const verdict = owner[spec.verify](cmp2, JSON.parse(json), own.planForVerify, now);
+    if (!Array.isArray(verdict)) problems.push("verifyResult");
+    else problems.push(...verdict);
+    return problems;
+  },
+
+  // 変わった既存記録の集合が、置き換えの target の集合と完全に同じか（追加だけなら空集合）。位置ごとに canonical で比べる
+  _changedProblems(cmp, after, key, planCopy) {
+    const problems = [];
+    const before = Array.isArray(cmp[key]) ? cmp[key] : [];
+    const out = Array.isArray(after[key]) ? after[key] : [];
+    if (out.length < before.length) problems.push(`shorter:${key}`);
+    const changed = [];
+    for (let i = 0; i < Math.min(before.length, out.length); i++) {
+      if (this.canonical(before[i]) === this.canonical(out[i])) continue;
+      const a = before[i];
+      const b = out[i];
+      if (!this._isObj(a) || !this._isObj(b) || a.id !== b.id) problems.push(`reordered:${key}:${i}`);
+      else changed.push(a.id);
+    }
+    const targets = [];
+    if (key === "skinEntries" && this._isObj(planCopy) && Array.isArray(planCopy.rows)) {
+      for (const r of planCopy.rows) if (this._isObj(r) && r.action === "replace") targets.push(this._isObj(r.target) ? r.target.id : undefined);
+    }
+    const norm = (list) => list.map((x) => this.canonical(x)).sort().join("|");
+    if (norm(changed) !== norm(targets)) problems.push(`changed:${key}`);
+    return problems;
   },
 
   _unknown(prevRaw) {

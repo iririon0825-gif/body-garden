@@ -2589,3 +2589,41 @@ html:has([data-screen="skin"]:not([hidden])) body {
 .import-confirm { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: rgba(222, 214, 238, 0.45); }
 .import-info { min-width: 0; margin: 4px 0; }
 .import-info > summary { min-height: 44px; }
+
+/* ============ まとめて入力（v36.5.1。肌の「まとめて貼り付ける」・Placenta の文章入力）============
+   幅 375px・390px で横にはみ出さない。タップ領域は 44px 以上。v36.5 の import-* の見た目を使い回し、足りない分だけ足す */
+.paste-root { min-width: 0; overflow-wrap: anywhere; }
+.paste-card { min-width: 0; }
+.paste-area { width: 100%; max-width: 100%; box-sizing: border-box; min-height: 160px; font-size: 16px; line-height: 1.5; }
+.paste-text { min-width: 0; }
+.paste-warn { border-left: 3px solid #c9a14a; }
+.paste-err { border-left: 3px solid #b5534f; }
+.paste-ok { border-left: 3px solid #3f7a5a; }
+.paste-row { padding: 10px; }
+.paste-chip { display: inline-block; max-width: 100%; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; line-height: 1.6; background: rgba(0, 0, 0, 0.06); overflow-wrap: anywhere; }
+.paste-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; min-width: 0; padding: 3px 0; font-size: 0.85rem; line-height: 1.5; }
+.paste-line > span, .paste-line > b { min-width: 0; overflow-wrap: anywhere; }
+.paste-stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.paste-stats > div { flex: 1 1 0; min-width: 0; padding: 8px 6px; border-radius: 10px; background: rgba(222, 214, 238, 0.35); font-size: 0.78rem; line-height: 1.4; text-align: center; }
+.paste-stats > div > b { display: block; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.paste-raw { margin: 4px 0 6px; padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.04); font-size: 0.8rem; line-height: 1.6; overflow-wrap: anywhere; word-break: break-all; }
+.paste-nine { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 8px; font-size: 0.8rem; line-height: 1.6; }
+.paste-nine > b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.paste-head { margin-bottom: 6px; }
+.paste-row .skin-grid input { min-height: 44px; box-sizing: border-box; min-width: 0; }
+.paste-row textarea { width: 100%; max-width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; }
+.paste-opts { margin: 6px 0 2px; min-width: 0; }
+.paste-issues { margin: 4px 0 6px; }
+.paste-issues li { margin-bottom: 4px; }
+.paste-table { width: 100%; max-width: 100%; border-collapse: collapse; margin: 4px 0 8px; font-size: 0.82rem; table-layout: fixed; }
+.paste-table th, .paste-table td { padding: 5px 6px; border-bottom: 1px solid rgba(0, 0, 0, 0.08); text-align: left; vertical-align: top; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.paste-gone { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: rgba(181, 83, 79, 0.1); font-size: 0.85rem; line-height: 1.6; overflow-wrap: anywhere; }
+.paste-gone ul { margin: 4px 0 0; padding-left: 1.2em; }
+.paste-card .import-actions button, .paste-card .skin-back { min-height: 44px; }
+.paste-card .btn-text { min-height: 44px; }
+.paste-card summary { min-height: 44px; }
+/* v36.5.1 C2：Placenta の入口・履歴（#placenta-root の記録の欄）と、貼り付けの薬剤名の欄も、押す範囲を44px以上にする */
+.paste-card .form-field select, .paste-card .form-field input[type="text"] { min-height: 44px; box-sizing: border-box; }
+.placenta-records .cond-actions button, .placenta-records .import-hist button, .placenta-records .placenta-batch button { min-height: 44px; }
+.placenta-records .import-hist, .placenta-records .import-block { min-width: 0; overflow-wrap: anywhere; }
+button[data-skin-paste] { min-height: 44px; }

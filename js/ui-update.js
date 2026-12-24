@@ -53,6 +53,8 @@ const AppUpdateUI = {
     if (typeof RecordsUI !== "undefined" && RecordsUI._editingDate !== null) return true;
     // 過去データの移行の途中、照合レポートを書き出していない結果（黙って消さず、更新の前に確認を1回出す）
     if (typeof ImportUI !== "undefined" && ImportUI.hasDraft()) return true;
+    // まとめて入力の途中（貼り付けた文章・編集中の確認・前の値の表示・上限で分けた残り・F2 の書き出し前。v36.5.1）
+    if (typeof PasteUI !== "undefined" && PasteUI.hasDraft()) return true;
     if (typeof ProteinSettingsUI !== "undefined" && (ProteinSettingsUI._productForm || ProteinSettingsUI._foodForm)) return true;
     return this._settingsDraftChanged();
   },

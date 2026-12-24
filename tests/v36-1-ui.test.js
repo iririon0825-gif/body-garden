@@ -299,7 +299,7 @@ test("プラセンタの画面は注射・在庫を読み書きせず、直接�
   const code = read("js/ui-placenta.js").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
   assert.doesNotMatch(code, /injection|stock|InjectionLogic|StockLogic|localStorage|STORAGE_KEY|\.setItem\(/i);
   const html = read("index.html");
-  assert.equal([...html.matchAll(/js\/ui-placenta\.js\?t=3/g)].length, 1);
+  assert.equal([...html.matchAll(/js\/ui-placenta\.js\?t=4/g)].length, 1);
   assert.match(html, /<div id="placenta-root"><\/div>/);
   assert.match(read("js/ui-highlight.js"), /"placenta-root"/);
 });

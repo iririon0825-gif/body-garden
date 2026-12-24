@@ -5,6 +5,8 @@
 // - 記録は2タップ（カードのボタン → 確認画面の「記録する」）。量と日時は本人が確認してから保存する
 // - 量は前回の値を初期値にする。初回は空で、本人が選ぶまで記録できない
 // - 表示する文字列はすべて escapeHtml を通す
+// - 文章でまとめて入力（v36.5.1）の画面と取り消しの確認は ui-paste.js（PasteUI）。ここは入口・カードの差し替え・履歴の欄だけを持つ
+//   履歴は2つに分ける：CSV の取り込み（importBatches の kind が無いもの。ここで取り消す）と、文章の分（PasteUI.historyHtml。取り消しは ImportLogic.commit）
 
 const PlacentaUI = {
   KIND: "placenta",
@@ -249,9 +251,40 @@ ${escapeHtml(init.memo)}</textarea></label>
 
   // ============ 記録タブ ============
 
+  // 文章でまとめて入力の画面を開いている間は、このカードを入力用のカードに差し替える（PasteUI が描く）
+  _hasPaste() {
+    return typeof PasteUI !== "undefined";
+  },
+  _hookPaste() {
+    if (!this._hasPaste()) return;
+    PasteUI.setHost(this.KIND, {
+      rerender: () => this.renderRecords(UI.state),
+      close: () => {
+        this._recordsMsg = "";
+        this.renderRecords(UI.state);
+      },
+    });
+  },
+  _openPaste(state) {
+    if (Storage.readOnly || !this._hasPaste()) return;
+    this._hookPaste();
+    PasteUI.open(this.KIND);
+    this.renderRecords(state);
+    const el = document.getElementById("placenta-root");
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: "start" });
+  },
+
   renderRecords(state) {
     const el = document.getElementById("placenta-root");
     if (!el) return;
+    if (this._hasPaste()) {
+      this._hookPaste();
+      if (PasteUI.isActive(this.KIND)) {
+        el.innerHTML = PasteUI.html(this.KIND, state);
+        PasteUI.bind(this.KIND, el);
+        return;
+      }
+    }
     try {
       el.innerHTML = this._recordsHtml(state);
     } catch (e) {
@@ -260,6 +293,7 @@ ${escapeHtml(init.memo)}</textarea></label>
       return;
     }
     this._bindRecords(el, state);
+    if (this._hasPaste()) PasteUI.bind(this.KIND, el); // 履歴の「取り消す」と ⓘ
     const yearly = el.querySelector && el.querySelector('[data-yearly="placenta"]');
     if (yearly) YearlyUI.bind(yearly, PlacentaYearly.group, state, this._today());
   },
@@ -299,27 +333,30 @@ ${escapeHtml(init.memo)}</textarea></label>
     const now = this.monthSummary(state, this._today().slice(0, 7));
     const writable = !Storage.readOnly;
     const batches = PlacentaLogic.importBatches(state)
+      .filter((b) => !b.kind) // 文章の分は PasteUI の履歴に出す（二重に出さない）
       .map((b) => {
         const kept = b.count - b.removable;
         return `<div class="placenta-batch">
           <p class="cond-note">${escapeHtml(this._stamp(b.createdAt))} に取り込んだ記録：${b.count}件・${b.ampoules}A${kept ? `（直した${kept}件は、取り消しの対象外です）` : ""}</p>
-          ${b.removable && writable ? `<button type="button" class="btn-text" data-placenta-unimport="${escapeHtml(b.createdAt)}">この取り込みを取り消す</button>` : ""}
+          ${b.removable && writable ? `<button type="button" class="btn-text" data-placenta-unimport="${escapeHtml(b.createdAt)}" data-unimport-kind="csv">この取り込みを取り消す</button>` : ""}
         </div>`;
       })
       .join("");
+    const pasted = this._hasPaste() ? PasteUI.historyHtml(this.KIND, state) : "";
     return `
       <section class="card placenta-records" id="placenta-section">
         <p class="card-title">${UI.lineIcon("ampoule")}プラセンタ</p>
         <p class="cond-note">今月：記録${now.count}件・${now.ampoules}A</p>
         ${this._recordsMsg ? `<p class="cond-msg" role="status">${escapeHtml(this._recordsMsg)}</p>` : ""}
         ${writable ? "" : `<p class="cond-note">いまは変更を保存できません（画面上部の案内を確認してください）。</p>`}
-        <div class="cond-actions"><button type="button" class="btn-secondary" data-placenta-add${writable ? "" : " disabled"}>記録を追加</button><button type="button" class="btn-text" data-placenta-import${writable ? "" : " disabled"}>過去の記録を取り込む</button></div>
+        <div class="cond-actions"><button type="button" class="btn-secondary" data-placenta-add${writable ? "" : " disabled"}>記録を追加</button><button type="button" class="btn-text" data-placenta-import${writable ? "" : " disabled"}>過去の記録を取り込む</button>${this._hasPaste() ? `<button type="button" class="btn-secondary" data-placenta-paste${writable ? "" : " disabled"}>文章でまとめて入力${PasteUI.hasDraft(this.KIND) ? "（途中があります）" : ""}</button>` : ""}</div>
         ${typeof YearlyUI !== "undefined" ? YearlyUI.html(PlacentaYearly.group, state, this._today()) : ""}
         <details class="bowel-details" data-placenta-open${this._open ? " open" : ""}>
           <summary>これまでの記録を見る・直す</summary>
           ${months.size ? history : `<p class="cond-note">まだ記録がありません。</p>`}
         </details>
         ${batches}
+        ${pasted}
       </section>`;
   },
 
@@ -328,7 +365,8 @@ ${escapeHtml(init.memo)}</textarea></label>
     root.querySelectorAll("[data-placenta-open]").forEach((d) => d.addEventListener("toggle", () => (this._open = d.open)));
     click("[data-placenta-add]", () => this._openSheet(state, null));
     click("[data-placenta-import]", () => this._openImport(state));
-    click("[data-placenta-unimport]", (b) => this._confirmUnimport(state, b.dataset.placentaUnimport));
+    click("[data-placenta-paste]", () => this._openPaste(state));
+    click("[data-placenta-unimport]", (b) => this._confirmUnimport(state, b.dataset.placentaUnimport, b.dataset.unimportKind));
     click("[data-placenta-edit]", (b) => {
       const e = this._byRef(state, { id: b.dataset.placentaEdit, created: b.dataset.created });
       if (e) this._openSheet(state, e);
@@ -481,8 +519,10 @@ ${escapeHtml(init.memo)}</textarea></label>
       <div class="modal-actions"><button class="btn-primary" data-modal-action="close-generic">閉じる</button></div>`);
   },
 
-  _confirmUnimport(state, createdAt) {
-    const batch = PlacentaLogic.importBatches(state).find((b) => b.createdAt === createdAt);
+  // まとまりは createdAt だけでなく種別でも選ぶ（CSV と文章が同じ createdAt でも取り違えない）。ここで取り消せるのは CSV だけ
+  _confirmUnimport(state, createdAt, kind = "csv") {
+    if (kind !== "csv") return this.renderRecords(state);
+    const batch = PlacentaLogic.importBatches(state).find((b) => b.createdAt === createdAt && !b.kind);
     if (!batch || !batch.removable) return this.renderRecords(state);
     UI.showModal(`
       <p class="modal-title">この取り込みを取り消します</p>

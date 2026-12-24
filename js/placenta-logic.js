@@ -325,17 +325,26 @@ const PlacentaLogic = {
     return e.source === "import" && typeof e.externalKey === "string" && e.externalKey.startsWith(this.IMPORT_PREFIX);
   },
 
-  // 1回の取り込みは createdAt が同じ。直した記録（updatedAt が違う）は取り消しの対象にしない
+  // 文章でまとめて入力（v36.5.1。js/paste-logic.js の PLACENTA_PREFIX と同じ値）。目印は IMPORT_PREFIX の続きなので、CSV の履歴と同じ道を通る
+  PASTE_PREFIX: "skinlog:pla:p:",
+  _isPasteImported(e) {
+    return this._isCsvImported(e) && e.externalKey.startsWith(this.PASTE_PREFIX);
+  },
+
+  // 1回の取り込みは「種別＋createdAt」が同じ。直した記録（updatedAt が違う）は取り消しの対象にしない
+  // 文章のまとまりにだけ kind: "paste" を付ける（CSV は kind の無い4項目のまま）。文章の分の取り消しは PasteLogic / ImportLogic.commit が行い、removeImportBatch には渡さない
   importBatches(state) {
     const batches = new Map();
     this.entries(state)
       .filter((e) => this._isCsvImported(e))
       .forEach((e) => {
-        const b = batches.get(e.createdAt) || { createdAt: e.createdAt, count: 0, ampoules: 0, removable: 0 };
+        const paste = this._isPasteImported(e);
+        const id = `${paste ? "paste" : "csv"}\u0000${e.createdAt}`;
+        const b = batches.get(id) || (paste ? { kind: "paste", createdAt: e.createdAt, count: 0, ampoules: 0, removable: 0 } : { createdAt: e.createdAt, count: 0, ampoules: 0, removable: 0 });
         b.count++;
         b.ampoules += e.ampoules;
         if (e.updatedAt === e.createdAt) b.removable++;
-        batches.set(e.createdAt, b);
+        batches.set(id, b);
       });
     return [...batches.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   },

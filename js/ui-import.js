@@ -521,6 +521,19 @@ const ImportUI = {
     return `<div class="import-pick" data-imp-line="${line}"><p class="cond-note">${this._e(line)}行目：${it.status === "endDiff" ? "終了日が違う" : "開始日が違う"}</p><p class="import-pick-head">${head}</p>${opts}${it.blocked ? this._p(`選んだ結果、${this._e(it.blocked)}（取り込めません）`, "form-error") : ""}${this._info(`why-${line}`, "選ぶとどうなるか", why)}</div>`;
   },
 
+  // 保存容量の見込み（v36.5.1: ui-paste.js から。localStorage に触れるのはこのファイルだけにする）。超えそうなら { need } を、そうでなければ null を返す。止めはしない
+  capacityOver(grow) {
+    try {
+      if (typeof BackupUI === "undefined" || typeof localStorage === "undefined") return null;
+      const usage = BackupUI.storageUsage(localStorage);
+      const stateLen = (this._raw() || "").length;
+      const cap = ImportLogic.capacityEstimate({ usage, stateLen, newStateLen: stateLen + grow, copyLen: usage.preRestore });
+      return cap.over ? { need: cap.need } : null;
+    } catch (_) {
+      return null;
+    }
+  },
+
   _cautionHtml(pv) {
     const s = this._st();
     const items = [];
@@ -598,15 +611,24 @@ const ImportUI = {
   },
 
   // 失敗の画面の中身（純粋に決める）。戻り先は act
+  // 取り消しの種類か（v36.5.1: 貼り付けの取り消し2種も、取り消しの文言と戻り先にする。判定はここ1か所）
+  _isUndoKind(kind) {
+    return kind === "undo" || kind === "undoPasteSkin" || kind === "undoPastePlacenta";
+  },
+  _isPasteKind(kind) {
+    return kind === "pasteSkin" || kind === "pastePlacenta" || kind === "undoPasteSkin" || kind === "undoPastePlacenta";
+  },
+
   failInfo(kind, f) {
-    const head = kind === "undo" ? "取り消しませんでした。記録は変わっていません" : "取り込みませんでした。記録は変わっていません";
-    const again = kind === "undo" ? "undo-rebuild" : "rebuild";
-    const back = kind === "undo" ? "undo-back" : "back-confirm";
+    const undoKind = this._isUndoKind(kind);
+    const head = undoKind ? "取り消しませんでした。記録は変わっていません" : "取り込みませんでした。記録は変わっていません";
+    const again = undoKind ? "undo-rebuild" : "rebuild";
+    const back = undoKind ? "undo-back" : "back-confirm";
     const home = "home";
     const table = {
       STALE_PREVIEW: f.against === "backup" ? ["バックアップのあとで記録が変わりました。もう一度書き出してください", [["バックアップへ", "to-backup"]]] : ["確認したあとで、内容が変わりました", [["もう一度確認する", again]]],
       SYNC_BUSY: ["同期の送信中です。少し待ってから、もう一度押してください", [["もどる", back]]],
-      PLAN_INVALID: kind === "undo" ? ["取り消す内容を確かめられませんでした", [["もどる", "home"]]] : ["取り込む内容に問題があります", [["もどる", f.rowErrors && f.rowErrors.length ? "to-files" : "back-confirm"]]],
+      PLAN_INVALID: undoKind ? ["取り消す内容を確かめられませんでした", [["もどる", "home"]]] : ["取り込む内容に問題があります", [["もどる", f.rowErrors && f.rowErrors.length ? "to-files" : "back-confirm"]]],
       VERIFY_FAILED: ["内容の照合が合いませんでした。くり返すときは、操作をやめて知らせてください", [["設定にもどる", home]]],
       NOT_WRITTEN: f.quota ? ["保存容量が足りません", [["保存容量を見る", "storage"]]] : ["保存できませんでした", [["もう一度確認する", again]]],
       ROLLED_BACK: ["保存を確かめられなかったため、前の内容に戻しました", [["もう一度確認する", again]]],
@@ -657,23 +679,53 @@ const ImportUI = {
   },
   _f3Html() {
     const f = this._st().f3;
-    const undo = f.kind === "undo";
-    const label = undo ? "取り消す前のデータを書き出す" : "取り込み前のデータを書き出す";
+    const undo = this._isUndoKind(f.kind);
+    const paste = this._isPasteKind(f.kind);
+    const label = undo ? "取り消す前のデータを書き出す" : paste ? "登録する前のデータを書き出す" : "取り込み前のデータを書き出す";
     const text = f.text
       ? `<p class="backup-note">書き出せなかったため、下の欄をすべて選択してコピーし、メモ等に貼り付けて保管してください。</p><textarea class="backup-textarea" id="import-f3-text" readonly>${this._e(f.text)}</textarea><div class="import-actions">${this._btn("f3-copied", "コピーしました", "btn-primary")}</div>`
       : "";
+    // 復元の説明。「①のバックアップ」を勧めるのは、取り込みと、今回の区切りで置き換えのためにバックアップを照合した貼り付けだけ（前の区切りのファイルは勧めない）
+    const recover = paste
+      ? `復元には、いま書き出したファイル${!undo && f.withBackup ? "か、置き換えの前に照合したバックアップ" : ""}を使います。`
+      : `復元には、${undo ? "いま書き出したファイル" : "いま書き出したファイルか、①のバックアップ"}を使います。${undo ? "①のバックアップは取り込み前の内容なので、使うと取り込みもその後の記録も無くなります。" : ""}`;
     const after = f.exported
       ? `<div class="import-block">${this._p("書き出しました。保存先にファイルがあることを確かめてください。", "import-ok")}
-         ${this._p(`復元には、${undo ? "いま書き出したファイル" : "いま書き出したファイルか、①のバックアップ"}を使います。${undo ? "①のバックアップは取り込み前の内容なので、使うと取り込みもその後の記録も無くなります。" : ""}`, "backup-note")}
+         ${this._p(recover, "backup-note")}
          ${this._p("前の「復元前の控え」は、復元すると置き換わります。空きが足りないと断られることがあります。その場合も控えは消さず、ファイルを保管して、対応を決めてください。", "backup-note")}
          <div class="import-actions">${this._btn("reload", "再読み込み", "btn-primary")}</div></div>`
       : "";
+    const note = f.note ? `<p class="backup-note">${this._e(f.note)}</p>` : "";
+    const rest = f.copy ? `<div class="import-actions">${this._btn("f3-copy-rest", "残りの文章をコピー", "btn-secondary")}</div>${f.rest === "copied" ? this._p("コピーしました。", "backup-meta") : f.rest ? `<textarea class="backup-textarea" readonly>${this._e(f.rest)}</textarea>${this._p("コピーできなかったため、上の欄をすべて選択してコピーしてください。", "backup-meta")}` : ""}` : "";
     return `<section class="card import-card">
       <p class="card-title">${typeof UI !== "undefined" ? UI.lineIcon("settings") : ""}保存データを確かめられません</p>
-      <p class="backup-note">${undo ? "取り消しのあと、" : "取り込みのあと、"}保存データを安全に確認できませんでした。先にデータを書き出してください。アプリを閉じないでください。</p>
+      <p class="backup-note">${undo ? "取り消しのあと、" : paste ? "登録のあと、" : "取り込みのあと、"}保存データを安全に確認できませんでした。先にデータを書き出してください。アプリを閉じないでください。</p>
+      ${note}
       ${f.exported ? "" : `<div class="import-actions">${this._btn("f3-export", label, "btn-primary")}</div>`}
-      ${text}${after}
+      ${text}${after}${rest}
       <p class="backup-meta" id="import-f3-status" role="status"></p></section>`;
+  },
+
+  // 外から F3 を呼ぶ入口（v36.5.1）。kind: "pasteSkin" | "pastePlacenta" | "undoPasteSkin" | "undoPastePlacenta"。
+  // opts: { withBackup（今回の区切りで、置き換えのためにバックアップを照合した）, note（件数の言い切りの注意）, copy（残りの文章をコピーする関数。{ ok, text } を返す） }
+  openF3(kind, prevRaw, opts = {}) {
+    const s = this._st();
+    s.f3 = { kind, prevRaw: prevRaw === undefined ? null : prevRaw, exported: false, text: null, withBackup: !!opts.withBackup, note: typeof opts.note === "string" ? opts.note : "", copy: typeof opts.copy === "function" ? opts.copy : null, rest: null };
+    this._showF3();
+    if (typeof AppUpdateUI !== "undefined" && AppUpdateUI.controller) AppUpdateUI.render(AppUpdateUI.controller.view());
+  },
+
+  async _copyRest() {
+    const f = this._st().f3;
+    if (!f || !f.copy) return;
+    let r;
+    try {
+      r = await f.copy();
+    } catch (_) {
+      r = { ok: false, text: "" };
+    }
+    f.rest = r && r.ok ? "copied" : (r && r.text) || "";
+    this._showF3();
   },
 
   async _exportF3() {
@@ -963,6 +1015,8 @@ const ImportUI = {
         return this._exportF2();
       case "f3-export":
         return this._exportF3();
+      case "f3-copy-rest":
+        return this._copyRest();
       case "f3-copied":
         s.f3.exported = true;
         s.f3.text = null;
