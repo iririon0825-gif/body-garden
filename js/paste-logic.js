@@ -1142,7 +1142,8 @@ const PasteLogic = {
         if (i === want.length - 1) continue; // メモの列は無くてもよい
         diffs.push(`${i + 1}列目が足りません（「${w}」）`);
       } else if (w === undefined) diffs.push(`${i + 1}列目が多すぎます（「${g}」）`);
-      else if (!(i === 1 ? totals.includes(g) : g === w)) diffs.push(`${i + 1}列目は「${w}」のはずが「${g}」です`);
+      // 別名（下ハリ・上ハリなど）は、その項目の列でだけ認める。列の入れ替えは今までどおり止める
+      else if (!(i === 1 ? totals.includes(g) : g === w || this._labelList().some((l) => l.text === g && SKIN_FIELDS[i - 1] && l.key === SKIN_FIELDS[i - 1].key))) diffs.push(`${i + 1}列目は「${w}」のはずが「${g}」です`);
     }
     const ok = diffs.length === 0;
     const problem = ok ? null : `見出しの順が違います。${want.slice(0, -1).join("、")}の順に直してください（メモの列は省けます）。（${diffs.slice(0, 4).join("、")}${diffs.length > 4 ? "…" : ""}）自動では並べ替えません。`;
