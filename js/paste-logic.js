@@ -286,7 +286,8 @@ const PasteLogic = {
       }
       item.allowed = this.ALLOWED[item.status].filter((a) => a !== "replace" || item.status === "sameDay");
       if ((item.status === "edited" || item.status === "dateShifted") && item.sameDays.length) item.allowed.push("replace");
-      if (RecordLogic.isRealDate(row.date) && !earlier.has(row.date)) earlier.set(row.date, row.rowId);
+      // 日付で始まるメモかもしれない行は、その日を先に取らない（後ろの正規の記録を「貼り付けの中に同じ日」にしない）
+      if (row.memoLike !== true && RecordLogic.isRealDate(row.date) && !earlier.has(row.date)) earlier.set(row.date, row.rowId);
       return item;
     });
   },
@@ -361,6 +362,7 @@ const PasteLogic = {
       const p = parsed.rows[i];
       if (p.rowId !== r.rowId) return `${i + 1}行目：行の順番が、文章と違います。`;
       if (p.form !== r.form) return `${i + 1}行目：形（A・B）が、文章と違います。`;
+      if ((p.memoLike === true) !== (r.memoLike === true)) return `${i + 1}行目：日付で始まるメモの印が、文章と違います。`;
       if (this._canonical(cellsOf(p.cells)) !== this._canonical(cellsOf(r.cells))) return `${i + 1}行目：形Bの列が、文章と違います。`;
       if (this._canonical(tripleOf(p.issues)) !== this._canonical(tripleOf(r.issues))) return `${i + 1}行目：読めなかった項目の記録が、文章と違います。`;
       const diff = [];
@@ -1020,8 +1022,10 @@ const PasteLogic = {
       const i = rest.indexOf(l.text);
       return i >= 0 && /^[ \t]*[:=]?[ \t]*\d/.test(rest.slice(i + l.text.length));
     });
-    if (pairBeforeEnd || manyCommas || labelDigits) return { ...d, quoted: true };
-    return null;
+    if (!(pairBeforeEnd || manyCommas || labelDigits)) return null;
+    // 日付の直後で引用符が閉じず、カンマも少ない行は、日付で始まるメモかもしれない（画面の初期値を「追加しない」にする）。
+    // 直後で閉じていても、読まなかった文字が残る行は同じ扱い（"ifUnread"。読んだあとで決める）
+    return { ...d, quoted: true, memoLike: manyCommas ? false : rest[0] === '"' ? "ifUnread" : true };
   },
   // 年の無い日付。年は推測しない
   _noYearAt(n, p) {
@@ -1365,6 +1369,7 @@ const PasteLogic = {
     const E = { form: "A", line: L.idx + 1, endLine: L.idx + 1, rawLines: [L.t], removed: L.removed, st: null, oldCsv: false };
     const row = { rowId, form: "A", cells: null, date: "", values: this._emptyValues(), memo: "", issues: [], line: E.line, endLine: E.line, raw: L.t, rawDate: "", foundDate: "", notes: [], unreadText: [], reasons: [] };
     E.row = row;
+    E.memoLike = c.d && c.d.memoLike;
     if (c.kind === "headless") {
       const mid = this._findMid(n);
       row.form = "B";
@@ -1509,6 +1514,8 @@ const PasteLogic = {
         row.unreadText = r.unreadText;
         row.memo = E.st.memo === null ? "" : E.st.memo;
       }
+      // 印は、当てはまる行にだけ付ける
+      if (E.memoLike === true || (E.memoLike === "ifUnread" && row.unreadText.length)) row.memoLike = true;
       row.raw = E.rawLines.join("\n");
       if (E.removed) row.notes.push({ kind: "invisible", count: E.removed });
       return row;
@@ -1711,7 +1718,10 @@ const PasteLogic = {
   // 次の区切りへ引き継ぐ日付（L4・P2）。前半の行の編集後の日付。追加しなかった行も含む。実在する日付だけ。登録した区切りも、追加なしで進めた区切りも同じ
   carryPriorDates(prior, rows) {
     const set = new Set((Array.isArray(prior) ? prior : []).filter((d) => RecordLogic.isRealDate(d)));
-    for (const r of Array.isArray(rows) ? rows : []) if (this._isObj(r) && RecordLogic.isRealDate(r.date)) set.add(r.date);
+    for (const r of Array.isArray(rows) ? rows : []) {
+      // 追加しなかった「日付で始まるメモかもしれない行」の日付は引き継がない
+      if (this._isObj(r) && !(r.memoLike === true && r.action === "skip") && RecordLogic.isRealDate(r.date)) set.add(r.date);
+    }
     return [...set].sort();
   },
 

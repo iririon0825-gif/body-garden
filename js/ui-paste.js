@@ -404,7 +404,8 @@ ${this._e(s.text)}</textarea></label>
       issues: (pr.issues || []).map((it) => ({ kind: it.kind, key: it.key === undefined ? null : it.key, raw: it.raw, resolution: null })),
       edited: [],
       pend: [],
-      initialOff: (pr.issues || []).length > 0 || (pr.reasons || []).length > 0,
+      memoLike: pr.memoLike === true,
+      initialOff: (pr.issues || []).length > 0 || (pr.reasons || []).length > 0 || pr.memoLike === true,
       info: { line: pr.line, endLine: pr.endLine, raw: pr.raw || "", rawDate: pr.rawDate || "", foundDate: pr.foundDate || "", notes: pr.notes || [], unreadText: pr.unreadText || [], reasons: pr.reasons || [] },
       action: "skip",
       selKey: null,
@@ -516,6 +517,7 @@ ${this._e(s.text)}</textarea></label>
   _planRowSkin(r) {
     const row = { rowId: r.rowId, form: r.form, issues: r.issues.map((it) => ({ kind: it.kind, key: it.key, raw: it.raw, resolution: it.resolution })), date: r.date, values: { ...r.values }, memo: r.memo, editedKeys: r.edited.slice(), action: r.action };
     if (r.form === "B") row.cells = r.cells === null ? null : r.cells.slice();
+    if (r.memoLike) row.memoLike = true;
     if (r.action === "replace") {
       row.target = r.target ? { id: r.target.id, createdAt: r.target.createdAt, updatedAt: r.target.updatedAt } : null;
       row.confirmed = r.confirmed === null ? "" : r.confirmed;
@@ -721,7 +723,7 @@ ${this._e(s.text)}</textarea></label>
     const sum = `<div class="import-block"><p class="import-sum">${s.rows.length}件：${this._e(this._countsText(counts))}</p>
       ${this._p("まだ保存していません")}${this._chunkTitle(s) ? this._p(this._e(this._chunkTitle(s)), "backup-meta") : ""}
       ${s.notice ? this._p(this._e(s.notice), "form-error") : ""}
-      ${regs.length ? this._info(s, "regs", `登録済みの行（${regs.length}件）`, `<ul class="import-list">${regs.map((r) => `<li>${this._e(this._d(r.date))}　肌スコア${this._e(this._fmtScore(r.values.total))}</li>`).join("")}</ul>`) : ""}
+      ${regs.length ? this._info(s, "regs", `登録済みの行（${regs.length}件）`, `<ul class="import-list">${regs.map((r) => `<li>${this._e(this._d(r.date))}　肌スコア${this._e(this._fmtScore(r.values.total))}${this._memoHead(r.memo) ? `　メモ ${this._e(this._memoHead(r.memo))}` : ""}</li>`).join("")}</ul>`) : ""}
       ${unread.length ? this._info(s, "unread", `読まなかった文字（${unread.length}件）`, `<ul class="import-list">${unread.slice(0, 50).map((x) => `<li>${x.line}行目：「${this._e(x.text)}」</li>`).join("")}</ul>${unread.length > 50 ? this._p(`ほか ${unread.length - 50}件`) : ""}`) : ""}</div>`;
     const headerBad = s.parsed && s.parsed.headerOrderBad;
     const headMsg = headerBad ? `<div class="import-block paste-err">${this._p(`見出しの順が違います。カンマ区切りの行は登録できません。${this._e(s.parsed.headerProblem || "")}`, "form-error")}${this._p("日付, 肌スコア, 肌年齢, シミ, シワ, … の順に直してください。項目名つきの行は進められます。")}</div>` : "";
@@ -791,6 +793,17 @@ ${this._e(s.text)}</textarea></label>
     return `<p class="paste-nine">${this.NINE.map((k) => `<b>${this._e(this._label(k))}${this._e(this._fmtScore(r.values[k] === "" ? null : r.values[k]))}</b>`).join("")}</p>`;
   },
 
+  // メモの先頭（30字）。改行や続いた空白は1つにする。行を開かなくても、何がメモに入ったかを確かめられる
+  _memoHead(memo) {
+    const chars = Array.from(String(memo || "").replace(/\s+/g, " ").trim());
+    return chars.length > 30 ? `${chars.slice(0, 30).join("")}…` : chars.join("");
+  },
+  _memoLikeHtml(s, r) {
+    if (!r.memoLike) return "";
+    const other = r.date !== "" && s.rows.some((o) => o !== r && o.date === r.date);
+    return this._p(`日付で始まるメモかもしれないため、最初は「追加しない」です。記録なら、中身を確かめてから選んでください。${other ? "同じ日の行が、ほかにもあります。" : ""}`, "form-error");
+  },
+
   // 読めなかった項目などの注意の文
   issueText(it) {
     if (it.kind === "unread") return `${this._label(it.key)}が読めません（元の文字：${it.raw}）`; // 項目名つきの行では「元の文字」は項目名。読めなかった値は「読まなかった文字」に出る
@@ -823,8 +836,8 @@ ${this._e(r.memo)}</textarea></label>`
     const counter = this._counterText(s, r, c);
     return `<div class="import-pick paste-row${st === "new" ? "" : " paste-warn"}" data-paste-rowbox="${r.rowId}">
       <p><span class="paste-chip">${this._e(this.STATUS_LABELS[st] || st)}</span></p>
-      ${head}${r.form === "B" ? this._nineHtml(r) : ""}${edit}${changed}
-      ${counter}${reasons}${finalMsg}${issuesHtml}${notes}${unreadPlain}
+      ${head}${r.form === "B" ? this._nineHtml(r) : ""}${this._memoHead(r.memo) ? this._line("メモ", this._e(this._memoHead(r.memo))) : ""}${edit}${changed}
+      ${this._memoLikeHtml(s, r)}${counter}${reasons}${finalMsg}${issuesHtml}${notes}${unreadPlain}
       ${r.note ? this._p(this._e(r.note), "form-error") : ""}${select}</div>`;
   },
 
