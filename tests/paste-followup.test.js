@@ -141,3 +141,24 @@ test("登録済みの行の一覧にも、メモの先頭が出る", () => {
   x.draw();
   assert.match(x.text(), /肌スコア[\d.]+ メモ 架空の登録済みメモ/);
 });
+
+test("確認の行の日付欄は、1行の全幅を使う（375px・390px で年月日が切れないように）。肌スコア・肌年齢は次の行の2列。日付の入力は type=date のまま", () => {
+  const css = U.read("css/style.css").replace(/\r\n/g, "\n");
+  assert.match(css, /\n\.paste-head \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);[^}]*\}/);
+  assert.match(css, /\n\.paste-head \.form-field:first-child \{ grid-column: 1 \/ -1; \}/);
+  const x = setupUI();
+  x.check(lineA("2031/10/01", 1));
+  const head = x.html().split('class="skin-grid paste-head">')[1].split("</div>")[0];
+  assert.match(head, /^<label class="form-field"><span>日付<\/span><input type="date" data-paste-f="date" data-paste-row="0" value="2031-10-01" max="\d{4}-\d{2}-\d{2}"/);
+});
+
+test("日付の直後で引用符が閉じてカンマが続くメモ（読まなかった文字が残る）も、最初は「追加しない」で、後ろの正規の記録は「追加する」のまま", () => {
+  const line = `"2031/10/01", シミ12 に戻った`;
+  assert.equal(rowsOf(line)[0].memoLike, true);
+  const x = setupUI();
+  x.check(`${line}\n${lineA("2031/10/01", 1)}`);
+  assert.deepEqual(statuses(x), ["new", "new"]);
+  assert.deepEqual(actions(x), ["skip", "addNew"]);
+  // 同じ形でも、読まなかった文字が無い記録には印を付けない
+  assert.ok(!rowsOf(`"2031/10/01",肌スコア12 シミ13`)[0].memoLike);
+});

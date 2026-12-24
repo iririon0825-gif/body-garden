@@ -1013,7 +1013,7 @@ const PasteLogic = {
     const d = this._dateAt(n, p + 1) || this._noYearAt(n, p + 1);
     if (!d) return null;
     const rest = n.slice(p + 1 + d.len);
-    if (/^"[ \t]*(?:,|$)/.test(rest)) return { ...d, quoted: true };
+    if (/^"[ \t]*(?:,|$)/.test(rest)) return { ...d, quoted: true, memoLike: "ifUnread" }; // "日付", シミ12 に戻った（読まなかった文字が残るときだけ）
     const close = n.indexOf('"', p + 1);
     const end = n.replace(/\s+$/, "").length;
     const pairBeforeEnd = close >= 0 && close < end - 1;

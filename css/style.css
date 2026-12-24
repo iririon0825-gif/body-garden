@@ -2609,7 +2609,9 @@ html:has([data-screen="skin"]:not([hidden])) body {
 .paste-raw { margin: 4px 0 6px; padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.04); font-size: 0.8rem; line-height: 1.6; overflow-wrap: anywhere; word-break: break-all; }
 .paste-nine { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 8px; font-size: 0.8rem; line-height: 1.6; }
 .paste-nine > b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.paste-head { margin-bottom: 6px; }
+/* 日付は1行の全幅にする。3列のままだと、375px で年月日が切れる。肌スコア・肌年齢は次の行の2列 */
+.paste-head { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 6px; }
+.paste-head .form-field:first-child { grid-column: 1 / -1; }
 .paste-row .skin-grid input { min-height: 44px; box-sizing: border-box; min-width: 0; }
 .paste-row textarea { width: 100%; max-width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; }
 .paste-opts { margin: 6px 0 2px; min-width: 0; }
