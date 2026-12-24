@@ -103,6 +103,7 @@ test("案内は「日付の前後の引用符をすべて消す」。そのと�
     x.check(`${lineA("2031/10/05", 1)}\n${stray(cell)}`);
     assert.match(text(x), /日付の前後の引用符（"）をすべて消して/, cell);
     assert.match(text(x), /メモを囲む引用符は、そのままでかまいません/, cell);
+    assert.match(text(x), /日付のすぐ後ろに曜日などがあれば、それも消してください/, cell);
     const fixed = cell.replace(/"/g, "").replace("(水)", "");
     x.check(`${lineA("2031/10/05", 1)}\n${stray(fixed)}`);
     assert.equal(x.s().rows.map((r) => r.date).join(), "2031-10-05,2031-10-08", cell);
