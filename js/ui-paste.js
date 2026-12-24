@@ -407,7 +407,8 @@ ${this._e(s.text)}</textarea></label>
       edited: [],
       pend: [],
       memoLike: pr.memoLike === true,
-      initialOff: (pr.issues || []).length > 0 || (pr.reasons || []).length > 0 || pr.memoLike === true,
+      memoDate: pr.memoDate === true,
+      initialOff: (pr.issues || []).length > 0 || (pr.reasons || []).length > 0 || pr.memoLike === true || pr.memoDate === true,
       info: { line: pr.line, endLine: pr.endLine, raw: pr.raw || "", rawDate: pr.rawDate || "", foundDate: pr.foundDate || "", notes: pr.notes || [], unreadText: pr.unreadText || [], reasons: pr.reasons || [] },
       action: "skip",
       selKey: null,
@@ -804,6 +805,10 @@ ${this._e(s.text)}</textarea></label>
     return r.memoLike ? this._p("日付で始まるメモかもしれないため、最初は「追加しない」です。記録なら、中身を確かめてから選んでください。", "form-error") : "";
   },
 
+  _memoDateHtml(r) {
+    return r.memoDate ? this._p("メモに、日付で始まる行が入っています。別の記録でないか、下の文章で確かめてください。最初は「追加しない」です。追加すると、その行はメモとして保存します。別の記録なら、「文章を直す」でその行の引用符を取ってください。", "form-error") : "";
+  },
+
   // 貼り付けの中で同じ日の行。表示だけで、区分・初期値・保存の内容は変えない
   _sameDayRows(s, r) {
     return r.date === "" ? [] : s.rows.filter((o) => o !== r && o.date === r.date);
@@ -827,7 +832,7 @@ ${this._e(s.text)}</textarea></label>
   _sourceHtml(s, r) {
     const raw = r.info.raw || "";
     const skip = r.action === "skip";
-    if (!(r.memoLike || this._sameDayRows(s, r).length || (s.laterDates || []).includes(r.date) || (skip && raw.includes("\n")))) return "";
+    if (!(r.memoLike || r.memoDate || this._sameDayRows(s, r).length || (s.laterDates || []).includes(r.date) || (skip && raw.includes("\n")))) return "";
     const lead = skip ? "この行にまとめた文章です。「追加しない」のままだと、どれも保存されません。" : "この行にまとめた文章です。";
     return `${this._p(lead, "cond-note")}<p class="paste-raw paste-src">${this._e(raw)}</p>`;
   },
@@ -865,7 +870,7 @@ ${this._e(r.memo)}</textarea></label>`
     return `<div class="import-pick paste-row${st === "new" ? "" : " paste-warn"}" data-paste-rowbox="${r.rowId}">
       <p><span class="paste-chip">${this._e(this.STATUS_LABELS[st] || st)}</span></p>
       ${head}${r.form === "B" ? this._nineHtml(r) : ""}${this._memoHead(r.memo) ? this._line("メモ", this._e(this._memoHead(r.memo))) : ""}${edit}${changed}
-      ${this._memoLikeHtml(r)}${this._sameDayHtml(s, r, st)}${counter}${reasons}${finalMsg}${issuesHtml}${notes}${unreadPlain}${this._sourceHtml(s, r)}
+      ${this._memoLikeHtml(r)}${this._memoDateHtml(r)}${this._sameDayHtml(s, r, st)}${counter}${reasons}${finalMsg}${issuesHtml}${notes}${unreadPlain}${this._sourceHtml(s, r)}
       ${r.note ? this._p(this._e(r.note), "form-error") : ""}${select}</div>`;
   },
 

@@ -1252,6 +1252,8 @@ const PasteLogic = {
         if (last > i && n.slice(last + 1).trim() === "") {
           st.memo = this._slice(nm, i + 1, last).trim();
           st.taken = true;
+          // 続きの行（from が 0）が日付で始まる引用符の行：" 2031/10/08",… のような別の記録がメモに入った可能性がある
+          if (from === 0 && /^["\s]*(?:\d{4}[\/\-.年]\s*\d{1,2}[\/\-.月]\s*\d|\d{1,2}\/\d{1,2}(?!\d)|\d{1,2}月\d{1,2}日)/.test(n.slice(i + 1, last))) st.dateMemo = true;
           break;
         }
       }
@@ -1514,6 +1516,7 @@ const PasteLogic = {
         row.issues = r.issues;
         row.unreadText = r.unreadText;
         row.memo = E.st.memo === null ? "" : E.st.memo;
+        if (E.st.dateMemo) row.memoDate = true; // 初期値と注意の表示にだけ使う。区分・保存の内容は変えない
       }
       // 印は、当てはまる行にだけ付ける
       if (E.memoLike === true || (E.memoLike === "ifUnread" && row.unreadText.length)) row.memoLike = true;

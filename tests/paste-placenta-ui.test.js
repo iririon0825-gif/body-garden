@@ -291,7 +291,7 @@ test("配線：ui-placenta.js は localStorage に触れず、PasteUI の口だ�
   assert.match(code, /PasteUI\.historyHtml/);
   const html = read("index.html");
   assert.match(html, /js\/placenta-logic\.js\?t=3/);
-  assert.match(html, /js\/ui-paste\.js\?t=6/);
+  assert.match(html, /js\/ui-paste\.js\?t=7/);
 });
 
 // ---------- 実ブラウザの確認で見つけた不具合の再発防止 ----------
