@@ -915,3 +915,53 @@ test("取り込みと取り消しのあと、保存容量の表示だけを作�
 test("無効なボタンは、ダイアログの外でも薄く表示する", () => {
   assert.match(read("css/style.css"), /\.btn-primary:disabled,\s*\.btn-secondary:disabled,\s*\.btn-text:disabled\s*\{[^}]*opacity:\s*0\.45/);
 });
+
+// ---------- 2026-12-24 「やめる」の確認（ファイルを選んだあとだけ） ----------
+
+test("やめる: ファイルを選ぶ前は、①でも②でも確認せずに入口へ戻る", () => {
+  const x = setup();
+  x.click("start");
+  x.click("cancel");
+  assert.equal(x.IU._s.stage, "idle");
+  x.toFiles(); // ここではバックアップをファイル欄から選んでいない
+  x.click("cancel");
+  assert.equal(x.IU._s.stage, "idle");
+  assert.doesNotMatch(x.text(), /中断しますか/);
+});
+
+test("やめる: CSV を選んだあとは確認を1回出し、続けると画面と選択が残り、中断すると入口へ戻る", async () => {
+  const x = setup();
+  x.toFiles();
+  await choose(x, "skin", named("skin-a.csv", H.appendixSkinCsv()));
+  const saved = x.env.ctx.localStorage.getItem("bodyGarden.state");
+  x.click("cancel");
+  assert.equal(x.IU._s.stage, "files");
+  assert.match(x.text(), /取り込みを中断しますか？/);
+  assert.match(x.text(), /選んだファイルと選んだ内容は消えます。今回の記録はまだ追加していません。/);
+  x.click("cancel");
+  assert.equal((x.html().match(/class="import-confirm"/g) || []).length, 1);
+  x.click("cancel-keep");
+  assert.equal(x.IU._s.stage, "files");
+  assert.doesNotMatch(x.text(), /中断しますか/);
+  assert.match(x.text(), /選んだファイル：skin-a\.csv/);
+  x.click("cancel");
+  x.click("cancel-stop");
+  assert.equal(x.IU._s.stage, "idle");
+  assert.equal(x.IU._s.files.skin, null);
+  assert.equal(x.env.ctx.localStorage.getItem("bodyGarden.state"), saved);
+});
+
+test("やめる: ①でバックアップを選んだあとも確認し、ほかの操作をすると確認は閉じる", async () => {
+  const x = setup();
+  x.click("start");
+  await x.IU._onBackupFile({ files: [named("backup-a.json", x.backupText())], value: "x" });
+  x.click("cancel");
+  assert.match(x.text(), /中断しますか/);
+  x.click("backup-next");
+  assert.equal(x.IU._s.stage, "files");
+  assert.doesNotMatch(x.text(), /中断しますか/);
+  x.click("cancel"); // ①で選んだあとなので、②でも確認する
+  assert.match(x.text(), /中断しますか/);
+  await choose(x, "cycles", named("cycle-a.csv", H.appendixCycleCsv()));
+  assert.doesNotMatch(x.text(), /中断しますか/);
+});
