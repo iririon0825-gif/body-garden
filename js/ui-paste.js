@@ -1377,7 +1377,7 @@ ${this._e(r.memo)}</textarea></label>`
       SYNC_BUSY: ["同期の送信中です。少し待ってから、もう一度押してください", [["もどる", back]]],
       PLAN_INVALID: undo ? ["取り消す内容を確かめられませんでした", [["もう一度確認する", again]]] : backupReq ? ["バックアップを確かめられませんでした。もう一度、書き出して選び直してください", [["バックアップへ", "to-backup"]]] : ["登録する内容に問題があります。確認を作り直します", [["もう一度確認する", again]]],
       VERIFY_FAILED: ["内容の照合が合いませんでした。くり返すときは、操作をやめて知らせてください", [["記録にもどる", "close"]]],
-      NOT_WRITTEN: f.quota ? ["保存容量が足りません", [["保存容量を見る", "storage"]]] : ["保存できませんでした", [["もう一度確認する", again]]],
+      NOT_WRITTEN: f.quota ? ["保存容量が足りません", [["保存容量を見る", "storage"], [undo ? "取り消しの確認にもどる" : "確認画面にもどる", back]]] : ["保存できませんでした", [["もう一度確認する", again]]],
       ROLLED_BACK: ["保存を確かめられなかったため、前の内容に戻しました", [["もう一度確認する", again]]],
       READ_ONLY: [ctx.mid && f.staleTab ? "別のタブで記録が変わったため、この画面では保存できません" : "いまは変更を保存できません（理由は画面上部の案内を確認してください）", [["記録にもどる", "close"]]],
     };
@@ -1427,6 +1427,7 @@ ${this._e(r.memo)}</textarea></label>`
        ${this._p(this._e(info.reason), "backup-note")}
        ${f.message && f.code === "PLAN_INVALID" && !f.undo ? this._p(this._e(f.message), "cond-note") : ""}
        ${info.line ? this._p(this._e(info.line), "cond-note") : ""}
+       ${f.code === "NOT_WRITTEN" && f.quota && !f.undo ? this._p(`貼り付けた文章と、画面で直した値は残っています（再読み込みすると消えます）。${s.rows.some((r) => r.action === "replace") ? "置き換えの確認は、もう一度必要です。" : ""}`, "cond-note") : ""}
        ${counts ? this.statsHtml(counts) : ""}
        <div class="import-actions">${info.buttons.map((b) => this._btn(b.act, this._e(b.label), "btn-secondary")).join("")}${copyBtn}</div>${copyOut}${closeConfirm}
        ${counts && s.sp.needsSplit ? this._info(s, "resume", "あとで続けるとき", this._p("残りの文章をコピーしておき、あとで貼ってください。見出しの行も一緒に入ります。画面で直した値は入りません。") + this._p("前半で「追加しない」にした日と同じ日があれば、新規に見えることがあります。") + this._p("全文を貼っても、登録した行は「登録済み」になります。確認画面で日付と値の両方を直した行だけは、新規に見えるので注意してください。")) : ""}`,
@@ -1757,6 +1758,8 @@ ${this._e(r.memo)}</textarea></label>`
       case "reload":
         return typeof location !== "undefined" && location.reload();
       case "storage":
+        // 容量の欄は設定画面にある。移ってから開く（貼り付けの内容は、この画面の状態に残る）
+        if (typeof UI !== "undefined" && typeof UI.switchScreen === "function") UI.switchScreen("settings");
         if (typeof ImportUI !== "undefined") ImportUI._showStorage();
         return;
       case "undo-open":

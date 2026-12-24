@@ -449,7 +449,7 @@ test("失敗の文言(F1): 登録しなかった理由ごとに、画面の見�
   const info = (f, ctx) => PU.failInfo(f, ctx);
   assert.equal(info({ code: "NOT_WRITTEN", quota: true }).head, "登録しませんでした");
   assert.match(info({ code: "NOT_WRITTEN", quota: true }).reason, /保存容量が足りません/);
-  assert.deepEqual(Array.from(info({ code: "NOT_WRITTEN", quota: true }).buttons.map((b) => b.act)), ["storage"]);
+  assert.deepEqual(Array.from(info({ code: "NOT_WRITTEN", quota: true }).buttons.map((b) => b.act)), ["storage", "back-confirm"]);
   assert.match(info({ code: "NOT_WRITTEN" }).reason, /保存できませんでした/);
   assert.match(info({ code: "ROLLED_BACK" }).reason, /前の内容に戻しました/);
   assert.match(info({ code: "SYNC_BUSY" }).reason, /同期の送信中/);
@@ -820,4 +820,46 @@ test("保存容量: 貼り付け画面は設定とは別の画面で、設定を
   assert.doesNotMatch(settings.slice(0, settings.indexOf("</section>")), /id="(skin|placenta)-root"/);
   assert.match(read("js/ui-settings.js"), /BackupUI\.render\(state\);/);
   assert.match(read("js/ui.js"), /if \(screenName === "settings"\) \{\s*SettingsUI\.render\(this\.state\);/);
+});
+
+// ---------- 2026-12-24 容量不足の失敗画面：容量の欄へ移り、確認画面へ戻れる ----------
+
+test("容量不足: 「保存容量を見る」で設定画面へ移って欄を開く。何も保存せず、戻ると文章と直した値が残り、空きができれば登録できる", () => {
+  const x = setupUI();
+  const moves = [];
+  x.env.ctx.UI.switchScreen = (n) => moves.push(`screen:${n}`);
+  x.env.ctx.__moves = moves;
+  vm.runInContext("ImportUI._showStorage = () => __moves.push('open-storage');", x.env.ctx);
+  const text = `${SKIN_LINE("2026-03-01", 3)}\n${SKIN_LINE("2026-03-02", 4)}`;
+  toConfirm(x, text);
+  const before = x.rawNow();
+  x.env.ls.limit = 10; // 架空の容量不足
+  x.act("commit");
+  x.draw();
+  assert.equal(x.s().stage, "fail");
+  assert.equal(x.rawNow(), before);
+  assert.match(x.text(), /登録しませんでした/);
+  assert.match(x.text(), /記録は変わっていません/);
+  assert.match(x.text(), /保存容量が足りません/);
+  assert.match(x.text(), /貼り付けた文章と、画面で直した値は残っています/);
+  assert.match(x.html(), /data-paste-act="storage"/);
+  assert.match(x.html(), /data-paste-act="back-confirm"[^>]*>確認画面にもどる</);
+  x.act("storage");
+  assert.deepEqual(moves, ["screen:settings", "open-storage"]);
+  assert.equal(x.rawNow(), before);
+  assert.equal(x.s().stage, "fail", "戻ったときも、失敗の画面のまま");
+  assert.equal(x.s().text, text);
+  x.act("back-confirm");
+  x.draw();
+  assert.equal(x.s().stage, "confirm");
+  assert.equal(x.s().rows.length, 2);
+  x.env.ls.limit = null; // 空きを作ったあと
+  x.act("commit");
+  assert.equal(x.s().stage, "result");
+});
+
+test("容量不足(取り消し): 取り消しの確認にもどるボタンが出る", () => {
+  const PU = setupUI().PU;
+  const i = PU.failInfo({ code: "NOT_WRITTEN", quota: true }, { undo: true });
+  assert.deepEqual(Array.from(i.buttons.map((b) => [b.act, b.label]).flat()), ["storage", "保存容量を見る", "undo-rebuild", "取り消しの確認にもどる"]);
 });
