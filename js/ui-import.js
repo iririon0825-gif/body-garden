@@ -29,6 +29,7 @@ const ImportUI = {
       reportDone: { result: false, undo: false },
       closeAsked: { result: false, undo: false },
       closeConfirm: null, // "result" | "undo"（書き出さずに閉じるときの確認を出している）
+      cancelAsk: false, // ファイルを選んだあとの「やめる」の確認を出している
       fail: null, // { kind: "import"|"undo", code, against, quota, rowErrors, prevRaw, exported }
       f3: null, // { kind, prevRaw, exported, text }（保存データを確かめられない。全画面）
       reportMsg: "",
@@ -114,6 +115,40 @@ const ImportUI = {
   },
   _card(title, body) {
     return `<section class="card import-card"><p class="card-title">${typeof UI !== "undefined" ? UI.lineIcon("records") : ""}${title}</p>${body}</section>`;
+  },
+
+  // ファイルを選ぶ欄。読み取りのあと input は空に戻すので、選んだ名前は自分で出す（実機で「ファイル未選択」のままに見えた）
+  _filePicker(kind, accept, name) {
+    return `<label class="btn-secondary import-pick-file">${name ? "選び直す" : "ファイルを選ぶ"}<input type="file" class="import-file" data-imp-file="${kind}" accept="${accept}" /></label>
+       <p class="backup-meta import-picked">${name ? `選んだファイル：${this._e(name)}` : "まだ選んでいません"}</p>`;
+  },
+
+  // 保存容量の表示だけを作り直す（読み取りのみ）。設定のほかの部分と、保存の処理には触れない
+  _refreshStorageUsage() {
+    try {
+      if (typeof document === "undefined" || typeof BackupUI === "undefined" || !BackupUI._storageUsageHtml) return;
+      const old = document.querySelector("details.storage-usage");
+      if (!old) return;
+      const html = BackupUI._storageUsageHtml();
+      if (!html) return;
+      const open = old.open;
+      old.outerHTML = html;
+      const next = document.querySelector("details.storage-usage");
+      if (next && open) next.open = true;
+    } catch (_) {
+      // 表示の失敗は無視
+    }
+  },
+
+  // 「やめる」で失うもの（選んだファイル）があるか
+  _hasSelection() {
+    const s = this._st();
+    return !!(s.files.skin || s.files.cycles || s.backup.name);
+  },
+
+  _cancelAskHtml() {
+    if (!this._st().cancelAsk) return "";
+    return `<div class="import-confirm" role="alert"><p class="backup-note">取り込みを中断しますか？ 選んだファイルと選んだ内容は消えます。今回の記録はまだ追加していません。</p><div class="import-actions">${this._btn("cancel-keep", "続ける", "btn-primary")}${this._btn("cancel-stop", "中断する", "btn-secondary")}</div></div>`;
   },
 
   // ---------- 描画 ----------
@@ -234,9 +269,10 @@ const ImportUI = {
        <div class="import-actions">${this._btn("backup-export", "バックアップを書き出す", "btn-secondary")}</div>
        ${b.exported ? this._p(this._e(b.exported), "backup-meta") : ""}
        <p class="import-step">2. 書き出したファイルを選ぶ</p>
-       <input type="file" class="import-file" data-imp-file="backup" accept=".json,application/json,text/plain" />
+       ${this._filePicker("backup", ".json,application/json,text/plain", b.status ? b.name : "")}
        ${msg}
        <div class="import-actions">${this._btn("cancel", "やめる", "btn-text")}</div>
+       ${this._cancelAskHtml()}
        ${this._info("backup-info", "なぜ選び直すのか", this._p("ブラウザは、ファイルの保存が完了したかを確認できません。書き出したファイルを選び直して、今の内容と同じか確かめます。") + this._p("ファイルは、このアプリの外（ファイルアプリ・iCloud Drive など）に保管してください。"))}`
     );
   },
@@ -260,6 +296,7 @@ const ImportUI = {
     input.value = "";
     if (!file) return;
     const s = this._st();
+    s.backup.name = file.name || "";
     if (file.size > Backup.MAX_BYTES) {
       s.backup.status = "invalid";
       s.backup.message = "ファイルが大きすぎます（上限5MB）。バックアップではない可能性があります。";
@@ -313,7 +350,7 @@ const ImportUI = {
             .join("")}</ul>${f.rowErrors.length > 30 ? this._p(`ほか ${f.rowErrors.length - 30}件`) : ""}`;
         }
       }
-      return `<div class="import-slot"><p class="import-step">${label}</p><input type="file" class="import-file" data-imp-file="${kind}" accept=".csv,text/csv,text/plain" />${body}</div>`;
+      return `<div class="import-slot"><p class="import-step">${label}</p>${this._filePicker(kind, ".csv,text/csv,text/plain", f ? f.name : "")}${body}</div>`;
     };
     const chosen = ["skin", "cycles"].filter((k) => s.files[k]);
     const allOk = chosen.length > 0 && chosen.every((k) => s.files[k].ok);
@@ -330,6 +367,7 @@ const ImportUI = {
          ${cycleBad ? this._btn("cycles-clear", "月経 CSV を外す", "btn-secondary") : ""}
          ${this._btn("cancel", "やめる", "btn-text")}
        </div>
+       ${this._cancelAskHtml()}
        ${allOk ? "" : this._p(this._e(reason), "backup-meta")}
        ${this._info("files-info", "ファイルについて", this._p("片方だけでも取り込めます。両方を取り込むと、肌の周期 Day を、取り込んだ月経で計算できるのでお勧めです。") + this._p("表計算ソフトで開いて保存し直さないでください（形が変わります）。") + this._p("行番号は、見出しを1行目として数えます。空行やメモの中の改行があると、テキストエディタの行番号とずれるので、日付も一緒に確かめてください。") + this._p("行の切れ目で欠けたファイルは検出できません。総件数・期間・月別件数を、旧ツールの画面と見比べてください。"))}`
     );
@@ -347,8 +385,9 @@ const ImportUI = {
       const parsed = kind === "skin" ? ImportLogic.parseSkinCsv(read.text, this._now()) : ImportLogic.parseCycleCsv(read.text, this._now());
       entry = parsed.ok ? { ok: true, parsed } : { ok: false, message: parsed.message, rowErrors: parsed.rowErrors };
     }
-    s.files[kind] = entry;
+    s.files[kind] = { ...entry, name: file.name || "" };
     s.notice = "";
+    s.cancelAsk = false;
     this._rerender();
   },
 
@@ -598,7 +637,8 @@ const ImportUI = {
       }
       s.closeConfirm = null;
       s.reportMsg = "";
-      return this._rerender();
+      this._rerender();
+      return this._refreshStorageUsage();
     }
     if (res.code === "UNKNOWN_STATE") {
       s.f3 = { kind, prevRaw: res.prevRaw, exported: false, text: null };
@@ -973,13 +1013,22 @@ const ImportUI = {
 
   _act(act, el) {
     const s = this._st();
+    if (act !== "cancel") s.cancelAsk = false; // ほかの操作をしたら、確認は閉じる
     switch (act) {
       case "start":
         if (this._readOnly()) return;
         this._s = this._fresh();
         this._s.stage = "backup";
         return this._rerender();
+      case "cancel-keep":
+        return this._rerender();
       case "cancel":
+        if (this._hasSelection()) {
+          s.cancelAsk = true;
+          return this._rerender();
+        }
+      // 選んだファイルが無ければ、そのまま入口へ
+      case "cancel-stop":
       case "home":
         this._s = this._fresh();
         return this._rerender();
@@ -1067,6 +1116,7 @@ const ImportUI = {
   _change(el) {
     const s = this._st();
     const d = el.dataset;
+    s.cancelAsk = false;
     if (d.impFile) {
       if (d.impFile === "backup") return this._onBackupFile(el);
       return this._onCsvFile(d.impFile, el);
