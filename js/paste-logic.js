@@ -1253,7 +1253,7 @@ const PasteLogic = {
           st.memo = this._slice(nm, i + 1, last).trim();
           st.taken = true;
           // 続きの行（from が 0）が日付で始まる引用符の行：" 2031/10/08",… のような別の記録がメモに入った可能性がある
-          if (from === 0 && /^["\s]*(?:\d{4}[\/\-.年]\s*\d{1,2}[\/\-.月]\s*\d|\d{1,2}\/\d{1,2}(?!\d)|\d{1,2}月\d{1,2}日)/.test(n.slice(i + 1, last))) st.dateMemo = true;
+          if (from === 0 && /^(?:[^\p{L}\p{N}]|日付|測定日)*(?:\d{4}[\/\-.年]\s*\d{1,2}[\/\-.月]\s*\d|\d{1,2}\/\d{1,2}(?!\d)|\d{1,2}月\d{1,2}日)/u.test(n.slice(i + 1, last))) st.dateMemo = true;
           break;
         }
       }

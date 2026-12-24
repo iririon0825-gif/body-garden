@@ -47,6 +47,7 @@ const PasteUI = {
     unreadable: "読めない行",
     headerBad: "見出しの順が違う",
     new: "追加しないを選んだ",
+    newCheck: "確認が必要で、最初の「追加しない」のまま",
   },
   NINE: ["shimi", "shiwa", "kime", "suibun", "kusumi", "keana", "danryoku", "hariShita", "hariUe"],
 
@@ -64,6 +65,7 @@ const PasteUI = {
       sp: null, // PasteLogic.split の結果
       i: 0, // いまの区切り
       tallies: [], // 終えた区切りの件数（commit の result.tally か advanceInfo().tally）
+      autoOff: [], // 確認が必要なまま追加しなかった行の日付（結果の画面に出す）
       priorDates: [], // 前半の行の編集後の日付（追加しなかった行も含む）
       parsed: null, // いまの区切りの解析
       rows: [], // 画面の行
@@ -413,6 +415,7 @@ ${this._e(s.text)}</textarea></label>
       action: "skip",
       selKey: null,
       target: null,
+      touched: false,
       ackClear: false,
       ackReplace: false,
       confirmed: null,
@@ -580,6 +583,7 @@ ${this._e(s.text)}</textarea></label>
         } else if (r.selKey !== key) {
           const prev = r.action;
           r.selKey = key;
+          r.touched = false;
           r.target = null;
           this._clearConfirm(r);
           r.action = this._defaultAction(r, c);
@@ -704,6 +708,23 @@ ${this._e(s.text)}</textarea></label>
     if (s.kind === "skin" && s.parsed && s.parsed.headerOrderBad && r.form === "B") return "headerBad";
     return r._cls.status;
   },
+  // 本人が選ぶ前に、確認が必要という理由で「追加しない」になっている行
+  _isAutoOff(s, r) {
+    return s.kind === "skin" && !!r._cls && this._shownStatus(s, r) === "new" && r.initialOff === true && !r.touched && r.action === "skip";
+  },
+  // 件数の内訳の「追加しないを選んだ」から、自動のままの行を分ける（表示だけ。合計は変えない）
+  _addTally(s, tally) {
+    const auto = s.rows.filter((r) => this._isAutoOff(s, r));
+    const by = { ...((tally.notAdded && tally.notAdded.byReason) || {}) };
+    const n = Math.min(auto.length, by.new || 0);
+    if (n) {
+      by.newCheck = n;
+      if (by.new > n) by.new -= n;
+      else delete by.new;
+      s.autoOff.push(...auto.map((r) => r.date));
+    }
+    s.tallies.push({ ...tally, notAdded: { ...tally.notAdded, byReason: by } });
+  },
   _countsText(c) {
     const order = ["new", "registered", "sameDay", "inPaste", "edited", "dateShifted", "blocked", "headerBad", "unreadable"];
     const names = { new: "新規", registered: "登録済み", sameDay: "同じ日", inPaste: "貼り付けの中に同じ日", edited: "あとで直した", dateShifted: "日付違い", blocked: "直すまで追加できない", headerBad: "見出しの順が違う", unreadable: "読めない行" };
@@ -723,9 +744,12 @@ ${this._e(s.text)}</textarea></label>
     const others = s.rows.filter((r) => this._shownStatus(s, r) !== "registered");
     const counts = this._statusCounts(s);
     const unread = (s.parsed && s.parsed.unread) || [];
+    const autoOff = s.rows.filter((r) => this._isAutoOff(s, r)).length;
     const sum = `<div class="import-block"><p class="import-sum">${s.rows.length}件：${this._e(this._countsText(counts))}</p>
       ${this._p("まだ保存していません")}${this._chunkTitle(s) ? this._p(this._e(this._chunkTitle(s)), "backup-meta") : ""}
       ${s.notice ? this._p(this._e(s.notice), "form-error") : ""}
+      ${autoOff ? this._p(`確認が必要で、最初は「追加しない」の行：${autoOff}件`, "form-error") : ""}
+      ${unread.length ? this._p(`読まなかった文字が${unread.length}件あります。この文字は保存されません。下の「読まなかった文字」で確かめてください。`, "form-error") : ""}
       ${regs.length ? this._info(s, "regs", `登録済みの行（${regs.length}件）`, `<ul class="import-list">${regs.map((r) => `<li>${this._e(this._d(r.date))}　肌スコア${this._e(this._fmtScore(r.values.total))}${this._memoHead(r.memo) ? `　メモ ${this._e(this._memoHead(r.memo))}` : ""}</li>`).join("")}</ul>`) : ""}
       ${unread.length ? this._info(s, "unread", `読まなかった文字（${unread.length}件）`, `<ul class="import-list">${unread.slice(0, 50).map((x) => `<li>${x.line}行目：「${this._e(x.text)}」</li>`).join("")}</ul>${unread.length > 50 ? this._p(`ほか ${unread.length - 50}件`) : ""}`) : ""}</div>`;
     const headerBad = s.parsed && s.parsed.headerOrderBad;
@@ -806,7 +830,9 @@ ${this._e(s.text)}</textarea></label>
   },
 
   _memoDateHtml(r) {
-    return r.memoDate ? this._p("メモに、日付で始まる行が入っています。別の記録でないか、下の文章で確かめてください。最初は「追加しない」です。追加すると、その行はメモとして保存します。別の記録なら、「文章を直す」でその行の引用符を取ってください。", "form-error") : "";
+    if (!r.memoDate) return "";
+    if (this._changedFromOrig(r, "memo")) return this._p("メモを直しました。追加すると、直したあとのメモを保存します。", "backup-meta");
+    return this._p("メモに、日付で始まる行が入っています。別の記録でないか、下の文章で確かめてください。最初は「追加しない」です。追加すると、その行はメモとして保存します。別の記録なら、「文章を直す」で、その行の日付の前後の引用符（\"）をすべて消して、行を日付で始めてください。メモを囲む引用符は、そのままでかまいません。", "form-error");
   },
 
   // 貼り付けの中で同じ日の行。表示だけで、区分・初期値・保存の内容は変えない
@@ -867,8 +893,9 @@ ${this._e(r.memo)}</textarea></label>`
     const unreadPlain = (r.info.unreadText || []).length ? this._p(`読まなかった文字：${this._e(r.info.unreadText.join("、"))}`) : "";
     const select = this._selectHtml(s, r, c, st);
     const counter = this._counterText(s, r, c);
-    return `<div class="import-pick paste-row${st === "new" ? "" : " paste-warn"}" data-paste-rowbox="${r.rowId}">
-      <p><span class="paste-chip">${this._e(this.STATUS_LABELS[st] || st)}</span></p>
+    const autoOff = this._isAutoOff(s, r);
+    return `<div class="import-pick paste-row${st === "new" && !autoOff ? "" : " paste-warn"}" data-paste-rowbox="${r.rowId}">
+      <p><span class="paste-chip">${this._e(this.STATUS_LABELS[st] || st)}</span>${autoOff ? ' <span class="paste-chip">確認が必要・追加しない</span>' : ""}</p>
       ${head}${r.form === "B" ? this._nineHtml(r) : ""}${this._memoHead(r.memo) ? this._line("メモ", this._e(this._memoHead(r.memo))) : ""}${edit}${changed}
       ${this._memoLikeHtml(r)}${this._memoDateHtml(r)}${this._sameDayHtml(s, r, st)}${counter}${reasons}${finalMsg}${issuesHtml}${notes}${unreadPlain}${this._sourceHtml(s, r)}
       ${r.note ? this._p(this._e(r.note), "form-error") : ""}${select}</div>`;
@@ -1295,7 +1322,7 @@ ${this._e(r.memo)}</textarea></label>`
     if (typeof BackupUI !== "undefined" && typeof Storage !== "undefined" && Storage.readOnly && BackupUI.showReadOnlyBannerIfNeeded) BackupUI.showReadOnlyBannerIfNeeded();
     if (res.ok) {
       const chunk = s.sp.chunks[s.i];
-      s.tallies.push(res.tally);
+      this._addTally(s, res.tally);
       s.priorDates = PasteLogic.carryPriorDates(s.priorDates, ctx && ctx.plan ? ctx.plan.rows : []);
       if (kind === "skin" && Array.isArray(res.replacedRows)) for (const x of res.replacedRows) s.prevValues.push({ ...x, stamp: res.createdAt });
       s.result = { mode: "commit", kind, res, chunkRows: chunk.rows, timed: kind === "placenta" && ctx && ctx.plan ? ctx.plan.rows.filter((r) => r.action !== "skip" && r.time).length : 0 };
@@ -1490,7 +1517,7 @@ ${this._e(r.memo)}</textarea></label>`
     return this._card(
       kind,
       this._e(title),
-      `${split ? `<p class="import-sum">全部で${total}件</p>` : ""}${this.statsHtml(counts)}${lines.join("")}${by}${splitNote}${prev}${closeConfirm}
+      `${split ? `<p class="import-sum">全部で${total}件</p>` : ""}${this.statsHtml(counts)}${lines.join("")}${s.autoOff.length ? this._p(`確認が必要だった${s.autoOff.length}件は、保存していません（${this._e(s.autoOff.map((d) => this._d(d)).join("、"))}）。`, "form-error") : ""}${by}${splitNote}${prev}${closeConfirm}
        <div class="import-actions">${last ? this._btn("close", "閉じる", "btn-primary") : `${this._btn("next-chunk", `残り${rest}件を続ける`, "btn-primary")}${this._btn("close", "ここで終わる", "btn-secondary")}`}</div>`,
       "paste-ok"
     );
@@ -1760,6 +1787,7 @@ ${this._e(r.memo)}</textarea></label>`
     s.sp = sp;
     s.i = 0;
     s.tallies = [];
+    s.autoOff = [];
     s.priorDates = [];
     s.prevValues = [];
     s.result = null;
@@ -1791,6 +1819,7 @@ ${this._e(r.memo)}</textarea></label>`
     s.rows = [];
     s.parsed = null;
     s.tallies = [];
+    s.autoOff = [];
     s.priorDates = [];
     s.notice = "";
     s.backup = { status: null, text: null, raw: null, exported: "", message: "" };
@@ -1837,7 +1866,7 @@ ${this._e(r.memo)}</textarea></label>`
     const list = s.rows.map((r) => (s.kind === "skin" ? this._planRowSkin(r) : this._planRowPlacenta(r)));
     const info = PasteLogic.advanceInfo(list, s._cls);
     if (!info.canAdvance) return this._rerender(kind);
-    s.tallies.push(info.tally);
+    this._addTally(s, info.tally);
     s.priorDates = PasteLogic.carryPriorDates(s.priorDates, list);
     s.backup = { status: null, text: null, raw: null, exported: "", message: "" };
     if (s.tallies.length >= s.sp.chunks.length) {
@@ -1924,6 +1953,7 @@ ${this._e(r.memo)}</textarea></label>`
       this._clearConfirm(r);
     }
     r.action = value;
+    r.touched = true;
     if (value === "replace") for (const it of r.issues) if (it.resolution === "emptyAll") it.resolution = null; // 置き換えでは、項目ごとに認め直す
     r.note = "";
   },
