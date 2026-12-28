@@ -120,3 +120,36 @@ test("同じ日の扱いは変えない。表示しても記録は変わらな�
   assert.ok(days.pairs.every((p) => !days.days.includes(p.before.date) && !days.days.includes(p.after.date)));
   assert.deepEqual(plain(x.C.daysSince(x.s, NOW).bins.map((b) => [b.id, b.n])), [["same", 0], ["1-3", 3], ["4-7", 0], ["8-14", 0], ["15-", 0]]);
 });
+
+test("挟まない組どうしは、同じ肌の記録を使わない（架空の組み合わせを総当たりで確かめる）", () => {
+  let seed = 7;
+  const rand = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const day = (i) => `2031-0${1 + Math.floor(i / 28)}-${String(1 + (i % 28)).padStart(2, "0")}`;
+  const x = setup();
+  let cleanSeen = 0, sharedSeen = 0;
+  for (let k = 0; k < 400; k++) {
+    x.s.placentaEntries = Array.from({ length: 2 + rand(6) }, (_, i) => shot(i + 1, day(rand(140))));
+    x.s.skinEntries = Array.from({ length: 3 + rand(14) }, (_, i) => skin(i + 1, day(rand(140)), 70));
+    const r = x.C.pairs(x.s, NOW);
+    const sum = x.C.summary(x.s, NOW);
+    const cleanDays = new Set(plain(sum.clean.days));
+    const used = r.pairs.filter((p) => cleanDays.has(p.day)).flatMap((p) => [p.before.id, p.after.id]);
+    assert.equal(new Set(used).size, used.length, `seed ${k}`);
+    cleanSeen += cleanDays.size > 1 ? 1 : 0;
+    sharedSeen += sum.reusedCount ? 1 : 0;
+    assert.ok(sum.clean.overlap <= sum.clean.pairCount);
+  }
+  assert.ok(cleanSeen > 20 && sharedSeen > 20, `両方の場合を通る ${cleanSeen} ${sharedSeen}`);
+});
+
+test("組の数を独立した比較と読ませない。挟まない組の差も効果とは書かない", () => {
+  const x = partly();
+  const v = shown(x.ui.html(x.s, NOW));
+  assert.match(v, /挟まない組どうしでは、同じ肌の記録を使い回しません。/);
+  assert.match(v, /この差も、投与の効果を示すものではありません。/);
+  assert.match(v, /組の数は、別々に比べた回数ではありません。/);
+  const all = allBetween();
+  assert.match(text(all.ui.html(all.s, NOW)), /組の数は、別々に比べた回数ではありません。/);
+  const clean = none();
+  assert.doesNotMatch(text(clean.ui.html(clean.s, NOW)), /別々に比べた回数ではありません/);
+});

@@ -308,6 +308,8 @@ const SkinGraphUI = {
         this._note(`間に別の投与がある組 ${s.between}組`) +
         this._note("同じ記録は、使った回数だけ平均に入ります。差は、丸める前の値で計算しています。");
       const excluded = reasons ? this._note(`肌スコアの比較に入らなかった日：${reasons}`) : "";
+      // 同じ記録を複数の組で使うと、組の数は独立した比較の回数ではない
+      const notIndependent = s.reusedCount ? this._note("同じ肌の記録を複数の組で使っているため、組の数は、別々に比べた回数ではありません。") : "";
 
       if (mode === "all") {
         body += stats(s.total);
@@ -316,9 +318,10 @@ const SkinGraphUI = {
       } else if (mode === "part") {
         body += `<p class="skin-care-head">別の投与を挟まない組</p>${stats(s.clean.total)}`;
         body += this._note(`肌スコアの平均。比べた組 ${s.pairCount}組のうち、別の投与を挟まない ${clean}組${few(clean)}です。対象の投与日：${[...s.clean.days].reverse().map((d) => this._short(d)).join("、")}`);
+        body += this._note(`挟まない組どうしでは、同じ肌の記録を使い回しません。${s.clean.overlap ? `ただし ${s.clean.overlap}組は、前後14日の期間が別の投与と重なります。` : ""}この差も、投与の効果を示すものではありません。`);
         body += `<p class="skin-care-head">全部の組（別の投与を挟む組を含む）</p>${stats(s.total)}`;
         body += this._note(`肌スコアの平均。${s.pairCount}組${few(s.pairCount)}（投与した日 ${s.dayCount}日のうち）。うち ${s.between}組は別の投与を挟んでいるため、この差は投与の前後の違いとしては読めません。`);
-        body += counts + excluded;
+        body += notIndependent + counts + excluded;
       } else {
         body += this._note(`比べた組 ${s.pairCount}組は、すべて別の投与を挟んでいます（前の記録が別の投与の後の場合を含みます）。投与の前後の違いとしては読めないため、前後の差はここに出しません。`);
         body += this._note("肌の記録は、下の「投与からの日数別」で見られます。");
@@ -332,6 +335,7 @@ const SkinGraphUI = {
           this._note("投与の前後の違いを示す数字ではありません。肌スコアの平均です。") +
             stats(s.total) +
             this._note(`比べた組 ${s.pairCount}組${few(s.pairCount)}（投与した日 ${s.dayCount}日のうち）`) +
+            notIndependent +
             counts +
             `<p class="skin-care-head">項目別の差</p>${itemTable(s.items)}${itemNote}` +
             `<p class="skin-care-head">投与した日のフェーズ別</p>${phaseTable(s.phases)}${phaseNote}`

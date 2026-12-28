@@ -91,7 +91,8 @@ const CareLogic = {
     });
     const used = [...uses.values()].sort((a, b) => RecordLogic.compare(a.entry, b.entry));
 
-    const overlap = scored.filter((p) => days.some((q) => q !== p.day && Math.abs(this._diff(p.day, q)) <= this.OVERLAP_DAYS)).length;
+    const isOverlap = (p) => days.some((q) => q !== p.day && Math.abs(this._diff(p.day, q)) <= this.OVERLAP_DAYS);
+    const overlap = scored.filter(isOverlap).length;
     // 別の投与を挟む組：前の記録から後の記録までの間の別の投与。前の記録が、別の投与の後14日以内の場合も数える
     const hasBetween = (p) =>
       days.some((q) => {
@@ -122,7 +123,7 @@ const CareLogic = {
       missing,
       total: this.itemStat(scored, "total"),
       items: itemsOf(pairs),
-      clean: { pairCount: cleanScored.length, total: this.itemStat(cleanScored, "total"), items: itemsOf(cleanPairs), phases: phasesOf(cleanScored), days: cleanScored.map((p) => p.day) },
+      clean: { pairCount: cleanScored.length, total: this.itemStat(cleanScored, "total"), items: itemsOf(cleanPairs), phases: phasesOf(cleanScored), days: cleanScored.map((p) => p.day), overlap: cleanScored.filter(isOverlap).length },
       rows: scored.map((p) => ({ day: p.day, before: p.before.date, after: p.after.date, between: hasBetween(p) })),
       used,
       usedCount: used.length,
