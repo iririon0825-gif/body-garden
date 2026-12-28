@@ -2589,6 +2589,7 @@ html:has([data-screen="skin"]:not([hidden])) body {
 .skin-hero b { display: block; font-size: 1.7rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--tab-ink); line-height: 1.2; }
 .skin-stats { display: flex; gap: 8px; margin: 0 0 8px; }
 .skin-stats > div { flex: 1; }
+.skin-care-head { margin: 8px 0 4px; font-size: 0.8rem; font-weight: 700; color: var(--text-hi); }
 .skin-stats b { display: block; font-size: 1.05rem; font-variant-numeric: tabular-nums; color: var(--tab-ink); }
 .skin-group-title { margin: 4px 0; font-size: 0.75rem; font-weight: 600; color: var(--text-lo); }
 .skin-detail-card .cond-actions { margin-bottom: 8px; }

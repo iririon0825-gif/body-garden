@@ -92,31 +92,38 @@ const CareLogic = {
     const used = [...uses.values()].sort((a, b) => RecordLogic.compare(a.entry, b.entry));
 
     const overlap = scored.filter((p) => days.some((q) => q !== p.day && Math.abs(this._diff(p.day, q)) <= this.OVERLAP_DAYS)).length;
-    // 前の記録から後の記録までの間の別の投与。前の記録が、別の投与の後14日以内の場合も数える
-    const between = scored.filter((p) =>
+    // 別の投与を挟む組：前の記録から後の記録までの間の別の投与。前の記録が、別の投与の後14日以内の場合も数える
+    const hasBetween = (p) =>
       days.some((q) => {
         if (q === p.day) return false;
         if (q > p.before.date && q < p.after.date) return true;
         const n = this._diff(q, p.before.date);
         return n >= 1 && n <= this.WINDOW;
-      })
-    ).length;
+      });
+    // 別の投与を挟まない組（前後を比べられる組）。肌スコアが無い組も、項目別では数える
+    const cleanScored = scored.filter((p) => !hasBetween(p));
+    const cleanPairs = pairs.filter((p) => !hasBetween(p));
+    const between = scored.length - cleanScored.length;
 
     const phaseOf = (p) => SkinLogic.auto(state, p.day, now).phase;
-    const phases = [...SkinGraphLogic.PHASES, "unknown"]
-      .map((phase) => {
-        const list = scored.filter((p) => phaseOf(p) === phase);
-        const stat = this.itemStat(list, "total");
-        return { phase, n: list.length, diff: list.length >= this.PHASE_MIN ? stat.diff : null };
-      })
-      .filter((x) => x.n);
+    const phasesOf = (all) =>
+      [...SkinGraphLogic.PHASES, "unknown"]
+        .map((phase) => {
+          const list = all.filter((p) => phaseOf(p) === phase);
+          const stat = this.itemStat(list, "total");
+          return { phase, n: list.length, diff: list.length >= this.PHASE_MIN ? stat.diff : null };
+        })
+        .filter((x) => x.n);
+    const itemsOf = (list) => SKIN_FIELDS.map((f) => ({ key: f.key, label: f.label, ...this.itemStat(list, f.key) }));
 
     return {
       dayCount: days.length,
       pairCount: scored.length,
       missing,
       total: this.itemStat(scored, "total"),
-      items: SKIN_FIELDS.map((f) => ({ key: f.key, label: f.label, ...this.itemStat(pairs, f.key) })),
+      items: itemsOf(pairs),
+      clean: { pairCount: cleanScored.length, total: this.itemStat(cleanScored, "total"), items: itemsOf(cleanPairs), phases: phasesOf(cleanScored), days: cleanScored.map((p) => p.day) },
+      rows: scored.map((p) => ({ day: p.day, before: p.before.date, after: p.after.date, between: hasBetween(p) })),
       used,
       usedCount: used.length,
       reusedCount: used.filter((u) => u.before + u.after >= 2).length,
@@ -124,7 +131,7 @@ const CareLogic = {
       bothSidesCount: used.filter((u) => u.before && u.after).length,
       overlap,
       between,
-      phases,
+      phases: phasesOf(scored),
     };
   },
 
