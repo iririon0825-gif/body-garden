@@ -91,10 +91,11 @@ const SkinUI = {
       </section>`;
   },
 
-  open(view) {
+  // sub は、グラフを開くときの画面（指定が無ければ「推移」）
+  open(view, sub) {
     this._view = view === "list" || view === "graph" ? view : view === "paste" && !this._editing && !Storage.readOnly ? "paste" : "input"; // それ以外は、すべて "input"
     this._msg = "";
-    if (this._view === "graph") SkinGraphUI.sub = "trend";
+    if (this._view === "graph") SkinGraphUI.sub = sub || "trend";
     // カードから開くときは、前回の「直す」途中の状態を引き継がない（詳細から開く編集は別の経路）
     if (this._editing) {
       this._editing = null;

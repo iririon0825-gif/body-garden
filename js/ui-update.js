@@ -50,7 +50,7 @@ const AppUpdateUI = {
     if (typeof ConditionUI !== "undefined") {
       const n = ConditionUI._new;
       // 手で入れた時刻は、描き直すと欄の初期値になるので、下書きの印で判定する
-      if (n && (n.level !== null || n.symptoms.length > 0 || n.comment || n.timeAuto === false)) return true;
+      if (n && (n.level !== null || n.symptoms.length > 0 || n.comment || (n.timeAuto === false && n.time))) return true;
       if (ConditionUI._view === "edit" && ConditionUI._edit) return true;
     }
     if (typeof CycleUI !== "undefined" && CycleUI._view === "edit" && CycleUI._edit) return true;

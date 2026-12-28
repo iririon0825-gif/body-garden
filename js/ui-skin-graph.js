@@ -1,5 +1,5 @@
-// Body Garden — 肌の画面の「グラフ」（推移・くわしい比較・周期・周期のまとめ・年。v36.6／v36.6.1）
-// 計算は skin-graph-logic.js。ここは表示と切り替えだけ。
+// Body Garden — 肌の画面の「グラフ」（推移・くわしい比較・周期・周期のまとめ・年・ケア。v36.6〜v36.6.2）
+// 計算は skin-graph-logic.js・care-logic.js。ここは表示と切り替えだけ。
 //
 // - 保存しない。切り替えや絞り込みは、この画面の中だけで持つ
 // - グラフの部品（Chart.js）の全体設定（Chart.defaults）は書き換えない。画面を離れる・描き直すときに破棄する
@@ -35,7 +35,7 @@ const skinBandsPlugin = {
 };
 
 const SkinGraphUI = {
-  sub: "trend", // "trend" | "compare" | "cycle" | "summary" | "year"
+  sub: "trend", // "trend" | "compare" | "cycle" | "summary" | "year" | "care"
   analysis: "scatter", // くわしい比較の内容
   structMode: "", // 構造改善の表示（""=値 / "d"=前回差）
   phaseSet: "", // フェーズ別の指標（""=4指標 / "detail"=シワ・キメ）
@@ -114,10 +114,10 @@ const SkinGraphUI = {
   html(state, now) {
     this._pending = [];
     this._today = RecordLogic.ymd(now);
-    const top = this.sub === "cycle" || this.sub === "summary" ? "cycle" : this.sub === "year" ? "year" : "trend";
-    const tabs = this._seg("sub", [["trend", "推移"], ["cycle", "周期"], ["year", "年"]], top, "グラフの種類");
+    const top = this.sub === "cycle" || this.sub === "summary" ? "cycle" : this.sub === "year" || this.sub === "care" ? this.sub : "trend";
+    const tabs = this._seg("sub", [["trend", "推移"], ["cycle", "周期"], ["year", "年"], ["care", "ケア"]], top, "グラフの種類");
     if (!SkinGraphLogic.records(state, now).length) return `${tabs}${this._card("", this._note("グラフにできる記録がありません。"))}`;
-    const body = this.sub === "year" ? this._year(state) : this.sub === "compare" ? this._compare(state, now) : this.sub === "cycle" ? this._cycle(state, now) : this.sub === "summary" ? this._summary(state, now) : this._trend(state, now);
+    const body = this.sub === "care" ? this._care(state, now) : this.sub === "year" ? this._year(state) : this.sub === "compare" ? this._compare(state, now) : this.sub === "cycle" ? this._cycle(state, now) : this.sub === "summary" ? this._summary(state, now) : this._trend(state, now);
     return tabs + body;
   },
 
@@ -232,7 +232,7 @@ const SkinGraphUI = {
     const counts = keys.map((k, i) => `${label(k)} ${valued[i]}件${valued[i] && valued[i] <= SkinGraphLogic.FEW ? "（少ない）" : ""}`).join("／");
     let body;
     if (!f.list.length) body = `${this._note(this._emptyText(f))}${this._clearButton(f)}`;
-    else if (!valued.some((n) => n > 0)) body = this._note(delta ? "前回との差を出せる記録がありません。" : `対象の記録${f.list.length}件に、この内容の項目の値がありません。`);
+    else if (!valued.some((n) => n > 0)) body = this._note(delta ? "前回との差を出せる記録がありません。" : `対象の記録${f.list.length}件に、この内容の項目の値がありません。`) + this._clearButton(f);
     else {
       body = this._canvas("skin-chart-lines", `${analysis.label}${delta ? "（前回との差）" : ""}。横は最初の記録からの日数`);
       if (delta) body += this._note(`差を出せた件数：${counts}`);
@@ -252,6 +252,7 @@ const SkinGraphUI = {
     }
     const notes = ["横は、最初の記録からの日数です。期間と条件は「推移」で変えられます。30日を超えて空いた所と、値が空の所は、線で結びません。"];
     if (delta) notes.push("差は、全部の記録を日付順に並べた直前の1件との差です。条件は後の記録で選ぶので、前の記録は条件の外のことがあります。最初の記録は差がありません。");
+    if (f.filtering) notes.push("絞り込み中は、点だけを出します。");
     if (analysis.id === "time") notes.push("淡い桜色の帯は、記録した月経の期間です。");
     return this._card(
       analysis.label,
@@ -266,6 +267,62 @@ const SkinGraphUI = {
   _year(state) {
     const html = typeof YearlyUI !== "undefined" ? YearlyUI.html(SkinYearly.group, state, this._today) : "";
     return this._card("", html || this._note("年ごとに比べられる記録がありません。"));
+  },
+
+  // ケア：プラセンタ前後の肌（参考）。計算は care-logic.js
+  _care(state, now) {
+    const s = CareLogic.summary(state, now);
+    const title = "プラセンタ前後の肌（参考）";
+    if (!s.dayCount) return this._card(title, this._note("プラセンタの記録がありません。"));
+    const few = (n) => (n && n <= SkinGraphLogic.FEW ? "（少ない）" : "");
+    const num = (v) => (v === null ? "—" : String(SkinGraphLogic.round1(v)));
+    const signed = (v) => (v === null ? "—" : SkinGraphLogic.signed(v));
+    const m = s.missing;
+    const reasons = [
+      [m.noBefore, "前の14日に、比べられる肌の記録が無い"],
+      [m.noAfter, "後の14日に、比べられる肌の記録が無い"],
+      [m.tooSoon, "投与から14日たっていない"],
+      [m.noTotal, "肌スコアが前後の両方にそろわない"],
+    ]
+      .filter(([n]) => n)
+      .map(([n, t]) => `${t} ${n}日`)
+      .join("／");
+
+    let body = this._note("投与の前後14日の肌の記録を並べた平均です。1回ごとの投与の効果は、この表からは判定できません。");
+    body += this._note("投与した日と同じ日の肌の記録は、打つ前か後か分からないので比べていません。");
+    if (!s.pairCount) {
+      body += this._note(m.noTotal ? "肌スコアを前後で比べられる投与はまだありません。" : "前後の両方に、比べられる肌の記録がある投与はまだありません。");
+      if (reasons) body += this._note(`投与した日 ${s.dayCount}日の内訳：${reasons}`);
+    } else {
+      body += `<div class="skin-stats"><div><small>投与の前</small><b>${num(s.total.before)}</b></div><div><small>投与の後</small><b>${num(s.total.after)}</b></div><div><small>差</small><b>${signed(s.total.diff)}</b></div></div>`;
+      body += this._note(`肌スコアの平均。比べた組 ${s.pairCount}組${few(s.pairCount)}（投与した日 ${s.dayCount}日のうち）`);
+      body += this._note(`使った肌の記録 ${s.usedCount}件（うち2回以上 ${s.reusedCount}件／最も多い記録は ${s.maxUse}回／前と後の両方 ${s.bothSidesCount}件）`);
+      body += this._note(`期間が別の投与と重なる組 ${s.overlap}組`);
+      body += this._note(`間に別の投与がある組 ${s.between}組`);
+      body += this._note("同じ記録は、使った回数だけ平均に入ります。差は、丸める前の値で計算しています。");
+      if (reasons) body += this._note(`肌スコアの比較に入らなかった日：${reasons}`);
+      const usedRows = [...s.used].reverse().map((u) => [this._short(u.entry.date), `${u.before}回`, `${u.after}回`]);
+      body += this._more("careUsed", "使った肌の記録", this._table(["日付", "前に使った", "後に使った"], usedRows));
+      const itemRows = s.items.map((i) => [{ main: i.label, sub: `${i.n}組${few(i.n)}` }, num(i.before), num(i.after), signed(i.diff)]);
+      body += this._more("careItems", "項目別の差", `${this._table(["項目", "前", "後", "差"], itemRows)}${this._note("組数は項目ごとに違います。肌スコアが無い組も、値のある項目は入れています。")}`);
+      const phaseRows = s.phases.map((p) => [SKIN_PHASE_LABELS[p.phase], `${p.n}組`, p.diff === null ? "記録が少ない" : signed(p.diff)]);
+      body += this._more("carePhase", "投与した日のフェーズ別", `${this._table(["フェーズ", "組", "肌スコアの差"], phaseRows)}${this._note(`${CareLogic.PHASE_MIN}組未満の区分は、差を出しません。`)}`);
+    }
+    const rules = [
+      "投与した日の前14日以内でいちばん近い記録と、後14日以内の最初の記録を1組にします。同じ日に投与の記録が複数あっても1日と数えます。",
+      "期間が重なる組は、投与の間隔が28日以下の別の投与がある組です。",
+      "間に別の投与がある組は、前の記録から後の記録までの間、または前の記録の前14日以内に、別の投与がある組です。",
+      "肌は周期や季節でも変わります。投与の間隔が短いと、前後の違いを投与ごとに分けることはできません。",
+    ];
+    body += this._more("careRules", "比べ方", rules.map((t) => this._note(t)).join(""));
+
+    const d = CareLogic.daysSince(state, now);
+    const binRows = d.bins.map((b) => [b.label, b.n ? `${b.n}件${few(b.n)}` : "記録なし", num(b.avg)]);
+    let since = this._table(["直近の投与から", "記録", "肌スコア"], binRows);
+    since += this._note("肌の記録を、直近の投与からの日数で1回ずつ数えた平均です。別々の記録の平均なので、線では結びません。");
+    if (d.beforeFirst) since += this._note(`最初の投与より前の記録 ${d.beforeFirst}件は入れていません。`);
+    if (d.noValue) since += this._note(`肌スコアが無い記録 ${d.noValue}件は入れていません。`);
+    return this._card(title, body) + this._card("投与からの日数別", since);
   },
 
   _scatter(state, now) {

@@ -1018,7 +1018,7 @@ ${this._e(r.memo)}</textarea></label>`
     const time = this._line("時刻", this._e(this._timeText(r.time)));
     const notes = (r.info.notes || []).map((n) => this._p(this._e(n.kind === "memoTime" ? `メモの中の ${n.text} は、時刻として保存しません` : n.kind === "invisible" ? `見えない文字を${n.count}個除きました` : ""), "cond-note")).join("");
     let extra = "";
-    if (st === "registered") extra = this._p(`今の記録：${this._e(name)}　${this._e(this._timeText(r.time))}。追加しません`);
+    if (st === "registered") extra = this._p(`今の記録：${this._e(name)}　${this._e(this._timeText(r.time))}`);
     else if (st === "blocked") extra = this._placentaBlockedText(c.final).map((t) => this._p(this._e(t), "form-error")).join("");
     else if (st === "edited") extra = this._p("登録したあとで直された記録があります。同じ内容を、もう一度入れるかどうかを選んでください。");
     else if (st === "inPaste") extra = this._p(c.priorDate ? "前の区切りに、同じ日があります" : "前の行に、同じ日があります");
@@ -1112,7 +1112,7 @@ ${this._e(r.memo)}</textarea></label>`
     const done = r.confirmed !== null;
     return this._card(
       kind,
-      `今の記録を置き換えますか<br /><small>${this._e(this._d(entry.date))}</small>`,
+      `<span>今の記録を置き換えますか<br /><small>${this._e(this._d(entry.date))}</small></span>`,
       `<div class="paste-warn import-block">${table}${goneList}${ov}${unresolved}${this._info(s, "nine", "9項目の前と後", nine)}${checks}</div>
        ${this._p("置き換えは、登録の取り消しでは元に戻りません。")}
        <div class="import-actions">${this._btn("replace-done", done ? "確認してもどる" : "確認してもどる", "btn-primary", done ? "" : " disabled")}${this._btn("replace-cancel", "やめる（追加しない）", "btn-text")}</div>

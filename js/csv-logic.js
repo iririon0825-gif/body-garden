@@ -421,8 +421,14 @@ const CsvLogic = {
     return { headers, rows };
   },
 
-  buildPlacenta(state) {
-    const headers = ["ID", "日付", "時刻", "製剤名", "アンプル数_A", "メモ", "入力元", "記録日時", "更新日時"];
+  // 周期Day・フェーズは右端の2列。書き出す時点の月経の記録から計算する（計算できない日は空欄）
+  buildPlacenta(state, now = new Date()) {
+    const headers = ["ID", "日付", "時刻", "製剤名", "アンプル数_A", "メモ", "入力元", "記録日時", "更新日時", "周期Day", "フェーズ"];
+    const cycle = (date) => {
+      if (typeof SkinLogic === "undefined") return ["", ""];
+      const a = SkinLogic.auto(state, date, now);
+      return a.day === null ? ["", ""] : [a.day, SKIN_PHASE_LABELS[a.phase] || SKIN_PHASE_LABELS.unknown];
+    };
     const rows = this._byDate(this._list(state.placentaEntries)).map((e) => [
       e.id,
       e.date,
@@ -433,6 +439,7 @@ const CsvLogic = {
       e.source === "import" ? "取り込み" : "アプリ",
       this._localTs(e.createdAt),
       this._localTs(e.updatedAt),
+      ...cycle(e.date),
     ]);
     return { headers, rows };
   },
@@ -460,6 +467,24 @@ const CsvLogic = {
       ];
     });
     return { headers, rows };
+  },
+
+  // 肌の全項目CSV（v36.6.2）：通常の23列に、旧ツールの参考値3列を足す。「すべて書き出す」には入れない
+  SKIN_LEGACY_COLUMNS: [
+    ["avgCycle", "平均周期（旧・参考）"],
+    ["cycleLength", "実績周期長（旧・参考）"],
+    ["lutealLen", "黄体期長（旧・参考）"],
+  ],
+  buildSkinFull(state, now = new Date()) {
+    const base = this.buildSkin(state, now);
+    const byId = new Map(this._list(state.skinEntries).map((e) => [e.id, e]));
+    return {
+      headers: [...base.headers, ...this.SKIN_LEGACY_COLUMNS.map((c) => c[1])],
+      rows: base.rows.map((r) => {
+        const legacy = (byId.get(r[0]) || {}).legacy || {};
+        return [...r, ...this.SKIN_LEGACY_COLUMNS.map(([k]) => (legacy[k] === undefined ? null : legacy[k]))];
+      }),
+    };
   },
 
   buildExportInfo(state, now = new Date()) {
@@ -519,6 +544,7 @@ const CsvLogic = {
       ["注記", "Protein『基準量あたりg』は、ホエイでは標準スプーン数（別列）に対しての量です。1スプーンあたりではありません。"],
       ["注記", "Protein『数量単位（現在の登録）』は書き出し時点の登録名です。記録当時の表記とは異なる場合があります。"],
       ["注記", "注射部位は v1.1 以降に記録・補完した分だけです。空欄は未記録で、投与しなかったことや部位が無いことを意味しません。"],
+      ["注記", "プラセンタの周期Day・フェーズは、書き出した時点の月経の記録から計算した値です。"],
       ["注記", "このCSVは分析用です。この内容からアプリへ復元する機能はありません。復元にはJSONバックアップを使ってください。"],
     ];
     return { headers, rows };
@@ -549,7 +575,7 @@ const CsvLogic = {
       { sheet: "stock_adjustments", ...this.buildStockAdjustments(state) },
       { sheet: "bowel", ...this.buildBowel(state) },
       { sheet: "day_marks", ...this.buildDayMarks(state) },
-      { sheet: "placenta", ...this.buildPlacenta(state) },
+      { sheet: "placenta", ...this.buildPlacenta(state, now) },
       { sheet: "skin", ...this.buildSkin(state, now) },
       { sheet: "export_info", ...info },
     ];

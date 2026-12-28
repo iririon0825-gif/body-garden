@@ -276,7 +276,7 @@ test("整合：PasteUI が無い環境（既存の画面）でも記録の欄は
   const ctx2 = vm.createContext({ console: { log() {}, warn() {}, error() {} } });
   vm.runInContext(`function escapeHtml(s){return String(s);} var Storage = { readOnly: false }; var UI = { lineIcon(){return ""}, state: {} };
     var RecordLogic = { ymd(){return "2031-11-16"}, MEMO_MAX: 500, sourceOf(e){return e}, compare(){return 0}, list(s,k){return s[k]||[]} };
-    var PlacentaLogic = { entries(){return []}, importBatches(){return []}, NAME_MAX: 500 }; var PLACENTA_MAX_AMPOULES = 99;
+    var PlacentaLogic = { entries(){return []}, importBatches(){return []}, periodTotals(){return { rows: [{ label: "累計", count: 0, ampoules: 0 }], months: [], future: 0 }}, NAME_MAX: 500 }; var PLACENTA_MAX_AMPOULES = 99;
     var document = { getElementById(){ return { innerHTML: "", addEventListener(){}, querySelectorAll(){return []}, querySelector(){return null} }; } };`, ctx2);
   vm.runInContext(read("js/ui-placenta.js"), ctx2, { filename: "ui-placenta.js" });
   const html = vm.runInContext("PlacentaUI._recordsHtml({ placentaEntries: [] })", ctx2);
@@ -290,8 +290,8 @@ test("配線：ui-placenta.js は localStorage に触れず、PasteUI の口だ�
   assert.match(code, /PasteUI\.setHost/);
   assert.match(code, /PasteUI\.historyHtml/);
   const html = read("index.html");
-  assert.match(html, /js\/placenta-logic\.js\?t=3/);
-  assert.match(html, /js\/ui-paste\.js\?t=11/);
+  assert.match(html, /js\/placenta-logic\.js\?t=4/);
+  assert.match(html, /js\/ui-paste\.js\?t=12/);
 });
 
 // ---------- 実ブラウザの確認で見つけた不具合の再発防止 ----------

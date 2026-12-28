@@ -26,6 +26,42 @@ const PlacentaLogic = {
     return RecordLogic.list(state, this.KEY).sort((a, b) => RecordLogic.compare(a, b));
   },
 
+  // 追加の集計（v36.6.2）。未来の日付は除く。回数は記録の件数、本数は A の合計
+  _sum(list) {
+    return { count: list.length, ampoules: list.reduce((s, e) => s + (Number.isInteger(e.ampoules) ? e.ampoules : 0), 0) };
+  },
+  periodTotals(state, now = new Date()) {
+    const today = RecordLogic.ymd(now);
+    const [y, m, d] = today.split("-").map(Number);
+    const ago = (n) => RecordLogic.ymd(new Date(y, m - 1, d - n));
+    const lastMonth = RecordLogic.ymd(new Date(y, m - 2, 1)).slice(0, 7);
+    const all = this.entries(state).filter((e) => RecordLogic.isRealDate(e.date));
+    const list = all.filter((e) => e.date <= today);
+    const rows = [
+      { id: "month", label: "今月", ...this._sum(list.filter((e) => e.date.slice(0, 7) === today.slice(0, 7))) },
+      { id: "lastMonth", label: "先月", ...this._sum(list.filter((e) => e.date.slice(0, 7) === lastMonth)) },
+      { id: "d7", label: "直近7日", ...this._sum(list.filter((e) => e.date >= ago(6))) },
+      { id: "d30", label: "直近30日", ...this._sum(list.filter((e) => e.date >= ago(29))) },
+      { id: "all", label: "累計", ...this._sum(list) },
+    ];
+    // 最初の記録の月から今月まで。記録の無い月も0件として並べる（新しい順）
+    const months = [];
+    if (list.length) {
+      let [my, mm] = list[0].date.split("-").map(Number);
+      for (;;) {
+        const key = `${my}-${String(mm).padStart(2, "0")}`;
+        if (key > today.slice(0, 7)) break;
+        months.push({ month: key, ...this._sum(list.filter((e) => e.date.slice(0, 7) === key)) });
+        mm++;
+        if (mm > 12) {
+          mm = 1;
+          my++;
+        }
+      }
+    }
+    return { rows, months: months.reverse(), future: all.length - list.length };
+  },
+
   // 入力画面の初期値
   defaults(state) {
     const list = this.entries(state);

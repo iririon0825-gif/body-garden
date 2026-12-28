@@ -37,6 +37,8 @@ const CsvUI = {
             .map(([k, label]) => `<li><button class="btn-text" data-csv-sheet="${escapeHtml(k)}">${escapeHtml(label)}（${escapeHtml(k)}.csv）</button></li>`)
             .join("")}
         </ul>
+        <p class="csv-note">旧ツールの参考値（平均周期など3列）も入れた肌のCSVです。「すべて書き出す」には入りません。</p>
+        <button class="btn-text" data-csv-sheet="skin_full">肌の全項目CSV（skin_full.csv）</button>
         <p class="csv-status" id="csv-status" role="status"></p>
         <div class="csv-fallback" id="csv-fallback" hidden></div>
       </section>`;
@@ -114,6 +116,7 @@ const CsvUI = {
       day_marks: "buildDayMarks",
       placenta: "buildPlacenta",
       skin: "buildSkin",
+      skin_full: "buildSkinFull",
     }[sheet];
     return { sheet, ...CsvLogic[fn](this._state) };
   },

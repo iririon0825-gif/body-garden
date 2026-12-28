@@ -200,7 +200,6 @@ const YearlyUI = {
       // 記録のない月の「記録上0」は、点にせず下端の短い線で示す
       for (const m of series.empty) s += `<rect data-bar="zero" x="${n(left(m, i))}" y="${base - 2.5}" width="${n(bw)}" height="2.5" fill="${color}"${at(y, m).partial ? ` fill-opacity=".4"` : ""}/>`;
       for (const seg of series.segments) {
-        if (seg.style === "gap" && c.measure.gapLine === false) continue; // 記録の無い月をまたぐ線は引かない
         s += `<line data-seg="${seg.style}" x1="${n(X(seg.from.month))}" y1="${n(Y(seg.from.value))}" x2="${n(X(seg.to.month))}" y2="${n(Y(seg.to.value))}" stroke="${color}" ${this.STROKES[seg.style]}/>`;
       }
       for (const p of series.points) s += `<g data-point="${p.partial ? "partial" : "value"}">${this._shape(slot, X(p.month), Y(p.value), 3.2, p.partial)}</g>`;
@@ -244,9 +243,7 @@ const YearlyUI = {
     const items =
       c.type === "bar"
         ? [["pale", "薄い棒：集計途中"], ...(c.measure.aggregate === "sum" ? [["stub", `色の短い線：${zero}`]] : [])]
-        : c.measure.gapLine === false
-          ? [["solid", "実線：となりの月"], ["partial", "点線：集計途中"]]
-          : [["solid", "実線：実測"], ["gap", "破線：記録なし"], ["partial", "点線：集計途中"]];
+        : [["solid", c.measure.solidLabel || "実線：実測"], ["gap", c.measure.gapLabel || "破線：記録なし"], ["partial", "点線：集計途中"]];
     return `<ul class="yearly-key" aria-label="グラフの見方">${items.map(([kind, label]) => `<li>${this._sample(kind)}<span>${escapeHtml(label)}</span></li>`).join("")}</ul>`;
   },
 
@@ -256,7 +253,7 @@ const YearlyUI = {
       ? "下の灰色の短い線は、記録開始前か記録のない月です。何もない月は、これからです。"
       : "下の短い線は、色が記録0件の月、灰色が記録開始前です。何もない月は、これからです。";
     const graph = [
-      ...(c.type === "bar" ? [] : c.measure.gapLine === false ? ["記録のない月をまたぐ線は引きません。"] : ["破線は前後の記録をつないだ線で、間の値は推測していません。", "今月の直前が記録なしのときは、今月への線も破線です。"]),
+      ...(c.type === "bar" ? [] : ["破線は前後の記録をつないだ線で、間の値は推測していません。", "今月の直前が記録なしのときは、今月への線も破線です。"]),
       marks,
       ...(mean ? [] : ["記録0件は、投与がなかったと確定するものではありません。"]),
     ];
@@ -302,7 +299,7 @@ const YearlyUI = {
       const basis = `<small>${s.completed.length}か月</small>${s.completed.length ? `<small>${YearlyLogic.monthsLabel(s.completed)}</small>` : ""}${days ? `<small>測定${days}</small>` : ""}`;
       const average = `<td>${s.average === null ? "—" : escapeHtml(this.valueText(c.measure, s.average, this._avg(s.average)))}${basis}</td>`;
       if (mean) {
-        return `<tr>${head}${average}<td>${s.min === null ? "—" : `${this._avg(s.min)}〜${this._avg(s.max)}`}</td></tr>`;
+        return `<tr>${head}${average}<td class="yearly-range">${s.min === null ? "—" : `${this._avg(s.min)}〜${this._avg(s.max)}`}</td></tr>`;
       }
       const each = per ? `<td>${s.perEvent === null ? "—" : `${this._avg(s.perEvent)}${escapeHtml(per.unit)}`}<small>記録${s.count}件</small></td>` : "";
       return `<tr>${head}<td>${this._num(s.total)}${unit}</td>${average}${each}</tr>`;
@@ -315,12 +312,16 @@ const YearlyUI = {
   _monthRows(c, year) {
     const rows = [];
     // その指標に、この年の記録が無いことがある（開始前・これからは、集計の部品と同じ決め方にする）
+    const selected = c.models.find((mm) => mm.measure === c.measure);
     const at = (mm, m) => {
-      if (!mm.model) return { status: "missing", partial: false, n: 0 };
+      if (!mm.model) {
+        // 記録が1件も無い指標でも、これから・記録開始前の月は「記録なし」にしない
+        const s = at(selected, m).status;
+        return { status: s === "future" || s === "before" ? s : "missing", partial: false, n: 0 };
+      }
       if (mm.model.cells[year]) return mm.model.cells[year][m - 1];
       return YearlyLogic._cell(mm.measure, [], `${year}-${String(m).padStart(2, "0")}`, mm.model.startMonth, mm.model.today.slice(0, 7));
     };
-    const selected = c.models.find((mm) => mm.measure === c.measure);
     // 全部の指標が「これから」か「記録開始前」でそろう月だけをまとめる
     const shared = (m) => {
       const s = at(selected, m).status;

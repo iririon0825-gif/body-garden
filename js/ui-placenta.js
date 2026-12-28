@@ -46,7 +46,8 @@ const PlacentaUI = {
 
   // 1か月分（"YYYY-MM"）の回数と合計A数
   monthSummary(state, month) {
-    const list = PlacentaLogic.entries(state).filter((e) => String(e.date).slice(0, 7) === month);
+    const today = this._today(); // 未来の日付は数えない（追加の集計とそろえる）
+    const list = PlacentaLogic.entries(state).filter((e) => String(e.date).slice(0, 7) === month && String(e.date) <= today);
     return { count: list.length, ampoules: list.reduce((sum, e) => sum + (Number.isInteger(e.ampoules) ? e.ampoules : 0), 0) };
   },
 
@@ -298,6 +299,30 @@ ${escapeHtml(init.memo)}</textarea></label>
     if (yearly) YearlyUI.bind(yearly, PlacentaYearly.group, state, this._today());
   },
 
+  // 一覧の行に添える周期Day・フェーズ（月経の記録から、表示のたびに計算する。保存しない）
+  _cycleText(state, date) {
+    if (typeof SkinLogic === "undefined") return "";
+    const a = SkinLogic.auto(state, date, this._now());
+    return a.day === null ? "" : `Day ${a.day}・${SKIN_PHASE_LABELS[a.phase] || SKIN_PHASE_LABELS.unknown}`;
+  },
+
+  _totalsHtml(state) {
+    const t = PlacentaLogic.periodTotals(state, this._now());
+    const table = (head, rows) => `<table class="yearly-table"><thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+    const row = (label, x) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${x.count}回</td><td>${x.ampoules}A</td></tr>`;
+    const future = t.future ? `<p class="cond-note">未来の日付の記録 ${t.future}件は、数えていません。</p>` : "";
+    const months = t.months.map((m) => {
+      const label = `${Number(m.month.slice(0, 4))}年${Number(m.month.slice(5))}月`;
+      return m.count ? row(label, m) : `<tr><th scope="row">${label}</th><td colspan="2" class="yearly-dim">記録0件</td></tr>`;
+    });
+    const total = t.rows[t.rows.length - 1];
+    const skin = typeof SkinLogic !== "undefined" && SkinLogic.entries(state).some((e) => !SkinLogic.isFuture(e.date, this._now()));
+    return `<div class="placenta-totals">${table(["期間", "回数", "本数"], t.rows.map((x) => row(x.label, x)))}${future}
+        ${t.months.length ? `<details class="bowel-details" data-placenta-months${this._monthsOpen ? " open" : ""}><summary>月ごとの確認</summary>${table(["月", "回数", "本数"], months)}<p class="cond-note">月の合計 ${total.count}回（未来の日付を除く登録件数と同じ）。記録0件は、投与がなかったと確定するものではありません。</p></details>` : ""}
+        ${skin ? `<button type="button" class="btn-text" data-placenta-care>肌とのつながりを見る</button>` : ""}
+      </div>`;
+  },
+
   // id は削除後に再利用されるので、画面のボタンは作成時刻も持ち、両方で照合する
   _ref(attr, e) {
     return `${attr}="${escapeHtml(e.id)}" data-created="${escapeHtml(e.createdAt || "")}"${Storage.readOnly ? " disabled" : ""}`;
@@ -317,11 +342,12 @@ ${escapeHtml(init.memo)}</textarea></label>
       });
     const history = [...months]
       .map(([month, list]) => {
-        const sum = this.monthSummary(state, month);
+        const sum = PlacentaLogic._sum(list); // 見出しは、下に並べる記録の数（未来日の記録も行に出る）
         const rows = list
           .map(
             (e) => `<li class="cond-row">
               <div class="cond-row-main"><span class="cond-row-time">${escapeHtml(this._md(e.date))}${e.time ? ` ${escapeHtml(e.time)}` : ""}</span><span>${escapeHtml(e.productName)} ${escapeHtml(e.ampoules)}A</span></div>
+              ${this._cycleText(state, e.date) ? `<p class="cond-row-memo">${escapeHtml(this._cycleText(state, e.date))}</p>` : ""}
               ${e.memo ? `<p class="cond-row-memo">${escapeHtml(e.memo)}</p>` : ""}
               <div class="cond-row-actions"><button type="button" class="btn-text" ${this._ref("data-placenta-edit", e)}>直す</button><button type="button" class="btn-text" ${this._ref("data-placenta-del", e)}>取消</button></div>
             </li>`
@@ -330,7 +356,6 @@ ${escapeHtml(init.memo)}</textarea></label>
         return `<div class="cond-day"><p class="cond-day-head">${Number(month.slice(0, 4))}年${Number(month.slice(5))}月（${sum.count}回・計${sum.ampoules}A）</p><ul class="cond-list">${rows}</ul></div>`;
       })
       .join("");
-    const now = this.monthSummary(state, this._today().slice(0, 7));
     const writable = !Storage.readOnly;
     const batches = PlacentaLogic.importBatches(state)
       .filter((b) => !b.kind) // 文章の分は PasteUI の履歴に出す（二重に出さない）
@@ -346,7 +371,7 @@ ${escapeHtml(init.memo)}</textarea></label>
     return `
       <section class="card placenta-records" id="placenta-section">
         <p class="card-title">${UI.lineIcon("ampoule")}プラセンタ</p>
-        <p class="cond-note">今月：記録${now.count}件・${now.ampoules}A</p>
+        ${this._totalsHtml(state)}
         ${this._recordsMsg ? `<p class="cond-msg" role="status">${escapeHtml(this._recordsMsg)}</p>` : ""}
         ${writable ? "" : `<p class="cond-note">いまは変更を保存できません（画面上部の案内を確認してください）。</p>`}
         <div class="cond-actions"><button type="button" class="btn-secondary" data-placenta-add${writable ? "" : " disabled"}>記録を追加</button><button type="button" class="btn-text" data-placenta-import${writable ? "" : " disabled"}>過去の記録を取り込む</button>${this._hasPaste() ? `<button type="button" class="btn-secondary" data-placenta-paste${writable ? "" : " disabled"}>文章でまとめて入力${PasteUI.hasDraft(this.KIND) ? "（途中があります）" : ""}</button>` : ""}</div>
@@ -362,6 +387,8 @@ ${escapeHtml(init.memo)}</textarea></label>
 
   _bindRecords(root, state) {
     const click = (sel, fn) => root.querySelectorAll(sel).forEach((b) => b.addEventListener("click", () => fn(b)));
+    root.querySelectorAll("[data-placenta-months]").forEach((d) => d.addEventListener("toggle", () => (this._monthsOpen = d.open)));
+    click("[data-placenta-care]", () => SkinUI.open("graph", "care"));
     root.querySelectorAll("[data-placenta-open]").forEach((d) => d.addEventListener("toggle", () => (this._open = d.open)));
     click("[data-placenta-add]", () => this._openSheet(state, null));
     click("[data-placenta-import]", () => this._openImport(state));

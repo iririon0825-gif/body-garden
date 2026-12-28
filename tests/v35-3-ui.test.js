@@ -282,7 +282,7 @@ test("版番号 35.3: 更新の判定で 35.2 より新しい。変えたファ�
   require("node:vm").runInContext(read("js/update-logic.js"), env.ctx);
   assert.equal(env.get("UpdateLogic").compare("35.3", "35.2"), 1);
   const html = read("index.html");
-  for (const s of ["css/style.css?t=110", "js/ui.js?t=62", "js/injection-logic.js?t=9", "js/ui-done.js?t=3", "js/ui-injection.js?t=11", "js/ui-injection-done.js?t=2", "js/ui-cycle-home.js?t=4"]) {
+  for (const s of ["css/style.css?t=111", "js/ui.js?t=62", "js/injection-logic.js?t=9", "js/ui-done.js?t=3", "js/ui-injection.js?t=11", "js/ui-injection-done.js?t=2", "js/ui-cycle-home.js?t=4"]) {
     assert.equal(html.split(s).length, 2, s);
   }
   assert.ok(html.indexOf("js/ui-injection.js") < html.indexOf("js/ui-injection-done.js"));

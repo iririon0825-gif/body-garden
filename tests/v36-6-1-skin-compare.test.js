@@ -95,13 +95,17 @@ test("前回差を出せる記録が無いときは、そう伝える", () => {
   assert.doesNotMatch(html, /id="skin-chart-lines"/);
 });
 
-test("年: 指標は肌スコア・シワ・キメ。折れ線だけで、記録の無い月は線で結ばない。測定した日数を示す", () => {
+test("年: 指標は肌スコア・シワ・キメ。折れ線だけで、記録の無い月をまたぐ線は破線（v36.6.2）。測定した日数を示す", () => {
   const x = setup({ skins: [skin(1, "2030-01-05", { total: 60 }), skin(2, "2030-01-05", { total: 70 }), skin(3, "2030-02-05", { total: 68 }), skin(4, "2030-05-05", { total: 72 })] });
   x.ui.sub = "year";
   const html = x.ui.html(x.s, NOW);
   assert.match(html, /data-sg="sub" data-value="year" aria-pressed="true"/);
   assert.deepEqual([...html.matchAll(/data-y-measure="(\w+)"/g)].map((m) => m[1]), ["total", "shiwa", "kime"]);
-  assert.doesNotMatch(html, /data-y-type|data-seg="gap"|破線|（）/);
+  assert.doesNotMatch(html, /data-y-type|（）/);
+  assert.equal((html.match(/data-seg="gap"/g) || []).length, 1, "2月と5月は破線で結ぶ");
+  assert.match(text(html), /破線：間の月は記録なし/);
+  assert.doesNotMatch(html, /線は引きません/);
+  assert.match(html, /間の値は推測していません。/);
   assert.equal((html.match(/data-seg="solid"/g) || []).length, 1, "1月と2月だけを結ぶ");
   assert.match(html, /比べる年がまだありません。/);
   assert.match(text(html), /実線：となりの月/);
@@ -177,6 +181,6 @@ test("体調の更新判定: 自動の日付・時刻は入力中にしない。
   assert.equal(update._hasDraft(), true);
 });
 
-test("版: 36.6.1", () => {
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.6\.1";/);
+test("版: 36.6.2", () => {
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.6\.2";/);
 });

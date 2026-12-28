@@ -397,7 +397,7 @@ const ConditionUI = {
       this._refreshAuto(d, now); // 日付・時刻は、保存の瞬間の now から作る
       if (d.dayHold) {
         d.dayHold = false; // 知らせた日付を本人が見てから、次の1回で保存する
-        this._detailMsg = "";
+        this._detailMsg = "まだ保存していません。日付を確認して、もう一度「追加する」を押すと保存します。";
         return this.renderDetail(state);
       }
       const fields = { date: d.date, time: d.time, level: d.level, symptoms: d.symptoms, comment: d.comment };

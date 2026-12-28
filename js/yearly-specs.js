@@ -42,7 +42,7 @@ const PlacentaYearly = {
   },
 };
 
-// 肌：測定の記録。同じ日の値は日の平均にして1日と数える。欠測は数えない。記録の無い月は線で結ばない（v36.6.1）
+// 肌：測定の記録。同じ日の値は日の平均にして1日と数える。欠測は数えない。記録の無い月の値は作らず、前後の記録は破線でつなぐ（v36.6.2）
 const skinYearlyMeasure = (key, label) => ({
   id: key,
   label,
@@ -53,7 +53,8 @@ const skinYearlyMeasure = (key, label) => ({
   emptyMonth: "missing",
   minDays: 1,
   zeroBased: false,
-  gapLine: false,
+  solidLabel: "実線：となりの月",
+  gapLabel: "破線：間の月は記録なし",
   showDays: true,
   records: (state) => SkinLogic.entries(state).filter((e) => typeof e[key] === "number" && Number.isFinite(e[key])).map((e) => ({ date: e.date, value: e[key] })),
 });

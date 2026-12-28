@@ -2519,6 +2519,9 @@ html:has([data-screen="skin"]:not([hidden])) body {
 .yearly-table thead th { white-space: nowrap; }
 /* 肌は測定の無い月があり、対象の月の並びが長くなるので折り返す（v36.6.1） */
 [data-yearly="skin"] .yearly-table small { white-space: normal; }
+.yearly-table td.yearly-range { white-space: nowrap; }
+.placenta-totals { margin: 0 0 10px; }
+.placenta-totals .yearly-table { margin-bottom: 6px; }
 .yearly-table td.yearly-dim { text-align: right; color: #5f5953; }
 .yearly-detail summary { display: flex; align-items: center; gap: 6px; min-height: 44px; font-size: 0.82rem; cursor: pointer; }
 .yearly-detail summary::before { content: "›"; font-size: 1.1rem; }
