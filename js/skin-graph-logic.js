@@ -28,6 +28,20 @@ const SkinGraphLogic = {
     ["surface", "表面"],
     ["hari", "ハリ"],
   ],
+  // 4指標とは別の一覧（フェーズ別・重ね合わせで切り替える。v36.6.1）
+  DETAIL: [
+    ["shiwa", "シワ"],
+    ["kime", "キメ"],
+  ],
+  // くわしい比較（v36.6.1）。kind が delta の項目は、前回との差で描く
+  ANALYSES: [
+    { id: "scatter", label: "水分×肌スコア" },
+    { id: "part", label: "部位差", keys: ["hariUe", "hariShita"], kind: "value" },
+    { id: "attack", label: "攻めと守り", keys: ["suibun", "total"], kind: "value" },
+    { id: "progress", label: "進捗×変化", keys: ["total", "kime"], kind: "delta" },
+    { id: "time", label: "時間×変化", keys: ["total", "suibun", "kime"], kind: "delta" },
+    { id: "structure", label: "構造改善", keys: ["shiwa", "kime"], kind: "value" }, // 前回差にも切り替えられる
+  ],
   PHASES: ["menstrual", "follicular", "ovulation", "luteal-early", "luteal-late"],
   PRESETS: [
     ["main", "総合・水分・キメ", ["total", "suibun", "kime"]],
@@ -90,6 +104,18 @@ const SkinGraphLogic = {
     const a = this.metric(last, key);
     const b = this.metric(prev, key);
     return a === null || b === null ? null : this.round1(a - b);
+  },
+
+  // 全記録（未来日を除く）を日付順に並べた、直前の1件との差。絞り込みより前に計算する。
+  // 最初の記録と、どちらかに値が無い項目は null（さらに前の記録へはさかのぼらない）
+  changes(state, keys, now = new Date()) {
+    const list = this.records(state, now);
+    return list.map((e, i) => {
+      const prev = i ? list[i - 1] : null;
+      const row = { id: e.id, date: e.date, prevDate: prev ? prev.date : null, days: prev ? CycleLogic._diffDays(prev.date, e.date) : null };
+      keys.forEach((k) => (row[k] = this.diff(e, prev, k)));
+      return row;
+    });
   },
 
   // ============ 期間と絞り込み ============
@@ -175,7 +201,7 @@ const SkinGraphLogic = {
     const rows = all.map((e) => ({ e, r: SkinLogic.resolve(state, e, now) }));
     const stats = (list) => {
       const o = {};
-      this.METRICS.forEach(([k]) => (o[k] = this.mean(list.map((x) => this.metric(x.e, k)))));
+      this.METRICS.concat(this.DETAIL).forEach(([k]) => (o[k] = this.mean(list.map((x) => this.metric(x.e, k)))));
       return o;
     };
     const phases = this.PHASES.map((phase) => {

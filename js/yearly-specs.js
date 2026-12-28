@@ -41,3 +41,31 @@ const PlacentaYearly = {
     ],
   },
 };
+
+// 肌：測定の記録。同じ日の値は日の平均にして1日と数える。欠測は数えない。記録の無い月は線で結ばない（v36.6.1）
+const skinYearlyMeasure = (key, label) => ({
+  id: key,
+  label,
+  column: label,
+  axisLabel: label,
+  unit: "",
+  aggregate: "mean",
+  emptyMonth: "missing",
+  minDays: 1,
+  zeroBased: false,
+  gapLine: false,
+  showDays: true,
+  records: (state) => SkinLogic.entries(state).filter((e) => typeof e[key] === "number" && Number.isFinite(e[key])).map((e) => ({ date: e.date, value: e[key] })),
+});
+
+const SkinYearly = {
+  group: {
+    id: "skin",
+    title: "肌の年ごとの比較",
+    persist: false, // 指標の選択を端末に残さない
+    lineOnly: true,
+    keepSwitch: true,
+    noteOneYear: true,
+    measures: [skinYearlyMeasure("total", "肌スコア"), skinYearlyMeasure("shiwa", "シワ"), skinYearlyMeasure("kime", "キメ")],
+  },
+};

@@ -49,7 +49,8 @@ const AppUpdateUI = {
     if (typeof CompositionUI !== "undefined" && CompositionUI._draft && (CompositionUI._draft.text || CompositionUI._draft.parsed)) return true;
     if (typeof ConditionUI !== "undefined") {
       const n = ConditionUI._new;
-      if (n && (n.level !== null || n.symptoms.length > 0 || n.comment)) return true;
+      // 手で入れた時刻は、描き直すと欄の初期値になるので、下書きの印で判定する
+      if (n && (n.level !== null || n.symptoms.length > 0 || n.comment || n.timeAuto === false)) return true;
       if (ConditionUI._view === "edit" && ConditionUI._edit) return true;
     }
     if (typeof CycleUI !== "undefined" && CycleUI._view === "edit" && CycleUI._edit) return true;

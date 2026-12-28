@@ -3,6 +3,7 @@
 // - 記録（state）は読むだけ。変更も保存もしない
 // - 端末に残すのは表示の好み（指標とグラフの形）だけ。記録とは別のキーで、同期・バックアップには含めない
 // - 選んだ年・タップした月・開いた内訳は、画面を開いている間だけ覚える
+// - group.persist === false の群は、指標も端末に残さない（肌。v36.6.1）
 
 const YearlyUI = {
   PREF_KEY: "bodyGarden.viewPrefs",
@@ -43,8 +44,8 @@ const YearlyUI = {
     const p = (this._readPrefs().yearly || {})[id];
     return p && typeof p === "object" ? p : {};
   },
-  savePref(id, patch) {
-    try {
+  savePref(id, patch, persist = true) {
+    if (persist) try {
       const all = this._readPrefs();
       const yearly = all.yearly && typeof all.yearly === "object" ? all.yearly : {};
       localStorage.setItem(this.PREF_KEY, JSON.stringify({ ...all, yearly: { ...yearly, [id]: { ...yearly[id], ...patch } } }));
@@ -58,10 +59,14 @@ const YearlyUI = {
   // ============ 組み立て ============
 
   _model(group, state, today) {
-    const pref = { ...this.pref(group.id), ...this._memoryPref[group.id] };
+    const pref = { ...(group.persist === false ? {} : this.pref(group.id)), ...this._memoryPref[group.id] };
     const measure = group.measures.find((m) => m.id === pref.measure) || group.measures[0];
     const model = YearlyLogic.build(measure, state, today);
-    if (!model) return null;
+    if (!model) {
+      // 選んだ指標だけ記録が無いときは、指標の切り替えを残す（ほかの指標へ戻れるように）
+      const other = group.keepSwitch && group.measures.some((m) => m !== measure && YearlyLogic.build(m, state, today));
+      return other ? { group, measure, model: null } : null;
+    }
     const view = this._view(group.id);
     const years = YearlyLogic.pickYears(model, view.years);
     return {
@@ -113,6 +118,15 @@ const YearlyUI = {
     return `${v}${measure.unit}${tail}`;
   },
 
+  // 測定した日数の添え書き（showDays の指標だけ）。2日以下は「少ない」
+  _days(measure, n) {
+    return measure.showDays && n ? `${n}日${n <= 2 ? "・少ない" : ""}` : "";
+  },
+  _daysSuffix(measure, n) {
+    const days = this._days(measure, n);
+    return days ? `（${days}）` : "";
+  },
+
   _shape(slot, cx, cy, r, hollow) {
     const color = this.COLORS[slot];
     const paint = hollow ? `fill="${this.SURFACE}" stroke="${color}" stroke-width="2"` : `fill="${color}" stroke="${this.SURFACE}" stroke-width="1.5"`;
@@ -155,7 +169,7 @@ const YearlyUI = {
       s += `<line x1="${L}" x2="${W - R}" y1="${n(Y(v))}" y2="${n(Y(v))}" stroke="#e1dae8" stroke-width="1"/>`;
       s += `<text x="${L - 4}" y="${n(Y(v) + 3)}" text-anchor="end" font-size="11" fill="${this.INK}">${this._num(v)}</text>`;
     }
-    s += `<text x="2" y="11" font-size="11" fill="${this.INK}">（${escapeHtml(c.measure.unit)}）</text>`;
+    if (c.measure.unit) s += `<text x="2" y="11" font-size="11" fill="${this.INK}">（${escapeHtml(c.measure.unit)}）</text>`;
     for (const m of YearlyLogic.MONTHS) s += `<text x="${n(X(m))}" y="${H - 7}" text-anchor="middle" font-size="11" fill="#3a3532">${m}${m === 12 ? "月" : ""}</text>`;
 
     years.forEach((y, i) => {
@@ -186,6 +200,7 @@ const YearlyUI = {
       // 記録のない月の「記録上0」は、点にせず下端の短い線で示す
       for (const m of series.empty) s += `<rect data-bar="zero" x="${n(left(m, i))}" y="${base - 2.5}" width="${n(bw)}" height="2.5" fill="${color}"${at(y, m).partial ? ` fill-opacity=".4"` : ""}/>`;
       for (const seg of series.segments) {
+        if (seg.style === "gap" && c.measure.gapLine === false) continue; // 記録の無い月をまたぐ線は引かない
         s += `<line data-seg="${seg.style}" x1="${n(X(seg.from.month))}" y1="${n(Y(seg.from.value))}" x2="${n(X(seg.to.month))}" y2="${n(Y(seg.to.value))}" stroke="${color}" ${this.STROKES[seg.style]}/>`;
       }
       for (const p of series.points) s += `<g data-point="${p.partial ? "partial" : "value"}">${this._shape(slot, X(p.month), Y(p.value), 3.2, p.partial)}</g>`;
@@ -200,7 +215,11 @@ const YearlyUI = {
   _readout(c) {
     const items = [...c.years]
       .reverse()
-      .map((y) => `<span>${this._swatch(c.slots[y])}${y}年 ${escapeHtml(this.cellText(c.measure, c.model.cells[y][c.month - 1]))}</span>`)
+      .map((y) => {
+        const cell = c.model.cells[y][c.month - 1];
+        const days = cell.status === "value" ? this._daysSuffix(c.measure, cell.n) : "";
+        return `<span>${this._swatch(c.slots[y])}${y}年 ${escapeHtml(this.cellText(c.measure, cell) + days)}</span>`;
+      })
       .join("");
     return `<b>${c.month}月</b> ${items}`;
   },
@@ -225,7 +244,9 @@ const YearlyUI = {
     const items =
       c.type === "bar"
         ? [["pale", "薄い棒：集計途中"], ...(c.measure.aggregate === "sum" ? [["stub", `色の短い線：${zero}`]] : [])]
-        : [["solid", "実線：実測"], ["gap", "破線：記録なし"], ["partial", "点線：集計途中"]];
+        : c.measure.gapLine === false
+          ? [["solid", "実線：となりの月"], ["partial", "点線：集計途中"]]
+          : [["solid", "実線：実測"], ["gap", "破線：記録なし"], ["partial", "点線：集計途中"]];
     return `<ul class="yearly-key" aria-label="グラフの見方">${items.map(([kind, label]) => `<li>${this._sample(kind)}<span>${escapeHtml(label)}</span></li>`).join("")}</ul>`;
   },
 
@@ -235,7 +256,7 @@ const YearlyUI = {
       ? "下の灰色の短い線は、記録開始前か記録のない月です。何もない月は、これからです。"
       : "下の短い線は、色が記録0件の月、灰色が記録開始前です。何もない月は、これからです。";
     const graph = [
-      ...(c.type === "bar" ? [] : ["破線は前後の記録をつないだ線で、間の値は推測していません。", "今月の直前が記録なしのときは、今月への線も破線です。"]),
+      ...(c.type === "bar" ? [] : c.measure.gapLine === false ? ["記録のない月をまたぐ線は引きません。"] : ["破線は前後の記録をつないだ線で、間の値は推測していません。", "今月の直前が記録なしのときは、今月への線も破線です。"]),
       marks,
       ...(mean ? [] : ["記録0件は、投与がなかったと確定するものではありません。"]),
     ];
@@ -243,6 +264,7 @@ const YearlyUI = {
     const totals = mean
       ? [`年平均は、終わった月の月平均の平均です。${c.measure.minDays > 1 ? `記録が${c.measure.minDays}日未満の月と、` : ""}今月は入れません。`]
       : [`月平均は、終わった月の平均です。記録0件の月も0${c.measure.unit}として含みます。`, ...(c.group.perEvent ? ["1回平均は、本数÷記録件数です（今月を含む）。"] : [])];
+    if (c.measure.showDays) totals.push("日数は、測定した日の数です。同じ日に複数の記録があるときは、その日の値を平均して1日と数えます。2日以下は「少ない」と示します。");
     if (c.years.includes(startYear)) totals.push(`記録開始の${startYear}年${startMonth}月は、途中からでも1か月と数えます。`);
     if (c.years.length > 1) totals.push("年で期間が違うときは「同じ月どうし」で比べてください。");
     const list = (lines) => lines.map((t) => `<li>${escapeHtml(t)}</li>`).join("");
@@ -260,7 +282,10 @@ const YearlyUI = {
     const mean = c.measure.aggregate === "mean";
     const values = [...c.years]
       .reverse()
-      .map((y) => `<span>${this._swatch(c.slots[y])}${y}年 ${escapeHtml(this.valueText(c.measure, same.values[y], mean ? this._avg(same.values[y]) : this._num(same.values[y])))}</span>`)
+      .map((y) => {
+        const days = same.months.reduce((a, m) => a + c.model.cells[y][m - 1].n, 0);
+        return `<span>${this._swatch(c.slots[y])}${y}年 ${escapeHtml(this.valueText(c.measure, same.values[y], mean ? this._avg(same.values[y]) : this._num(same.values[y])) + this._daysSuffix(c.measure, days))}</span>`;
+      })
       .join("");
     return `<div class="yearly-same"><p><b>同じ月どうし（${YearlyLogic.monthsLabel(same.months)}）の${mean ? "平均" : "合計"}</b></p><p>${values}</p></div>`;
   },
@@ -272,7 +297,9 @@ const YearlyUI = {
     const rows = [...c.years].reverse().map((y) => {
       const s = YearlyLogic.summary(c.measure, c.model, y);
       const head = `<th scope="row">${this._swatch(c.slots[y])}${y}年<small>${YearlyLogic.monthsLabel(s.covered) || "—"}</small>${s.partialMonth ? `<small>${s.partialMonth}月は途中</small>` : ""}</th>`;
-      const basis = `<small>${s.completed.length}か月</small>${s.completed.length ? `<small>${YearlyLogic.monthsLabel(s.completed)}</small>` : ""}`;
+      // 日数は、平均に入れた（終わった）月だけを数える
+      const days = this._days(c.measure, s.completed.reduce((a, m) => a + c.model.cells[y][m - 1].n, 0));
+      const basis = `<small>${s.completed.length}か月</small>${s.completed.length ? `<small>${YearlyLogic.monthsLabel(s.completed)}</small>` : ""}${days ? `<small>測定${days}</small>` : ""}`;
       const average = `<td>${s.average === null ? "—" : escapeHtml(this.valueText(c.measure, s.average, this._avg(s.average)))}${basis}</td>`;
       if (mean) {
         return `<tr>${head}${average}<td>${s.min === null ? "—" : `${this._avg(s.min)}〜${this._avg(s.max)}`}</td></tr>`;
@@ -299,6 +326,7 @@ const YearlyUI = {
       const s = at(selected, m).status;
       return (s === "future" || s === "before") && c.models.every((mm) => at(mm, m).status === s) ? s : null;
     };
+    const dayColumn = c.measure.aggregate === "mean" && !c.measure.showDays;
     let m = 1;
     while (m <= 12) {
       const cell = at(selected, m);
@@ -307,16 +335,17 @@ const YearlyUI = {
         let end = m;
         while (end < 12 && shared(end + 1) === status) end++;
         const label = end > m ? `${m}〜${end}月` : `${m}月`;
-        const span = c.models.length + (c.measure.aggregate === "mean" ? 1 : 0);
+        const span = c.models.length + (dayColumn ? 1 : 0);
         rows.push(`<tr><th scope="row">${label}</th><td colspan="${span}" class="yearly-dim">${this.cellText(selected.measure, cell)}</td></tr>`);
         m = end + 1;
         continue;
       }
       const values = c.models.map((mm) => {
         const v = at(mm, m);
-        return `<td>${escapeHtml(this.cellText(mm.measure, { ...v, partial: false }))}</td>`;
+        const days = v.status === "value" ? this._days(mm.measure, v.n) : "";
+        return `<td>${escapeHtml(this.cellText(mm.measure, { ...v, partial: false }))}${days ? `<small>${days}</small>` : ""}</td>`;
       });
-      const days = c.measure.aggregate === "mean" ? `<td>${cell.n || 0}日</td>` : "";
+      const days = dayColumn ? `<td>${cell.n || 0}日</td>` : "";
       rows.push(`<tr><th scope="row">${m}月${cell.partial ? "（途中）" : ""}</th>${values.join("")}${days}</tr>`);
       m++;
     }
@@ -324,7 +353,7 @@ const YearlyUI = {
   },
 
   _details(c) {
-    const heads = ["月", ...c.models.map((mm) => mm.measure.column || mm.measure.label), ...(c.measure.aggregate === "mean" ? ["記録した日"] : [])];
+    const heads = ["月", ...c.models.map((mm) => mm.measure.column || mm.measure.label), ...(c.measure.aggregate === "mean" && !c.measure.showDays ? ["記録した日"] : [])];
     return [...c.years]
       .reverse()
       .map(
@@ -340,6 +369,11 @@ const YearlyUI = {
     const button = (attr, value, label, pressed, disabled) =>
       `<button type="button" ${attr}="${escapeHtml(value)}" aria-pressed="${pressed}"${disabled ? " disabled" : ""}>${escapeHtml(label)}</button>`;
     const measures = c.group.measures.length > 1 ? c.group.measures.map((m) => button("data-y-measure", m.id, m.label, m === c.measure)).join("") : "";
+    const title = `<p class="yearly-title" role="heading" aria-level="3">${escapeHtml(c.group.title)}</p>`;
+    if (!c.model) {
+      return `${title}<div class="yearly-controls"><div class="yearly-seg" role="group" aria-label="指標">${measures}</div></div>
+      <p class="yearly-note">${escapeHtml(c.measure.label)}の記録がありません。</p>`;
+    }
     const noBar = c.measure.zeroBased === false;
     const types = button("data-y-type", "bar", "縦棒", c.type === "bar", noBar) + button("data-y-type", "line", "折れ線", c.type === "line");
     const chips = [...c.model.years]
@@ -351,13 +385,13 @@ const YearlyUI = {
       })
       .join("");
     return `
-      <p class="yearly-title" role="heading" aria-level="3">${escapeHtml(c.group.title)}</p>
+      ${title}
       <div class="yearly-controls">
         ${measures ? `<div class="yearly-seg" role="group" aria-label="指標">${measures}</div>` : ""}
-        <div class="yearly-seg" role="group" aria-label="グラフの形">${types}</div>
+        ${c.group.lineOnly ? "" : `<div class="yearly-seg" role="group" aria-label="グラフの形">${types}</div>`}
       </div>
       <div class="yearly-chips" role="group" aria-label="比べる年（${YearlyLogic.MAX_YEARS}年まで）">${chips}</div>
-      ${c.view.msg ? `<p class="yearly-msg" role="status">${escapeHtml(c.view.msg)}</p>` : ""}
+      ${c.group.noteOneYear && c.model.years.length === 1 ? `<p class="yearly-note">比べる年がまだありません。</p>` : ""}${c.view.msg ? `<p class="yearly-msg" role="status">${escapeHtml(c.view.msg)}</p>` : ""}
       ${this._chart(c)}
       <p class="yearly-readout" data-y-readout aria-live="polite">${this._readout(c)}</p>
       ${this._key(c)}
@@ -386,7 +420,7 @@ const YearlyUI = {
     each("[data-y-measure]", (b) =>
       b.addEventListener("click", () => {
         view.msg = "";
-        this.savePref(group.id, { measure: b.dataset.yMeasure });
+        this.savePref(group.id, { measure: b.dataset.yMeasure }, group.persist !== false);
         redraw(`[data-y-measure="${b.dataset.yMeasure}"]`);
       })
     );
@@ -394,7 +428,7 @@ const YearlyUI = {
       b.addEventListener("click", () => {
         if (b.disabled) return;
         view.msg = "";
-        this.savePref(group.id, { type: b.dataset.yType });
+        this.savePref(group.id, { type: b.dataset.yType }, group.persist !== false);
         redraw(`[data-y-type="${b.dataset.yType}"]`);
       })
     );

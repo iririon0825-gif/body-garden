@@ -136,9 +136,13 @@ const ConditionUI = {
     const before = d.date;
     this._refreshAuto(d, this._now());
     if (d.date === before) return;
-    input.value = input.max = d.date;
+    // 自動で入れた値は、初期値（defaultValue）もそろえる。更新の判定が本人の入力とみなさないように
+    input.value = input.defaultValue = input.max = d.date;
     const time = document.getElementById("cond-time");
-    if (time) time.value = d.time;
+    if (time) {
+      time.value = d.time;
+      if (d.timeAuto) time.defaultValue = d.time;
+    }
     const note = document.getElementById("cond-day-note");
     if (note) {
       note.textContent = this._dayNoteText(d);

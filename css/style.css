@@ -2517,6 +2517,8 @@ html:has([data-screen="skin"]:not([hidden])) body {
 .yearly-table thead th { font-size: 0.72rem; color: #5f5953; }
 .yearly-table small { display: block; font-size: 0.7rem; color: #5f5953; white-space: nowrap; }
 .yearly-table thead th { white-space: nowrap; }
+/* 肌は測定の無い月があり、対象の月の並びが長くなるので折り返す（v36.6.1） */
+[data-yearly="skin"] .yearly-table small { white-space: normal; }
 .yearly-table td.yearly-dim { text-align: right; color: #5f5953; }
 .yearly-detail summary { display: flex; align-items: center; gap: 6px; min-height: 44px; font-size: 0.82rem; cursor: pointer; }
 .yearly-detail summary::before { content: "›"; font-size: 1.1rem; }
