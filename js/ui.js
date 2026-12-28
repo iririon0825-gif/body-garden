@@ -364,8 +364,6 @@ const UI = {
           </section>
 
           ${this._goalStatusCardHtml()}
-
-          ${this._skinHomeCardHtml()}
         </div>
 
         <div class="home-col">
@@ -373,6 +371,7 @@ const UI = {
             ${ProteinHomeUI.cardInnerHtml(this.state)}
           </section>
           ${typeof PlacentaUI !== "undefined" ? `<section class="card placenta-card">${PlacentaUI.cardInnerHtml(this.state)}</section>` : ""}
+          ${this._skinHomeCardHtml()}
           ${typeof CycleHomeUI !== "undefined" ? `<section class="card cycle-home-card">${CycleHomeUI.cardInnerHtml(this.state)}</section>` : ""}
         </div>
       </div>

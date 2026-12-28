@@ -54,7 +54,7 @@ const BowelUI = {
   },
 
   _refreshHome() {
-    if (typeof ConditionUI !== "undefined") ConditionUI._refreshHomeCard(); // 体調の下書きは保ったまま描き直す
+    if (typeof ConditionUI !== "undefined") ConditionUI._refreshHomeCard(); // 体調のカードごと描き直す
     else UI.renderHome();
   },
   _toast(message, onUndo) {

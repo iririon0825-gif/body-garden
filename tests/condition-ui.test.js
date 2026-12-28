@@ -45,224 +45,81 @@ function setup(now = D(15)) {
 }
 const card = (ui, s) => ui.homeCardInnerHtml(s);
 
-test("HOME: 記録が無いとき（add）は、顔を選んでもメモを入れても、記録するまで何も保存されない。レベル未選択では記録できない", () => {
+test("HOME: 体調・副作用は見出しと大きな「詳しく」だけ。顔・メモ欄・記録する・直す は出さず、お通じはそのまま下に出る。保存しない", () => {
   const { ui, s, saves } = setup();
-  let html = card(ui, s);
-  assert.match(html, /記録する/);
-  assert.match(html, /id="cond-home-save" disabled/);
-  ui._homeChoose("mild");
-  ui._home.comment = "途中";
-  assert.equal(saves.n, 0);
-  assert.equal(s.conditionEntries.length, 0);
-  html = card(ui, s);
-  assert.doesNotMatch(html, /id="cond-home-save" disabled/);
-  assert.match(html, /まだ保存していません/);
-  assert.doesNotMatch(html, /cond-unsaved" hidden/);
-});
-
-test("HOME: 他のカードの再描画（renderHome）が走っても、選んだ段階とメモは下書きから描き直される", () => {
-  const { ui, s } = setup();
-  card(ui, s);
-  ui._homeChoose("moderate");
-  ui._home.comment = "胃が重い";
-  const again = card(ui, s); // renderHome 相当
-  assert.match(again, /value="胃が重い"/);
-  assert.match(again, /data-cond-level="moderate"[^>]*>/);
-  assert.match(again, /is-selected" data-cond-level="moderate" aria-pressed="true"/);
-});
-
-test("HOME: 記録するで1件保存し、記録済み（view）になる。保存の日付・時刻は保存の瞬間の now から作る", () => {
-  const { ui, s, saves, setNow } = setup(D(15, 7, 30));
-  card(ui, s);
-  ui._homeChoose("mild");
-  setNow(D(15, 7, 45));
-  ui._homeSave();
-  assert.equal(saves.n, 1);
-  assert.equal(s.conditionEntries.length, 1);
-  assert.equal(s.conditionEntries[0].date, "2026-10-15");
-  assert.equal(s.conditionEntries[0].time, "07:45");
-  assert.equal(s.conditionEntries[0].level, "mild");
-  const html = card(ui, s);
-  assert.match(html, /記録済み（07:45）/);
-  assert.match(html, /この記録を直す/);
-  assert.match(html, /もう1回記録する/);
-});
-
-test("HOME: 記録済み（view）で顔のボタンを押しても、保存も変更もされない（押せない見た目と aria）", () => {
-  const { ui, s, L, saves } = setup();
-  L.applyAdd(s, { date: "2026-10-15", time: "07:30", level: "mild", symptoms: [], comment: "朝" }, D(15, 7, 30));
-  const html = card(ui, s);
-  assert.match(html, /is-selected is-locked" data-cond-level="mild" aria-pressed="true" aria-disabled="true"/);
   const before = JSON.stringify(s);
-  ui._homeChoose("none");
-  ui._homeChoose("moderate");
+  const html = card(ui, s);
+  assert.match(html, /今日の体調・副作用/);
+  assert.match(html, /<button type="button" class="cycle-home-btn" data-cond-act="more" aria-label="体調・副作用を詳しく">詳しく<\/button>/);
+  assert.doesNotMatch(html, /data-cond-level|cond-faces|cond-memo|cond-home-save|cond-unsaved|>記録する<|>直す<|もう1回|記録済み/);
   assert.equal(JSON.stringify(s), before);
   assert.equal(saves.n, 0);
-  assert.equal(ui._home.mode, "view");
-  assert.match(card(ui, s), /is-selected is-locked" data-cond-level="mild"/);
 });
 
-test("HOME: 朝「軽い」のあとに「もう1回記録する」で夜「なし」を追加すると、朝の記録は残り、表示は最新（夜）。今日 2件 と出る", () => {
+test("HOME: 記録タブで記録すると「記録済み（時刻）」と今日の件数が出る。時刻は最新の記録。メモ・段階は出さない。日付が変わると昨日の記録は出さない", () => {
   const { ui, s, L, setNow } = setup(D(15, 7, 30));
-  L.applyAdd(s, { date: "2026-10-15", time: "07:30", level: "mild", symptoms: [], comment: "" }, D(15, 7, 30));
-  card(ui, s);
-  ui._homeAct("add");
-  assert.equal(ui._home.mode, "add");
-  assert.match(card(ui, s), /新しい記録を追加中/);
-  ui._homeChoose("none");
+  L.applyAdd(s, { date: "2026-10-15", time: "07:30", level: "mild", symptoms: [], comment: "朝のメモ" }, D(15, 7, 30));
+  assert.match(card(ui, s), /記録済み（07:30）</);
+  ui._view = "new";
+  ui._detailDraft(s);
+  ui._new.level = "none";
   setNow(D(15, 21, 10));
-  ui._homeSave();
-  assert.deepEqual(clone(s.conditionEntries.map((e) => [e.level, e.time])), [["mild", "07:30"], ["none", "21:10"]]);
+  ui._detailSave(s);
+  assert.deepEqual(clone(s.conditionEntries.map((e) => [e.level, e.time])), [["mild", "07:30"], ["none", "21:10"]], "朝の記録は残る");
   const html = card(ui, s);
-  assert.match(html, /今日 2件/);
-  assert.match(html, /is-selected is-locked" data-cond-level="none"/);
+  assert.match(html, /記録済み（21:10）　今日 2件/);
+  assert.doesNotMatch(html, /朝のメモ/);
+  setNow(D(16, 0, 0));
+  assert.doesNotMatch(card(ui, s), /記録済み/);
 });
 
-test("HOME: 「この記録を直す」は最新の記録を同じ記録のまま更新する（件数は増えない）。やめる、で下書きを捨てる", () => {
-  const { ui, s, L, setNow } = setup();
-  const e = L.applyAdd(s, { date: "2026-10-15", time: "07:30", level: "mild", symptoms: ["nausea"], comment: "朝" }, D(15, 7, 30)).entry;
-  card(ui, s);
-  ui._homeAct("edit");
-  assert.equal(ui._home.mode, "edit");
-  ui._home.comment = "朝（少し楽）";
-  ui._homeChoose("moderate");
-  setNow(D(15, 12, 5));
-  ui._homeSave();
-  assert.equal(s.conditionEntries.length, 1);
-  assert.equal(s.conditionEntries[0].id, e.id);
-  assert.equal(s.conditionEntries[0].level, "moderate");
-  assert.equal(s.conditionEntries[0].comment, "朝（少し楽）");
-  assert.deepEqual(clone(s.conditionEntries[0].symptoms), ["nausea"], "HOMEでは症状を触らない");
-  assert.equal(s.conditionEntries[0].createdAt, e.createdAt);
-  ui._homeAct("edit");
-  ui._homeChoose("none");
-  ui._homeAct("cancel");
-  assert.equal(ui._home.mode, "view");
-});
-
-test("HOME: severe の記録は「あり」と表示され、直して「あり」のまま更新しても保存値は severe のまま", () => {
-  const { ui, s } = setup();
-  s.conditionEntries = [{ id: 1, date: "2026-10-15", time: "08:00", level: "severe", symptoms: [], comment: "", createdAt: D(15, 8).toISOString() }];
-  assert.match(card(ui, s), /is-selected is-locked" data-cond-level="moderate"/);
-  ui._homeAct("edit");
-  ui._home.comment = "追記";
-  ui._homeChoose("moderate");
-  ui._homeSave();
-  assert.equal(s.conditionEntries[0].level, "severe");
-  assert.equal(s.conditionEntries[0].comment, "追記");
-});
-
-test("HOME: メモに改行がある記録を直すときは、メモは変えず（入力欄を出さず）段階だけ更新する", () => {
-  const { ui, s } = setup();
-  s.conditionEntries = [{ id: 1, date: "2026-10-15", time: "08:00", level: "mild", symptoms: [], comment: "1行目\n2行目", createdAt: D(15, 8).toISOString() }];
-  ui._homeAct("edit");
-  const html = card(ui, s);
-  assert.doesNotMatch(html, /id="cond-home-memo"/);
-  assert.match(html, /「詳しく」から編集できます/);
-  ui._homeChoose("none");
-  ui._homeSave();
-  assert.equal(s.conditionEntries[0].level, "none");
-  assert.equal(s.conditionEntries[0].comment, "1行目\n2行目");
-});
-
-test("HOME: 症状つきの記録を「なし」に変えようとすると保存せず、理由と「詳しく記録」への案内を出す", () => {
-  const { ui, s } = setup();
-  s.conditionEntries = [{ id: 1, date: "2026-10-15", time: "08:00", level: "mild", symptoms: ["nausea"], comment: "", createdAt: D(15, 8).toISOString() }];
-  ui._homeAct("edit");
-  ui._homeChoose("none");
-  const before = JSON.stringify(s);
-  ui._homeSave();
-  assert.equal(JSON.stringify(s), before);
-  assert.match(card(ui, s), /症状が選ばれているため/);
-});
-
-test("HOME: 保存に失敗したら配列を元に戻し、「何も変更していません」と出す。読み取り専用のときは書き込まない", () => {
+test("記録タブの編集: 同じ記録のまま更新し、触っていない症状・改行のあるメモ・severe・作成日時は保つ。症状つきを「なし」にする保存と、保存失敗は何も変えない", () => {
   const { ui, s, saves } = setup();
-  card(ui, s);
-  ui._homeChoose("mild");
-  saves.ok = false;
-  ui._homeSave();
-  assert.equal(s.conditionEntries.length, 0);
-  assert.match(card(ui, s), /何も変更していません/);
-  saves.ok = true;
-  const before = saves.n;
-  loadReadOnly(ui);
-  ui._homeChoose("mild");
-  ui._homeSave();
-  assert.equal(saves.n, before, "読み取り専用では Storage.save を呼ばない");
-  assert.equal(s.conditionEntries.length, 0);
-  assert.match(card(ui, s), /いまは変更を保存できません/);
-  assert.match(card(ui, s), /id="cond-home-save" disabled/);
-});
-function loadReadOnly(ui) {
-  ui._writable = () => false;
-}
-
-test("日付: 昨日の下書きは、今日の記録として保存されない。日付をまたぐと、HOMEの「今日」は今日の記録だけを見る（昨日の記録を今日として表示しない）", () => {
-  const { ui, s, L, setNow } = setup(D(14, 23, 50));
-  L.applyAdd(s, { date: "2026-10-14", time: "23:00", level: "moderate", symptoms: [], comment: "昨夜" }, D(14, 23, 0));
-  assert.match(card(ui, s), /記録済み（23:00）/);
-  ui._homeAct("add");
-  ui._homeChoose("none");
-  ui._home.comment = "下書き";
-  setNow(D(15, 0, 0));
-  const html = card(ui, s); // 描画の時点で、下書きは今日のものに切り替わる
-  assert.doesNotMatch(html, /記録済み/);
-  assert.doesNotMatch(html, /昨夜/);
-  assert.equal(ui._home.date, "2026-10-15");
-  // 0時直前に作った下書きを、0時をまたいで保存しようとした場合
-  setNow(D(14, 23, 59));
-  ui._home = null;
-  card(ui, s);
-  ui._homeAct("add");
-  ui._homeChoose("mild");
-  setNow(D(15, 0, 0));
+  s.conditionEntries = [{ id: 1, date: "2026-10-15", time: "08:00", level: "severe", symptoms: ["nausea"], comment: "1行目\n2行目", createdAt: D(15, 8).toISOString() }];
+  ui._startEdit(s, 1);
+  ui._edit.time = "08:30";
+  ui._detailSave(s);
+  const e = s.conditionEntries[0];
+  assert.equal(s.conditionEntries.length, 1);
+  assert.deepEqual(clone([e.id, e.time, e.level, e.symptoms, e.comment, e.createdAt]), [1, "08:30", "severe", ["nausea"], "1行目\n2行目", D(15, 8).toISOString()]);
   const before = JSON.stringify(s);
-  ui._homeSave();
-  assert.equal(JSON.stringify(s), before, "日付が変わっていたら保存しない");
+  ui._startEdit(s, 1);
+  ui._edit.level = "none";
+  ui._detailSave(s);
+  assert.equal(JSON.stringify(s), before);
+  assert.match(ui._detailMsg, /症状が選ばれているため/);
+  ui._edit.level = "mild";
+  saves.ok = false;
+  ui._detailSave(s);
+  assert.equal(JSON.stringify(s), before);
+  assert.match(ui._detailMsg, /何も変更していません/);
 });
 
-test("日付切替: 変わったことを検出したらHOMEを描き直し、下書きを捨てる。入力中は描き直さず、次の確認で更新する", () => {
-  const { env, ui, t, s, setNow } = setup(D(14, 23, 50));
+test("日付切替: 変わったことを検出したらHOMEを描き直す。HOMEで入力中は描き直さず、次の確認で更新する。HOMEが非表示なら描かない", () => {
+  const { env, ui, t, setNow } = setup(D(14, 23, 50));
   ui._lastDate = "2026-10-14";
   assert.equal(ui.checkDateChange(), false, "同じ日なら何もしない");
-  card(ui, s);
-  ui._homeChoose("mild");
   setNow(D(15, 0, 1));
-  // 入力中
   env.get("document").activeElement = { tagName: "INPUT" };
   env.get("__home").contains = () => true;
   assert.equal(ui.checkDateChange(), false);
   assert.equal(t.renderHome, 0);
-  // 入力が終わった
   env.get("document").activeElement = null;
   assert.equal(ui.checkDateChange(), true);
   assert.equal(t.renderHome, 1);
-  assert.equal(ui._home, null, "昨日の下書きは捨てる");
   assert.equal(ui._lastDate, "2026-10-15");
-});
-
-test("編集の下書き: 編集中の記録が削除されて同じidで別の記録ができても、古い下書きでは上書きしない（下書きは破棄される）", () => {
-  const { ui, s, L, setNow } = setup(D(15, 8));
-  const a = L.applyAdd(s, { date: "2026-10-15", time: "08:00", level: "mild", symptoms: [], comment: "朝" }, D(15, 8)).entry;
-  card(ui, s);
-  ui._homeAct("edit");
-  ui._home.comment = "朝の直し";
-  // 記録タブ相当の操作: 削除して、新しい記録を追加（id が再利用される）
-  L.applyDelete(s, a.id, L.sourceOf(a));
-  const b = L.applyAdd(s, { date: "2026-10-15", time: "21:00", level: "none", symptoms: [], comment: "夜" }, D(15, 21)).entry;
-  assert.equal(b.id, a.id);
-  setNow(D(15, 21, 5));
-  ui._homeSave();
-  assert.equal(s.conditionEntries[0].comment, "夜", "新しい記録は上書きされない");
-  assert.equal(s.conditionEntries[0].level, "none");
+  env.get("__home").hidden = true;
+  setNow(D(16, 0, 1));
+  assert.equal(ui.checkDateChange(), true);
+  assert.equal(t.renderHome, 1);
+  assert.equal(ui._lastDate, "2026-10-16");
 });
 
 test("エスケープ: メモ・症状・時刻・日付に入っていたタグは、HOME・履歴ともに文字として出る", () => {
   const { ui, s } = setup();
   const evil = '<img src=x onerror=alert(1)>"\'&';
   s.conditionEntries = [
-    { id: 1, date: "2026-10-15", time: "08:00", level: "mild", symptoms: ["nausea", "<b>x</b>"], comment: evil, createdAt: D(15, 8).toISOString() },
+    { id: 1, date: "2026-10-15", time: "<i>", level: "mild", symptoms: ["nausea", "<b>x</b>"], comment: evil, createdAt: D(15, 8).toISOString() },
     { id: 2, date: "2026-10-14", time: "<i>", level: "none", symptoms: [], comment: evil, createdAt: D(14, 8).toISOString() },
   ];
   const home = card(ui, s);
@@ -282,7 +139,7 @@ test("エスケープ: メモ・症状・時刻・日付に入っていたタグ
     assert.doesNotMatch(html, /<b>x/);
     assert.doesNotMatch(html, /<i>/);
   }
-  assert.match(home, /&lt;img/);
+  assert.match(home, /記録済み（&lt;i&gt;）/);
   assert.match(dh, /&lt;img/);
 });
 
@@ -317,25 +174,15 @@ test("記録タブ: 追加で古い日付の記録を足すと、履歴に出る
   assert.equal(saves.n, before, "確認を出しただけでは保存しない");
 });
 
-test("記録タブ: 「詳しく記録」は入口。HOMEの下書きにも既存の記録にも触れず、「新しく記録する」を開く（記録済みでも編集画面は開かない）", () => {
+test("記録タブ: 「詳しく記録」は入口。既存の記録には触れず、「新しく記録する」を開く（記録済みでも編集画面は開かない）", () => {
   const { ui, s, L, t } = setup();
   L.applyAdd(s, { date: "2026-10-15", time: "07:30", level: "mild", symptoms: [], comment: "朝" }, D(15, 7, 30));
-  card(ui, s);
-  ui._homeAct("more");
+  ui._openDetailFromHome();
   assert.deepEqual(clone(t.screens), ["records"]);
   assert.equal(ui._view, "new");
   assert.equal(ui._edit, null, "既存の記録の編集は始まらない");
   assert.equal(s.conditionEntries.length, 1);
   assert.equal(s.conditionEntries[0].comment, "朝");
-  // HOME で入力途中のとき: 下書きはHOMEに残る（消えない・二重にならない）
-  ui._homeAct("add");
-  ui._homeChoose("none");
-  ui._home.comment = "夜";
-  ui._homeAct("more");
-  assert.equal(ui._home.level, "none");
-  assert.equal(ui._home.comment, "夜");
-  assert.equal(s.conditionEntries.length, 1, "移動だけでは保存しない");
-  assert.equal(ui._new, null, "記録タブの下書きにHOMEの内容を持ち込まない");
 });
 
 test("記録タブ: 履歴を見る → 編集は明示操作。編集中に移動すると、変更があれば確認を出し、破棄を選ぶまで編集を続けられる", () => {
@@ -392,28 +239,25 @@ test("顔アイコン: 画像が未設定の間は枠と文字ラベルだけ。
   assets.none = null;
   assets.mild = null;
   assets.moderate = null;
-  let html = card(ui, s);
+  let html = ui._detailHtml(s);
   assert.match(html, /class="cond-face" data-face="none" aria-hidden="true"><\/span>/);
   assert.doesNotMatch(html, /<img/);
   assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}☀-➿]/u, "絵文字を使わない");
   // 1件だけ設定した場合
   assets.none = "assets/body-garden/face-none.png";
-  html = card(ui, s);
+  html = ui._detailHtml(s);
   assert.match(html, /<span class="cond-face" data-face="none"[^>]*><img src="assets\/body-garden\/face-none.png" alt="" onerror="this.remove\(\)" \/><\/span>/);
   Object.assign(assets, saved);
 });
 
-test("顔アイコン: 正式素材3種（none/mild/moderate）が設定済みで、HOME・記録タブの3択とも img で表示される", () => {
+test("顔アイコン: 正式素材3種（none/mild/moderate）が設定済みで、記録タブの3択が img で表示され、HOMEには顔を出さない", () => {
   const { env, ui, s } = setup();
   const assets = env.get("CONDITION_FACE_ASSETS");
   assert.equal(assets.none, "assets/body-garden/condition-none.png");
   assert.equal(assets.mild, "assets/body-garden/condition-mild.png");
   assert.equal(assets.moderate, "assets/body-garden/condition-moderate.png");
   const home = card(ui, s);
-  for (const [lv, path] of Object.entries(assets)) {
-    const re = new RegExp(`data-cond-level="${lv}"[^>]*><span class="cond-face" data-face="${lv}"[^>]*><img src="${path.replace(/\//g, "\\/")}" alt="" onerror="this.remove\\(\\)" />`);
-    assert.match(home, re, `HOME: ${lv}`);
-  }
+  assert.doesNotMatch(home, /cond-face|condition-(none|mild|moderate)\.png/);
   ui._view = "new";
   const detail = ui._detailHtml(s);
   for (const [lv, path] of Object.entries(assets)) {
@@ -430,73 +274,9 @@ test("医療判断を示唆する文言（診断・治療・受診・危険・�
   assert.match(html, /医療の判断や診断ではありません/);
 });
 
-test("HOME保存: 日付が変わっていた／編集元が変わっていたときは、保存せず、それぞれの案内を出す（「どれかを選んでください」にならない）", () => {
-  const { ui, s, L, setNow } = setup(D(14, 23, 58));
-  card(ui, s);
-  ui._homeChoose("mild");
-  setNow(D(15, 0, 0));
-  const before = JSON.stringify(s);
-  ui._homeSave();
-  assert.equal(JSON.stringify(s), before);
-  assert.match(card(ui, s), /日付が変わりました/);
-  assert.doesNotMatch(card(ui, s), /どれかを選んでください/);
-  // 編集元が変わった
-  const { ui: u2, s: s2, L: L2, setNow: set2 } = setup(D(15, 8));
-  const a = L2.applyAdd(s2, { date: "2026-10-15", time: "08:00", level: "mild", symptoms: [], comment: "朝" }, D(15, 8)).entry;
-  card(u2, s2);
-  u2._homeAct("edit");
-  u2._homeChoose("moderate");
-  L2.applyDelete(s2, a.id, L2.sourceOf(a));
-  L2.applyAdd(s2, { date: "2026-10-15", time: "21:00", level: "none", symptoms: [], comment: "夜" }, D(15, 21));
-  set2(D(15, 21, 5));
-  u2._homeSave();
-  assert.equal(s2.conditionEntries[0].comment, "夜");
-  assert.equal(s2.conditionEntries[0].level, "none");
-  assert.match(card(u2, s2), /編集していた記録が変わったため/);
-  void L;
-});
-
-test("日付をまたいだあと（描き直される前）のメモ入力・顔の選択は、古い編集の下書きを黙って「追加」に変えない。案内して捨てる", () => {
-  const { ui, s, L, setNow } = setup(D(14, 23, 58));
-  const e = L.applyAdd(s, { date: "2026-10-14", time: "20:00", level: "mild", symptoms: [], comment: "昨夜" }, D(14, 20)).entry;
-  card(ui, s);
-  ui._homeAct("edit");
-  ui._home.comment = "昨夜の追記";
-  setNow(D(15, 0, 1));
-  ui._homeChoose("none"); // 0時を過ぎてから選ぶ
-  assert.equal(ui._home.date, "2026-10-15", "古い下書きは捨てられ、今日の新しい下書きになる");
-  assert.equal(ui._home.level, null);
-  assert.equal(ui._home.comment, "");
-  assert.match(ui._homeMsg, /日付が変わりました/);
-  assert.equal(s.conditionEntries.length, 1);
-  assert.equal(s.conditionEntries[0].id, e.id);
-  const html = card(ui, s);
-  assert.doesNotMatch(html, /昨夜の追記/, "昨日の編集内容が今日の下書きに持ち込まれない");
-  assert.equal(ui._home.mode, "add");
-});
-
-test("HOME: 編集中の表示時刻は、編集している記録のもの。別の記録が追加されても食い違わない", () => {
-  const { ui, s, L } = setup();
-  L.applyAdd(s, { date: "2026-10-15", time: "07:30", level: "mild", symptoms: [], comment: "A" }, D(15, 7, 30));
-  card(ui, s);
-  ui._homeAct("edit");
-  L.applyAdd(s, { date: "2026-10-15", time: "21:00", level: "none", symptoms: [], comment: "B" }, D(15, 21)); // 記録タブで追加
-  const html = card(ui, s);
-  assert.match(html, /記録を編集中（07:30）/);
-  assert.doesNotMatch(html, /21:00/);
-});
-
-test("severe の記録: 別の段階を選んだあとに「あり」へ戻しても severe のまま。変更なしと判定され、未保存表示も出ない", () => {
+test("severe の記録: 別の段階を選んだあとに「あり」へ戻しても severe のまま。変更なしと判定される", () => {
   const { ui, s } = setup();
   s.conditionEntries = [{ id: 1, date: "2026-10-15", time: "08:00", level: "severe", symptoms: [], comment: "", createdAt: D(15, 8).toISOString() }];
-  card(ui, s);
-  ui._homeAct("edit");
-  ui._homeChoose("mild");
-  ui._homeChoose("moderate");
-  assert.equal(ui._home.level, "severe");
-  assert.doesNotMatch(card(ui, s), /id="cond-home-save" >|cond-unsaved" >/);
-  assert.match(card(ui, s), /cond-unsaved" hidden/);
-  assert.match(card(ui, s), /id="cond-home-save" disabled/);
   // 記録タブ
   ui._startEdit(s, 1);
   ui._edit.level = "mild";
@@ -535,7 +315,7 @@ test("「詳しく記録」: 記録タブで編集の途中なら、その編集
   const e = L.applyAdd(s, { date: "2026-10-14", time: "08:00", level: "mild", symptoms: [], comment: "a" }, D(14, 8)).entry;
   ui._startEdit(s, e.id);
   ui._edit.comment = "編集中の内容";
-  ui._homeAct("more");
+  ui._openDetailFromHome();
   assert.equal(ui._view, "edit");
   assert.equal(ui._edit.comment, "編集中の内容");
 });
@@ -609,17 +389,3 @@ test("記録タブの保存: 保存失敗は元に戻し「何も変更してい
   assert.equal(ui._edit, null);
   assert.equal(s.conditionEntries[0].comment, "a");
 });
-
-test("日付切替: HOMEが非表示のときは、描き直さずに今日へ切り替え、下書きを捨てる（他の画面は次に開いたときに描く）", () => {
-  const { env, ui, t, s, setNow } = setup(D(14, 23, 50));
-  ui._lastDate = "2026-10-14";
-  card(ui, s);
-  ui._homeChoose("mild");
-  env.get("__home").hidden = true;
-  setNow(D(15, 0, 1));
-  assert.equal(ui.checkDateChange(), true);
-  assert.equal(t.renderHome, 0);
-  assert.equal(ui._home, null);
-  assert.equal(ui._lastDate, "2026-10-15");
-});
-

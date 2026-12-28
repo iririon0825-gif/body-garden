@@ -25,7 +25,7 @@ test("HOME 下段は左右の独立した列。左＝体調・注射・Goal、�
   assert.match(css, /\.home-col \{[^}]*flex-direction: column;/);
   const ui = read("js/ui.js");
   assert.doesNotMatch(ui, /home-grid-2col|lowerLayout/);
-  const order = ['class="home-lower"', "card condition-card", "card injection-card", "_goalStatusCardHtml()}", "_skinHomeCardHtml()}", "card protein-card", "card placenta-card", "card cycle-home-card"].map((x) => ui.indexOf(x));
+  const order = ['class="home-lower"', "card condition-card", "card injection-card", "_goalStatusCardHtml()}", "card protein-card", "card placenta-card", "_skinHomeCardHtml()}", "card cycle-home-card"].map((x) => ui.indexOf(x));
   assert.ok(order.every((v, n) => v > 0 && (n === 0 || v > order[n - 1])), order.join(","));
   assert.equal(ui.split('<div class="home-col">').length - 1, 2);
 });

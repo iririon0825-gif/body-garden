@@ -3,19 +3,12 @@
 //
 // 体調・副作用は、本人による日々の状態の記録。医療の判断・診断・助言は行わない（注意喚起・警告色も出さない）。
 //
-// HOMEの操作（モード）:
-//   view … 今日の記録がある。最新の記録を表示するだけ。顔のボタン・メモは押しても保存・変更されない。
-//          [この記録を直す]（最新の記録を編集）と [もう1回記録する]（新しい記録を追加）を分けて選ぶ。
-//   add  … 新しい記録を追加する（今日の記録がまだ無いときの既定）。[記録する]で初めて保存される。
-//   edit … 当日の最新の記録を編集する。[更新する]で初めて保存される。
-//   下書き（選んだ段階・メモ）はメモリ上だけ。他のカードの再描画（Proteinの操作など）で消えないよう、
-//   カードは常に下書きから描く。日付が変わったら下書きは捨てる。
+// HOMEのカードは、今日の記録の有無の表示と「詳しく」（記録タブの体調記録へ移動）だけ。入力・編集・保存は記録タブで行う（v36.6）。
+//
 // 保存は、検証→変更→Storage.save→失敗したら元に戻す。保存の日付・時刻は、保存の瞬間の now から1回だけ作る。
 // 表示する文字列はすべて escapeHtml を通す。
 
 const ConditionUI = {
-  _home: null,
-  _homeMsg: "",
   _view: "new", // 記録タブ: new（新しく記録する）| history（履歴を見る）| edit（既存の記録を編集する）
   _new: null,
   _edit: null,
@@ -55,79 +48,6 @@ const ConditionUI = {
     }).join("");
   },
 
-  // ============ HOME：下書きと状態 ============
-
-  _newHome(state, date) {
-    const latest = ConditionLogic.latestForDate(state, date);
-    return { date, mode: latest ? "view" : "add", explicitAdd: false, source: null, level: null, comment: "" };
-  },
-
-  _HOME_DATE_MSG: "日付が変わりました。入力していた内容は保存していません。今日の記録として、もう一度入力してください。",
-  _HOME_EDIT_MSG: "編集していた記録が変わったため、編集を終了しました。",
-
-  _homeDirty(d) {
-    if (!d) return false;
-    if (d.mode === "add") return d.level !== null || d.comment !== "";
-    if (d.mode === "edit") return d.level !== d.source.level || (ConditionLogic.memoEditableOnHome(d.source) && d.comment !== d.source.comment);
-    return false;
-  },
-  // 下書きが古くなっていないか（日付が変わった／編集元が消えた・変わった）。古ければ案内の文を返す。state は変えない
-  _homeStale(state, today = this._today()) {
-    const d = this._home;
-    if (!d) return null;
-    if (d.date !== today) return this._HOME_DATE_MSG;
-    if (d.mode === "edit") {
-      const cur = d.source ? ConditionLogic.findById(state, d.source.id) : null;
-      if (!cur || cur.date !== today || !ConditionLogic._sourceMatches(cur, d.source)) return this._HOME_EDIT_MSG;
-    }
-    return null;
-  },
-  // 古い下書きを捨てて、案内つきで描き直す（入力は受け付けない）
-  _homeReset(msg) {
-    this._home = null;
-    this._homeMsg = msg;
-    this._refreshHomeCard();
-  },
-
-  // 下書きを、今日・いまの記録の状態に合わせて整える。描画の経路で古い下書きを見つけたときは、
-  // 入力があった下書きに限り、捨てたことを案内する
-  _homeDraft(state) {
-    const today = this._today();
-    let d = this._home;
-    if (!d || d.date !== today) {
-      if (d && this._homeDirty(d)) this._homeMsg = this._HOME_DATE_MSG;
-      d = this._home = this._newHome(state, today);
-    }
-    const entries = ConditionLogic.entriesForDate(state, today);
-    if (d.mode === "edit") {
-      const cur = d.source ? ConditionLogic.findById(state, d.source.id) : null;
-      if (!cur || cur.date !== today || !ConditionLogic._sourceMatches(cur, d.source)) {
-        this._home = d = this._newHome(state, today);
-        this._homeMsg = this._HOME_EDIT_MSG;
-      }
-    }
-    if (d.mode === "view" && entries.length === 0) d.mode = "add";
-    if (d.mode === "add" && entries.length > 0 && !d.explicitAdd && d.level === null && d.comment === "") d.mode = "view";
-    return d;
-  },
-  _homeInfo(state) {
-    const d = this._homeDraft(state);
-    const today = d.date;
-    const entries = ConditionLogic.entriesForDate(state, today);
-    const latest = entries.length ? entries[entries.length - 1] : null;
-    let dirty = false;
-    let canSave = false;
-    if (d.mode === "add") {
-      dirty = d.level !== null || d.comment !== "";
-      canSave = ConditionLogic.SELECTABLE.includes(d.level);
-    } else if (d.mode === "edit") {
-      const memoEditable = ConditionLogic.memoEditableOnHome(d.source);
-      dirty = d.level !== d.source.level || (memoEditable && d.comment !== d.source.comment);
-      canSave = dirty;
-    }
-    return { d, today, entries, latest, dirty, canSave: canSave && this._writable() };
-  },
-
   // ============ HOME：描画 ============
 
   // 同じカードの下段に「お通じ」を足す（お通じの表示・操作は ui-bowel.js。体調の記録とは別）
@@ -144,58 +64,14 @@ const ConditionUI = {
   },
 
   _homeHtml(state) {
-    const { d, entries, latest, dirty, canSave } = this._homeInfo(state);
-    const view = d.mode === "view";
-    const editing = d.mode === "edit";
-    const memoEditable = !editing || ConditionLogic.memoEditableOnHome(d.source);
-    const selected = view && latest ? ConditionLogic.displayLevel(latest.level) : ConditionLogic.displayLevel(d.level);
-    const msg = this._homeMsg ? `<p class="cond-msg" role="status">${escapeHtml(this._homeMsg)}</p>` : "";
-    const roReason = !this._writable() ? `<p class="cond-note">いまは変更を保存できません（画面上部の案内を確認してください）。</p>` : "";
-
-    let status = "";
-    if (view && latest) {
-      status = `<p class="cond-status">記録済み${latest.time ? `（${escapeHtml(latest.time)}）` : ""}${entries.length > 1 ? `　今日 ${entries.length}件` : ""}</p>`;
-    } else if (editing) {
-      const target = ConditionLogic.findById(state, d.source.id);
-      status = `<p class="cond-status">記録を編集中${target && target.time ? `（${escapeHtml(target.time)}）` : ""}</p>`;
-    } else if (entries.length > 0) {
-      status = `<p class="cond-status">新しい記録を追加中（今日 ${entries.length}件 記録済み）</p>`;
-    }
-
-    let memo;
-    if (view) {
-      const c = latest && latest.comment ? latest.comment : "";
-      memo = c ? `<p class="cond-memo-view">${escapeHtml(c)}</p>` : "";
-    } else if (!memoEditable) {
-      memo = `<p class="cond-memo-view">${escapeHtml(d.source.comment)}</p><p class="cond-note">メモは、体調・副作用の「詳しく」から編集できます（ここでは段階だけ更新します）。</p>`;
-    } else {
-      memo = `<input type="text" class="cond-memo" id="cond-home-memo" maxlength="${ConditionLogic.COMMENT_MAX}" placeholder="メモを入力..." value="${escapeHtml(d.comment)}" aria-label="メモ" />`;
-    }
-
-    let actions;
-    if (view) {
-      actions = `<button type="button" class="btn-secondary cond-btn" data-cond-act="edit" aria-label="この記録を直す">直す</button>
-                 <button type="button" class="btn-secondary cond-btn" data-cond-act="add" aria-label="もう1回記録する">＋もう1回</button>`;
-    } else {
-      const label = editing ? "更新する" : "記録する";
-      actions = `<button type="button" class="btn-primary cond-btn" id="cond-home-save" ${canSave ? "" : "disabled"}>${label}</button>
-                 ${editing || entries.length > 0 ? `<button type="button" class="btn-text cond-btn" data-cond-act="cancel">やめる</button>` : ""}`;
-    }
-
+    const entries = ConditionLogic.entriesForDate(state, this._today());
+    const latest = entries.length ? entries[entries.length - 1] : null;
+    const status = latest ? `<p class="cond-status">記録済み${latest.time ? `（${escapeHtml(latest.time)}）` : ""}${entries.length > 1 ? `　今日 ${entries.length}件` : ""}</p>` : "";
     return `
-      <div class="cond-head">
-        <p class="card-title" role="heading" aria-level="2">${UI.lineIcon("condition")}今日の体調・副作用</p>
-        <button type="button" class="cond-more" data-cond-act="more" aria-label="体調・副作用を詳しく">詳しく <span aria-hidden="true">›</span></button>
-      </div>
+      <p class="card-title" role="heading" aria-level="2">${UI.lineIcon("condition")}今日の体調・副作用</p>
       <div class="cond-home">
         ${status}
-        <div class="cond-faces" role="group" aria-label="今日の体調">${this._levelButtons({ selected, locked: view, attr: "data-cond-level" })}</div>
-        <div class="cond-body">
-          ${memo}
-          <p class="cond-unsaved" ${dirty ? "" : "hidden"}>まだ保存していません。</p>
-          ${msg}${roReason}
-          <div class="cond-actions${view ? " cond-actions-pair" : ""}">${actions}</div>
-        </div>
+        <button type="button" class="cycle-home-btn" data-cond-act="more" aria-label="体調・副作用を詳しく">詳しく</button>
       </div>`;
   },
 
@@ -207,107 +83,14 @@ const ConditionUI = {
     this.bindHomeCard();
   },
 
-  // 入力中は描き直さず、保存ボタンと「まだ保存していません」だけを更新する（入力欄のフォーカスを保つ）
-  _syncHomeButtons() {
-    const info = this._homeInfo(this._state());
-    const save = document.getElementById("cond-home-save");
-    if (save) save.disabled = !info.canSave;
-    const un = document.querySelector(".cond-unsaved");
-    if (un) un.hidden = !info.dirty;
-  },
-
   bindHomeCard() {
     const root = document.querySelector('[data-screen="home"] .condition-card');
     if (!root) return;
-    const state = this._state();
-    if (typeof BowelUI !== "undefined") BowelUI.bindHome(root, state);
-    root.querySelectorAll("[data-cond-level]").forEach((b) => b.addEventListener("click", () => this._homeChoose(b.dataset.condLevel)));
-    const memo = root.querySelector("#cond-home-memo");
-    if (memo) {
-      memo.addEventListener("input", () => {
-        const stale = this._homeStale(state);
-        if (stale) return this._homeReset(stale);
-        this._homeDraft(state).comment = memo.value;
-        this._syncHomeButtons();
-      });
-    }
-    root.querySelectorAll("[data-cond-act]").forEach((b) => b.addEventListener("click", () => this._homeAct(b.dataset.condAct)));
-    const save = root.querySelector("#cond-home-save");
-    if (save) save.addEventListener("click", () => this._homeSave());
+    if (typeof BowelUI !== "undefined") BowelUI.bindHome(root, this._state());
+    root.querySelectorAll('[data-cond-act="more"]').forEach((b) => b.addEventListener("click", () => this._openDetailFromHome()));
   },
 
-  // 顔のボタン。選ぶのは下書きだけで、保存はしない。表示モード（記録済み）では何も起きない
-  _homeChoose(lv) {
-    const state = this._state();
-    const stale = this._homeStale(state);
-    if (stale) return this._homeReset(stale);
-    const d = this._homeDraft(state);
-    if (d.mode === "view") return;
-    if (!ConditionLogic.SELECTABLE.includes(lv)) return;
-    // severe の記録で「あり」を押したときは、保存値の severe のまま（別の段階から戻したときも同じ）
-    d.level = d.mode === "edit" && d.source.level === "severe" && lv === "moderate" ? "severe" : lv;
-    this._homeMsg = "";
-    this._refreshHomeCard();
-  },
-
-  _homeAct(act) {
-    const state = this._state();
-    const info = this._homeInfo(state);
-    this._homeMsg = "";
-    if (act === "edit" && info.latest) {
-      this._home = { date: info.today, mode: "edit", explicitAdd: false, source: ConditionLogic.sourceOf(info.latest), level: info.latest.level === undefined ? null : info.latest.level, comment: info.latest.comment || "" };
-    } else if (act === "add") {
-      this._home = { date: info.today, mode: "add", explicitAdd: true, source: null, level: null, comment: "" };
-    } else if (act === "cancel") {
-      this._home = this._newHome(state, info.today);
-    } else if (act === "more") {
-      return this._openDetailFromHome();
-    }
-    this._refreshHomeCard();
-  },
-
-  // HOMEの保存。日付・時刻は now から1回だけ作る。保存に失敗したら元に戻す
-  _homeSave() {
-    if (this._busy) return;
-    this._busy = true;
-    try {
-      const state = this._state();
-      if (!this._writable()) {
-        this._homeMsg = "いまは変更を保存できません。";
-        return this._refreshHomeCard();
-      }
-      const now = this._now();
-      const today = ConditionLogic._ymd(now);
-      const stale = this._homeStale(state, today);
-      if (stale) return this._homeReset(stale); // 昨日の下書き・編集元が変わった下書きは、保存しない
-      const d = this._home || this._homeDraft(state);
-      let r;
-      if (d.mode === "edit") {
-        const patch = { level: d.level };
-        if (ConditionLogic.memoEditableOnHome(d.source)) patch.comment = d.comment;
-        r = ConditionLogic.applyEdit(state, d.source.id, patch, d.source, now);
-      } else {
-        r = ConditionLogic.applyAdd(state, { date: today, time: ConditionLogic._hm(now), level: d.level, symptoms: [], comment: d.comment }, now);
-      }
-      if (!r.ok) {
-        if (r.code === "STALE_SOURCE" || r.code === "NOT_FOUND") this._home = null;
-        this._homeMsg = r.code === "NONE_WITH_SYMPTOMS" ? `${r.message}（症状は、体調・副作用の「詳しく」で外せます）` : r.message;
-        return this._refreshHomeCard();
-      }
-      if (!Storage.save(state)) {
-        ConditionLogic.revert(state, r.snapshot);
-        this._homeMsg = "保存できませんでした。何も変更していません。";
-        return this._refreshHomeCard();
-      }
-      this._homeMsg = d.mode === "edit" ? "更新しました。" : "記録しました。";
-      this._home = this._newHome(state, today);
-      this._refreshHomeCard();
-    } finally {
-      this._busy = false;
-    }
-  },
-
-  // 「詳しく記録」: 記録タブの体調記録セクションへ移動する入口。HOMEの下書きにも、既存の記録にも触れない。
+  // 「詳しく」: 記録タブの体調記録セクションへ移動する入口。既存の記録には触れない。
   // 記録タブでは「新しく記録する」を開く（既存の記録の編集は、履歴で本人が「編集」を選んだときだけ始まる）
   _openDetailFromHome() {
     if (!(this._view === "edit" && this._edit)) this._view = "new"; // 編集の途中なら、その編集を続ける（未保存の編集を失わない）
@@ -641,7 +424,7 @@ const ConditionUI = {
 
   // ============ 日付をまたいだとき ============
   // 復帰（visibility/pageshow/focus）と1分ごとに今日を確かめ、変わっていたらHOMEの「今日」を更新する。
-  // 入力中（HOMEの入力欄にフォーカスがある）は描き直さず、次の確認で更新する。保存の直前にも日付を確かめるので、昨日の下書きが今日の記録になることはない。
+  // 入力中（HOMEの入力欄にフォーカスがある）は描き直さず、次の確認で更新する。
 
   watchDate() {
     this._lastDate = this._today();
@@ -664,13 +447,9 @@ const ConditionUI = {
       const a = document.activeElement;
       if (a && home.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName)) return false; // 入力中。次の確認で更新する
       this._lastDate = today;
-      this._home = null;
-      this._homeMsg = "";
       UI.renderHome();
     } else {
-      this._lastDate = today;
-      this._home = null; // 他の画面は、次に開いたときに描かれる
-      this._homeMsg = "";
+      this._lastDate = today; // 他の画面は、次に開いたときに描かれる
     }
     return true;
   },

@@ -16,7 +16,7 @@ const AppUpdateUI = {
     for (const el of doc.querySelectorAll("input, textarea, select")) {
       if (this._changed(el)) return true;
     }
-    // 体調（HOME）の「まだ保存していません」
+    // 画面の「まだ保存していません」等の表示（.cond-unsaved。v36.6 で HOME の体調からは無くなり、肌の入力画面で使う）
     if (doc.querySelector(".cond-unsaved:not([hidden])")) return true;
     return this._hasDraft();
   },

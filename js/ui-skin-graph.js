@@ -398,11 +398,12 @@ const SkinGraphUI = {
   _options({ x, y, bands = [], tooltip, legendFilter }) {
     const color = "#5d5676";
     const grid = "rgba(80, 70, 120, 0.1)";
-    const axis = (a) => ({ type: "linear", grid: { color: grid }, ...a, ticks: { color, font: { size: 10 }, maxRotation: 0, ...(a.ticks || {}) } });
+    const axis = (a) => ({ type: "linear", grid: { color: grid }, ...a, ticks: { color, font: { size: 10 }, maxRotation: 0, ...(a.ticks || {}) }, ...(a.title ? { title: { color, ...a.title } } : {}) });
     return {
       responsive: true,
       maintainAspectRatio: false,
       animation: false,
+      clip: 8, // 端の点が半分に切れないように、描画範囲の外へ少しだけはみ出してよい
       interaction: { mode: "nearest", intersect: false },
       plugins: {
         legend: { position: "bottom", labels: { color, usePointStyle: true, boxWidth: 8, font: { size: 11 }, ...(legendFilter ? { filter: legendFilter } : {}) } },

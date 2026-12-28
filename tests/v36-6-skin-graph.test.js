@@ -536,3 +536,21 @@ for (const [how, action] of [["保存", "[data-skin-save]"], ["中止", "[data-s
     assert.equal(x.s.skinEntries[0].date, how === "保存" ? "2030-02-11" : "2030-02-10");
   });
 }
+
+test("グラフの軸の名前は、他のグラフが設定した全体の色（白）を引き継がないように色を指定する。端の点は切れないように少しだけはみ出せる", () => {
+  const g = setup().env.get("SkinGraphUI");
+  const o = g._options({ x: { title: { display: true, text: "水分" } }, y: { title: { display: true, text: "肌スコア" } } });
+  for (const a of [o.scales.x, o.scales.y]) assert.equal(a.title.color, a.ticks.color);
+  assert.equal(o.scales.x.title.text, "水分");
+  assert.equal(g._options({ x: {}, y: {} }).scales.x.title, undefined, "名前の無い軸には足さない");
+  assert.equal(o.clip, 8);
+});
+
+test("HOME の右の列は、たんぱく質 → プラセンタ → 肌の記録 → 月経 の順。左の列に肌の記録は置かない", () => {
+  const ui = read("js/ui.js");
+  const home = ui.slice(ui.indexOf('class="home-lower"'), ui.indexOf("  _skinHomeCardHtml() {"));
+  const [left, right] = home.split('<div class="home-col">').slice(1);
+  assert.doesNotMatch(left, /_skinHomeCardHtml/);
+  const at = ["card protein-card", "card placenta-card", "_skinHomeCardHtml()}", "card cycle-home-card"].map((k) => right.indexOf(k));
+  assert.ok(at.every((v, i) => v >= 0 && (i === 0 || v > at[i - 1])), String(at));
+});
