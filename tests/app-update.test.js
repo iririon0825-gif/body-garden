@@ -384,7 +384,7 @@ test("入力欄に現れない下書き（体組成・体調・月経・体重�
 });
 
 test("判定が参照する各画面の下書きの名前が、実装に存在する", () => {
-  const names = { "js/ui-composition.js": ["_draft"], "js/ui-condition.js": ["_new", "_edit", "_view"], "js/ui-skin.js": ["cond-unsaved"], "js/ui-cycle.js": ["_edit", "_view"], "js/ui-records.js": ["_editingDate"], "js/ui-protein-settings.js": ["_productForm", "_foodForm"], "js/ui-settings.js": ["_draft", "_buildDraft"] };
+  const names = { "js/ui-composition.js": ["_draft"], "js/ui-condition.js": ["_new", "_edit", "_view"], "js/ui-skin.js": ["hasDraft", "_draft", "_newDraft", "_editing"], "js/ui-cycle.js": ["_edit", "_view"], "js/ui-records.js": ["_editingDate"], "js/ui-protein-settings.js": ["_productForm", "_foodForm"], "js/ui-settings.js": ["_draft", "_buildDraft"] };
   for (const [f, list] of Object.entries(names)) for (const n of list) assert.ok(read(f).includes(n), `${f}: ${n}`);
 });
 

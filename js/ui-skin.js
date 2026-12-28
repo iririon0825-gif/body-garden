@@ -10,7 +10,7 @@
 
 const SkinUI = {
   _view: "input", // "input" | "list" | "detail" | "graph" | "paste"（まとめて貼り付ける。v36.5.1）
-  _editing: null, // 修正中の記録 { source }
+  _editing: null, // 修正中の記録 { source, original: 開いたときの入力内容 }
   _draft: null, // 入力途中の内容（記録する／一覧を行き来しても消えないように）
   _ovOpen: false, // 周期Day・フェーズを直す欄の開閉
   _query: "",
@@ -213,6 +213,16 @@ const SkinUI = {
     this._draft = !this._editing && this._isEmptyDraft(raw) ? null : raw;
   },
 
+  // 更新（再読み込み）で失われる肌の入力があるか。ui-update.js の判定から呼ぶ。画面を移っていても下書きを見る。
+  // 新しい記録: 値・メモ・手直しのどれかがあるとき（日付だけの下書きは、もともと引き継がないので数えない）
+  // 直している途中: 開いたときの内容から、日付を含めてどこかが変わっているとき（置いてある新しい下書きも見る）
+  hasDraft() {
+    const now = this._view === "input" && document.getElementById("skin-date") ? this._readRaw() : this._draft;
+    if (!this._editing) return !!now && !this._isEmptyDraft(now);
+    if (this._newDraft && !this._isEmptyDraft(this._newDraft)) return true;
+    return !!now && JSON.stringify(now) !== JSON.stringify(this._editing.original);
+  },
+
   // 今日でない日付のまま残っているときの知らせ（入力途中の日付は勝手に変えない）
   staleDateText(d) {
     if (this._editing || !this._noteDate || d.date !== this._noteDate || d.date === this._today()) return "";
@@ -312,7 +322,7 @@ const SkinUI = {
         <div class="skin-grid skin-grid-1">
           <label class="form-field"><span>日付</span><input type="date" id="skin-date" data-skin-value value="${escapeHtml(d.date)}" max="${today}" /></label>
         </div>
-        <p class="cond-unsaved" id="skin-stale" role="status"${stale ? "" : " hidden"}>${escapeHtml(stale)}</p>
+        <p class="skin-note" id="skin-stale" role="status"${stale ? "" : " hidden"}>${escapeHtml(stale)}</p>
         ${groups}
         <div class="skin-cycle"><span id="skin-cycle-text" role="status">${escapeHtml(this.cycleText(state, d))}</span><button type="button" class="btn-text" data-skin-ov-toggle>直す</button></div>
         <details class="bowel-details"><summary>周期の状況</summary><p class="cond-note" id="skin-context">${escapeHtml(this.contextText(state, d.date))}</p></details>
@@ -323,7 +333,7 @@ const SkinUI = {
         </div>
         <label class="form-field skin-memo"><span>メモ（任意）</span><textarea class="cond-textarea" id="skin-memo" rows="2" maxlength="${SKIN_MEMO_MAX}" data-skin-value>
 ${escapeHtml(d.memo)}</textarea></label>
-        <p class="cond-unsaved" id="skin-sameday" role="status">${escapeHtml(this.sameDayText(state, d.date, exceptId))}</p>
+        <p class="skin-note" id="skin-sameday" role="status">${escapeHtml(this.sameDayText(state, d.date, exceptId))}</p>
         <p class="form-error" id="skin-error" role="alert" hidden></p>
         <div class="cond-actions">
           <button type="button" class="btn-primary" id="skin-save" data-skin-save${off}>${editing ? "この内容に直す" : "保存"}</button>
@@ -589,6 +599,7 @@ ${escapeHtml(d.memo)}</textarea></label>
       this._view = "input";
       this._msg = "";
       this.renderScreen(state);
+      this._editing.original = this._readRaw(); // 画面に出た内容を基準にする（変えていなければ「入力中」にしない）
       this._scrollTo(0);
     });
     click("[data-skin-del]", (b) => this._confirmDelete(state, { id: b.dataset.skinId, created: b.dataset.created }));

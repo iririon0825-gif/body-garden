@@ -111,11 +111,39 @@ const ConditionUI = {
   _detailNew(now) {
     return { mode: "add", source: null, date: ConditionLogic._ymd(now), time: ConditionLogic._hm(now), dateAuto: true, timeAuto: true, level: null, symptoms: [], comment: "" };
   },
+  // 本人が何か入れた下書きか（日付・時刻だけの状態は含めない）
+  _hasNewInput(d) {
+    return d.level !== null || d.symptoms.length > 0 || !!d.comment;
+  },
   // 本人が触っていない日付・時刻は、描くとき・保存するときの now に合わせる（開いたときの時刻で固まらない）
+  // 入力があるまま日付が変わったら、知らせを出し、次の1回は保存しない（画面の日付と保存日が食い違わないように）
   _refreshAuto(d, now) {
     if (d.mode !== "add") return;
-    if (d.dateAuto) d.date = ConditionLogic._ymd(now);
+    if (d.dateAuto && d.date !== ConditionLogic._ymd(now)) {
+      if (this._hasNewInput(d)) d.dayChanged = d.dayHold = true;
+      d.date = ConditionLogic._ymd(now);
+    }
     if (d.timeAuto) d.time = d.date === ConditionLogic._ymd(now) ? ConditionLogic._hm(now) : "";
+  },
+  _dayNoteText(d) {
+    return d.dayChanged ? `日付が変わったので、日付を ${this._md(d.date)} にしました。確認して「追加する」を押してください。前の日の分にするときは、日付を選び直してください。` : "";
+  },
+  // 開いたままの入力欄にも日付の変化を反映する（描き直さないので、入力途中の内容とカーソルはそのまま）
+  _syncDay() {
+    const d = this._new;
+    const input = document.getElementById("cond-date");
+    if (this._view !== "new" || !d || !input) return;
+    const before = d.date;
+    this._refreshAuto(d, this._now());
+    if (d.date === before) return;
+    input.value = input.max = d.date;
+    const time = document.getElementById("cond-time");
+    if (time) time.value = d.time;
+    const note = document.getElementById("cond-day-note");
+    if (note) {
+      note.textContent = this._dayNoteText(d);
+      note.hidden = !note.textContent;
+    }
   },
   _detailFromEntry(e) {
     return {
@@ -244,6 +272,7 @@ const ConditionUI = {
         <div class="cond-symptoms">${symptoms}${unknownBoxes}${unknownKept.length ? `<p class="cond-note">この版にない症状の記録が残っています（チェックを外すと消えます）。</p>` : ""}</div>
         <label class="form-field cond-memo-field"><span>メモ</span><textarea id="cond-comment" class="cond-textarea" maxlength="${ConditionLogic.COMMENT_MAX}" rows="3" placeholder="メモを入力...">${escapeHtml(d.comment)}</textarea></label>
         ${!writable ? `<p class="cond-note">いまは変更を保存できません（画面上部の案内を確認してください）。</p>` : ""}
+        ${editing ? "" : `<p class="cond-msg" id="cond-day-note" role="status"${d.dayChanged ? "" : " hidden"}>${escapeHtml(this._dayNoteText(d))}</p>`}
         <div class="cond-actions">
           <button type="button" class="btn-primary" id="cond-save-btn" ${writable ? "" : "disabled"}>${editing ? "更新する" : "追加する"}</button>
           ${editing ? `<button type="button" class="btn-text" id="cond-cancel-btn">やめる</button>` : ""}
@@ -295,6 +324,7 @@ const ConditionUI = {
       on("cond-date", "change", (e) => {
         d.date = e.target.value;
         d.dateAuto = false;
+        d.dayChanged = d.dayHold = false; // 本人が日付を選んだ
         // 自動で入れた現在時刻は、今日以外の日付では外す（過去日に今の時刻を付けない）
         if (d.timeAuto) d.time = d.date === this._today() ? ConditionLogic._hm(this._now()) : "";
         this._detailMsg = "";
@@ -361,6 +391,11 @@ const ConditionUI = {
       if (!d) return this.renderDetail(state); // 編集元が変わって履歴に戻っていた
       const now = this._now();
       this._refreshAuto(d, now); // 日付・時刻は、保存の瞬間の now から作る
+      if (d.dayHold) {
+        d.dayHold = false; // 知らせた日付を本人が見てから、次の1回で保存する
+        this._detailMsg = "";
+        return this.renderDetail(state);
+      }
       const fields = { date: d.date, time: d.time, level: d.level, symptoms: d.symptoms, comment: d.comment };
       const r = d.mode === "edit" ? ConditionLogic.applyEdit(state, d.source.id, fields, d.source, now) : ConditionLogic.applyAdd(state, fields, now);
       if (!r.ok) {
@@ -439,6 +474,7 @@ const ConditionUI = {
 
   checkDateChange() {
     if (typeof SkinUI !== "undefined") SkinUI.checkDate(); // v36.6: 肌の入力欄が前日の日付のままにならないように
+    this._syncDay(); // 体調の入力欄も同じ
     const today = this._today();
     if (today === this._lastDate) return false;
     const home = document.querySelector('[data-screen="home"]');

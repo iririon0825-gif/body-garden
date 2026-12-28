@@ -293,6 +293,8 @@ test("記録タブ（新しく記録する）: 日付・時刻は、開いたと
   setNow(D(15, 21, 0)); // 翌日の夜に、また記録タブを開いて保存する
   ui._new.level = "mild";
   ui._detailSave(s);
+  assert.equal(s.conditionEntries.length, 0, "入力があるまま日付が変わったら、1回目は保存しない");
+  ui._detailSave(s);
   assert.equal(s.conditionEntries.length, 1);
   assert.equal(s.conditionEntries[0].date, "2026-10-15");
   assert.equal(s.conditionEntries[0].time, "21:00");
@@ -388,4 +390,72 @@ test("記録タブの保存: 保存失敗は元に戻し「何も変更してい
   assert.equal(ui._view, "history");
   assert.equal(ui._edit, null);
   assert.equal(s.conditionEntries[0].comment, "a");
+});
+
+test("日付またぎ: 昨日入れた下書きは、1回目の保存では記録せず知らせる。入力は残り、2回目で今日の日付の記録になる", () => {
+  const { ui, s, t, saves, setNow } = setup(D(14, 23, 59));
+  ui._view = "new";
+  ui._detailDraft(s);
+  Object.assign(ui._new, { level: "mild", symptoms: ["nausea"], comment: "架空のメモ" });
+  setNow(D(15, 0, 1));
+  ui._detailSave(s);
+  assert.equal(s.conditionEntries.length, 0);
+  assert.equal(saves.n, 0, "保存領域にも書かない");
+  assert.equal(ui._new.date, "2026-10-15");
+  assert.deepEqual([ui._new.level, Array.from(ui._new.symptoms), ui._new.comment], ["mild", ["nausea"], "架空のメモ"]);
+  assert.match(t.detailHtml, /id="cond-day-note" role="status">日付が変わったので、日付を 10\/15 にしました。/);
+  assert.match(t.detailHtml, /id="cond-date" value="2026-10-15"/);
+  ui._detailSave(s);
+  assert.equal(s.conditionEntries.length, 1);
+  assert.equal(s.conditionEntries[0].date, "2026-10-15");
+  assert.equal(s.conditionEntries[0].comment, "架空のメモ");
+});
+
+test("日付またぎ: 日付が同じ日や、何も入れていない下書きは、1回で保存する。本人が日付を選び直したら、そのまま保存する", () => {
+  const { ui, s, t, setNow } = setup(D(14, 23, 0));
+  ui._view = "new";
+  ui._detailDraft(s);
+  ui._new.level = "mild";
+  setNow(D(14, 23, 59));
+  ui._detailSave(s);
+  assert.equal(s.conditionEntries.length, 1, "同じ日は確認を増やさない");
+  ui._view = "new";
+  ui.renderDetail(s); // 空の下書きを開いたまま日付が変わる
+  setNow(D(15, 0, 1));
+  ui.renderDetail(s);
+  assert.match(t.detailHtml, /id="cond-day-note" role="status" hidden>/);
+  ui._new.level = "none";
+  ui._detailSave(s);
+  assert.equal(s.conditionEntries.length, 2);
+  assert.equal(s.conditionEntries[1].date, "2026-10-15");
+  // 入力があって日付が変わったあと、本人が前の日を選び直した
+  ui._view = "new";
+  ui.renderDetail(s);
+  ui._new.level = "mild";
+  setNow(D(16, 0, 1));
+  ui.renderDetail(s);
+  t.h["cond-date"]({ target: { value: "2026-10-15" } });
+  ui._detailSave(s);
+  assert.equal(s.conditionEntries.length, 3);
+  assert.equal(s.conditionEntries[2].date, "2026-10-15");
+});
+
+test("日付またぎ: 開いたままの入力欄は、描き直さずに日付・時刻と知らせだけを更新する（毎分の日付確認から）", () => {
+  const { env, ui, s, t, setNow } = setup(D(14, 23, 59));
+  ui._view = "new";
+  ui._detailDraft(s);
+  Object.assign(ui._new, { level: "mild", comment: "書きかけ" });
+  const els = { "cond-date": { value: "2026-10-14" }, "cond-time": { value: "23:59" }, "cond-day-note": { textContent: "", hidden: true } };
+  env.get("document").getElementById = (id) => els[id] || null;
+  t.detailHtml = "そのまま";
+  ui._lastDate = "2026-10-14";
+  setNow(D(15, 0, 1));
+  ui.checkDateChange();
+  assert.equal(t.detailHtml, "そのまま", "描き直さない（入力途中の欄とカーソルを保つ）");
+  assert.equal(els["cond-date"].value, "2026-10-15");
+  assert.equal(els["cond-time"].value, "00:01");
+  assert.equal(els["cond-day-note"].hidden, false);
+  assert.match(els["cond-day-note"].textContent, /日付を 10\/15 にしました/);
+  assert.equal(ui._new.dayHold, true);
+  assert.equal(ui._new.comment, "書きかけ");
 });

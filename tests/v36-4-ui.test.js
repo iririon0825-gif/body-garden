@@ -643,3 +643,104 @@ test("schema 10 の案内: 設定画面に、短い主表示と ⓘ の詳細。
   // 静的な説明だけ: JS・保存キーを足さない
   assert.doesNotMatch(read("js/ui-update.js"), /schema-note|schema10Seen/);
 });
+
+// ---------- 更新の前の「入力中」判定（v36.6） ----------
+
+function guard(x) {
+  for (const f of ["update-logic.js", "ui-update.js"]) vm.runInContext(read("js/" + f), x.env.ctx, { filename: f });
+  const UI = x.env.get("AppUpdateUI");
+  const doc = {
+    getElementById: () => null,
+    activeElement: null,
+    querySelector: () => null,
+    querySelectorAll: () =>
+      x.screen
+        .all()
+        .filter((el) => ["input", "textarea", "select"].includes(el.tag) && el.attrs.type !== "file" && "data-skin-value" in el.attrs)
+        .map((el) => ({ tagName: el.tag.toUpperCase(), type: el.attrs.type || "text", value: el.value, defaultValue: el.attrs.value || "", options: [], multiple: false, hasAttribute: (n) => n in el.attrs })),
+  };
+  return { dirty: () => UI.hasUnsavedInput(doc), doc };
+}
+const go = (x, view) => x.press(`[data-skin-tab="${view}"]`);
+
+test("更新の判定: 開いただけ・日付だけの変更は「入力中」にしない。値・メモ・手直しは、一覧やほかの画面へ移っても「入力中」", () => {
+  const x = setup({ cycles: regular(), skins: [skin()] });
+  const g = guard(x);
+  x.show("input");
+  assert.equal(g.dirty(), false);
+  x.set("skin-date", "2030-01-11");
+  assert.equal(g.dirty(), false, "日付だけの下書きは引き継がないので数えない");
+  for (const [id, v] of [["skin-v-total", "70"], ["skin-memo", "架空"], ["skin-ov-day", "5"], ["skin-ov-phase", "follicular"]]) {
+    const y = setup({ cycles: regular(), skins: [skin()] });
+    const gy = guard(y);
+    y.show("input");
+    y.set(id, v);
+    assert.equal(gy.dirty(), true, id);
+    go(y, "list");
+    assert.equal(gy.dirty(), true, id + "（一覧）");
+    y.ui.leave();
+    assert.equal(gy.dirty(), true, id + "（ほかの画面）");
+  }
+  go(x, "list");
+  assert.equal(g.dirty(), false);
+});
+
+test("更新の判定: 「直す」は、開いたままなら「入力中」にしない。値や日付を変えたら「入力中」。置いてある新しい下書きも数える", () => {
+  const x = setup({ cycles: regular(), skins: [skin()] });
+  const g = guard(x);
+  const edit = () => {
+    x.show("list");
+    x.row(1).click();
+    x.press("[data-skin-edit]");
+  };
+  edit();
+  assert.equal(g.dirty(), false);
+  x.set("skin-date", "2030-02-11");
+  assert.equal(g.dirty(), true, "直すときの日付の変更は、記録の変更");
+  x.set("skin-date", "2030-02-10");
+  assert.equal(g.dirty(), false, "元に戻せば、失うものは無い");
+  x.set("skin-v-total", "80");
+  go(x, "list");
+  assert.equal(g.dirty(), true);
+  const y = setup({ cycles: regular(), skins: [skin()] });
+  const gy = guard(y);
+  y.show("input");
+  y.set("skin-v-total", "55");
+  go(y, "list");
+  y.row(1).click();
+  y.press("[data-skin-edit]");
+  assert.equal(gy.dirty(), true, "置いてある新しい下書き");
+});
+
+test("更新の判定: 確認で「やめる」を選ぶと、再読み込みせず、入力した内容も保存済みの記録もそのまま", async () => {
+  const x = setup({ cycles: regular(), skins: [skin()] });
+  const g = guard(x);
+  x.show("input");
+  x.set("skin-v-total", "70");
+  go(x, "list");
+  const before = x.env.ls.map.get(x.env.STORAGE_KEY);
+  let reloads = 0;
+  const L = x.env.get("UpdateLogic");
+  const c = L.createController({
+    current: "1.0.0",
+    pageVersion: "1.0.0",
+    fetchText: async () => '<meta name="app-version" content="1.0.1" />',
+    isOnline: () => true,
+    now: () => 1000,
+    getRegistration: async () => null,
+    reload: () => reloads++,
+    session: { getItem: () => null, setItem() {}, removeItem() {} },
+    isEditing: g.dirty,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    onChange: () => {},
+  });
+  await c.apply();
+  assert.equal(c.view().phase, "confirm");
+  c.cancelConfirm();
+  assert.equal(c.view().phase, null);
+  assert.equal(reloads, 0);
+  go(x, "input");
+  assert.equal(x.val("skin-v-total"), "70");
+  assert.equal(x.env.ls.map.get(x.env.STORAGE_KEY), before);
+});

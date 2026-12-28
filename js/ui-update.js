@@ -14,9 +14,11 @@ const AppUpdateUI = {
     const active = doc.activeElement;
     if (active && this._isTextEntry(active)) return true;
     for (const el of doc.querySelectorAll("input, textarea, select")) {
+      // 肌の入力欄は、下書きとして SkinUI.hasDraft が判定する（日付だけの変更は数えない）
+      if (typeof SkinUI !== "undefined" && el.hasAttribute && el.hasAttribute("data-skin-value")) continue;
       if (this._changed(el)) return true;
     }
-    // 画面の「まだ保存していません」等の表示（.cond-unsaved。v36.6 で HOME の体調からは無くなり、肌の入力画面で使う）
+    // 画面の「まだ保存していません」の表示（.cond-unsaved。お知らせの文には、この名前を使わない）
     if (doc.querySelector(".cond-unsaved:not([hidden])")) return true;
     return this._hasDraft();
   },
@@ -43,6 +45,7 @@ const AppUpdateUI = {
 
   // 入力欄の値に現れない、画面ごとの下書き
   _hasDraft() {
+    if (typeof SkinUI !== "undefined" && SkinUI.hasDraft()) return true;
     if (typeof CompositionUI !== "undefined" && CompositionUI._draft && (CompositionUI._draft.text || CompositionUI._draft.parsed)) return true;
     if (typeof ConditionUI !== "undefined") {
       const n = ConditionUI._new;
