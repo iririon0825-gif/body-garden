@@ -98,7 +98,7 @@ function setup({ skins = [], cycles = [], now = NOW } = {}) {
      };`,
     env.ctx
   );
-  for (const f of ["ui-skin.js"]) vm.runInContext(read("js/" + f), env.ctx, { filename: f });
+  for (const f of ["ui-skin-graph.js", "ui-skin.js"]) vm.runInContext(read("js/" + f), env.ctx, { filename: f });
   const ui = env.get("SkinUI");
   env.get("UI").state = s;
   const t = env.get("__t");

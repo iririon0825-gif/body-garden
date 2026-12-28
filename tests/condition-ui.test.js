@@ -158,7 +158,7 @@ test("HOME: メモに改行がある記録を直すときは、メモは変え�
   ui._homeAct("edit");
   const html = card(ui, s);
   assert.doesNotMatch(html, /id="cond-home-memo"/);
-  assert.match(html, /詳しく記録」で編集できます/);
+  assert.match(html, /「詳しく」から編集できます/);
   ui._homeChoose("none");
   ui._homeSave();
   assert.equal(s.conditionEntries[0].level, "none");

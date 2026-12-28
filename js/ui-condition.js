@@ -167,7 +167,7 @@ const ConditionUI = {
       const c = latest && latest.comment ? latest.comment : "";
       memo = c ? `<p class="cond-memo-view">${escapeHtml(c)}</p>` : "";
     } else if (!memoEditable) {
-      memo = `<p class="cond-memo-view">${escapeHtml(d.source.comment)}</p><p class="cond-note">メモは「詳しく記録」で編集できます（ここでは段階だけ更新します）。</p>`;
+      memo = `<p class="cond-memo-view">${escapeHtml(d.source.comment)}</p><p class="cond-note">メモは、体調・副作用の「詳しく」から編集できます（ここでは段階だけ更新します）。</p>`;
     } else {
       memo = `<input type="text" class="cond-memo" id="cond-home-memo" maxlength="${ConditionLogic.COMMENT_MAX}" placeholder="メモを入力..." value="${escapeHtml(d.comment)}" aria-label="メモ" />`;
     }
@@ -185,7 +185,7 @@ const ConditionUI = {
     return `
       <div class="cond-head">
         <p class="card-title" role="heading" aria-level="2">${UI.lineIcon("condition")}今日の体調・副作用</p>
-        <button type="button" class="cond-more" data-cond-act="more">詳しく記録 <span aria-hidden="true">›</span></button>
+        <button type="button" class="cond-more" data-cond-act="more" aria-label="体調・副作用を詳しく">詳しく <span aria-hidden="true">›</span></button>
       </div>
       <div class="cond-home">
         ${status}
@@ -291,7 +291,7 @@ const ConditionUI = {
       }
       if (!r.ok) {
         if (r.code === "STALE_SOURCE" || r.code === "NOT_FOUND") this._home = null;
-        this._homeMsg = r.code === "NONE_WITH_SYMPTOMS" ? `${r.message}（症状は「詳しく記録」で外せます）` : r.message;
+        this._homeMsg = r.code === "NONE_WITH_SYMPTOMS" ? `${r.message}（症状は、体調・副作用の「詳しく」で外せます）` : r.message;
         return this._refreshHomeCard();
       }
       if (!Storage.save(state)) {
@@ -655,6 +655,7 @@ const ConditionUI = {
   },
 
   checkDateChange() {
+    if (typeof SkinUI !== "undefined") SkinUI.checkDate(); // v36.6: 肌の入力欄が前日の日付のままにならないように
     const today = this._today();
     if (today === this._lastDate) return false;
     const home = document.querySelector('[data-screen="home"]');

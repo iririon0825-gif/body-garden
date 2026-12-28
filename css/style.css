@@ -2564,6 +2564,42 @@ html:has([data-screen="skin"]:not([hidden])) body {
 .skin-vals span { padding: 3px 6px; border-radius: 8px; background: rgba(222, 214, 238, 0.45); overflow-wrap: anywhere; }
 .skin-detail .cond-actions button { min-height: 44px; }
 
+/* ============ v36.6: 肌の画面の再構成・グラフ・HOME の肌の入口 ============ */
+.home-lower .skin-home-card { --acc: #b0567a; color: var(--hp-text, #2e2468); min-width: 0; }
+.skin-home-card .cycle-home-btn { min-height: 44px; }
+@media (min-width: 700px) {
+  [data-screen="home"][data-bg="magic"] .skin-home-card {
+    background: linear-gradient(135deg, rgba(253, 248, 249, 0.93), rgba(242, 232, 245, 0.89));
+    border-color: rgba(255, 255, 255, 0.8);
+    color: #2e2468;
+  }
+  [data-screen="home"][data-bg="magic"] .skin-home-card .card-title { color: #2e2468; }
+}
+.skin-card .cond-actions button, .skin-detail-card .cond-actions button, .skin-graph-card .btn-secondary, .skin-wide { min-height: 44px; }
+.skin-wide { display: block; width: 100%; margin: 0 0 8px; }
+.skin-sub-back { display: block; min-height: 44px; margin: 0 0 4px; text-align: left; }
+.skin-hero { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 8px; }
+.skin-hero > div, .skin-stats > div { min-width: 0; padding: 6px 10px; border-radius: var(--radius-md); background: rgba(222, 214, 238, 0.45); }
+.skin-hero small, .skin-stats small { display: block; font-size: 0.7rem; color: var(--text-lo); }
+.skin-hero b { display: block; font-size: 1.7rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--tab-ink); line-height: 1.2; }
+.skin-stats { display: flex; gap: 8px; margin: 0 0 8px; }
+.skin-stats > div { flex: 1; }
+.skin-stats b { display: block; font-size: 1.05rem; font-variant-numeric: tabular-nums; color: var(--tab-ink); }
+.skin-group-title { margin: 4px 0; font-size: 0.75rem; font-weight: 600; color: var(--text-lo); }
+.skin-detail-card .cond-actions { margin-bottom: 8px; }
+.skin-seg { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
+.skin-seg .cond-tab { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 4px 8px; font-size: 0.75rem; }
+.skin-chart { position: relative; height: 240px; margin: 0 0 8px; min-width: 0; }
+.skin-chart canvas { max-width: 100%; }
+.skin-chart.is-failed { height: auto; }
+.skin-more > summary { min-height: 44px; display: flex; align-items: center; }
+.skin-table { width: 100%; border-collapse: collapse; margin: 0 0 8px; font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+.skin-table th, .skin-table td { padding: 4px 2px; border-bottom: 1px solid rgba(120, 100, 170, 0.18); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.skin-table th { font-weight: 600; color: var(--text-lo); }
+.skin-table td small { display: block; font-size: 0.64rem; color: var(--text-lo); }
+.skin-grid-1 { grid-template-columns: minmax(0, 1fr); }
+[data-screen="skin"] .cond-tabs .cond-tab, .skin-shot .btn-secondary { min-height: 44px; }
+
 /* ============ 過去データの移行（v36.5。設定画面の「過去の記録を取り込む」）============
    幅 375px・390px で横にはみ出さない（長い文は折り返し、並びは wrap する）。既存のカード・ボタンの見た目を使い回す */
 .import-card { min-width: 0; overflow-wrap: anywhere; }

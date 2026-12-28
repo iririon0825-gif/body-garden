@@ -364,14 +364,16 @@ const UI = {
           </section>
 
           ${this._goalStatusCardHtml()}
+
+          ${this._skinHomeCardHtml()}
         </div>
 
         <div class="home-col">
           <section class="card protein-card">
             ${ProteinHomeUI.cardInnerHtml(this.state)}
           </section>
-          ${typeof CycleHomeUI !== "undefined" ? `<section class="card cycle-home-card">${CycleHomeUI.cardInnerHtml(this.state)}</section>` : ""}
           ${typeof PlacentaUI !== "undefined" ? `<section class="card placenta-card">${PlacentaUI.cardInnerHtml(this.state)}</section>` : ""}
+          ${typeof CycleHomeUI !== "undefined" ? `<section class="card cycle-home-card">${CycleHomeUI.cardInnerHtml(this.state)}</section>` : ""}
         </div>
       </div>
     `;
@@ -384,8 +386,23 @@ const UI = {
     if (typeof InjectionDoneUI !== "undefined") InjectionDoneUI.bindCard(this.state);
     if (typeof ConditionUI !== "undefined") ConditionUI.bindHomeCard();
     if (typeof PlacentaUI !== "undefined") PlacentaUI.bindCard(this.state);
+    this._bindSkinHomeCard(el);
     if (typeof CycleHomeUI !== "undefined") CycleHomeUI.bindCard(this.state);
     if (typeof HomeNotice !== "undefined") HomeNotice.update(); // v35.4: 異常があるときだけ、最上部に知らせを足す
+  },
+
+  // v36.6: HOME の肌の記録の入口（値は出さない。記録タブのカードと同じ入口を使う）
+  _skinHomeCardHtml() {
+    if (typeof SkinUI === "undefined") return "";
+    return `<section class="card skin-home-card">
+            <p class="card-title">${this.lineIcon("trend")}肌の記録</p>
+            <button type="button" class="cycle-home-btn" data-home-skin${Storage.readOnly ? " disabled" : ""}>記録する</button>
+          </section>`;
+  },
+
+  _bindSkinHomeCard(el) {
+    if (typeof SkinUI === "undefined" || !el.querySelectorAll) return;
+    el.querySelectorAll("[data-home-skin]").forEach((b) => b.addEventListener("click", () => SkinUI.open("input")));
   },
 
   // 体重グラフの表示期間切替。状態はメモリ上のみ（保存データには書かない）

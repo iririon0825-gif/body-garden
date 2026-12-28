@@ -1,7 +1,7 @@
-// Body Garden — 肌の記録（記録タブのカードと、肌の画面。v36.4）
+// Body Garden — 肌の記録（記録タブのカードと、肌の画面。v36.4、詳細とグラフの入口は v36.6）
 // 検証・保存・周期の区分は skin-logic.js。ここは画面と操作の流れだけを担当する。
 //
-// - 下のメニューは増やさない。記録タブの「肌の記録」カードから、肌の画面（「記録する」「一覧」）を開く
+// - 下のメニューは増やさない。記録タブの「肌の記録」カードから、肌の画面（「記録する」「一覧」「グラフ」）を開く
 // - スクショは、見ながら入力するための一時表示だけ。localStorage・IndexedDB・Cache・Service Worker のどこにも入れない
 //   （Blob URL は、差し替え・保存・画面を離れたときに必ず revoke する）
 // - 周期Day・フェーズは保存値ではなく、表示のたびに計算する（SkinLogic）。手で直した値だけが記録に残る
@@ -9,13 +9,17 @@
 // - 表示する文字列はすべて escapeHtml を通す
 
 const SkinUI = {
-  _view: "input", // "input" | "list" | "paste"（まとめて貼り付ける。v36.5.1）
+  _view: "input", // "input" | "list" | "detail" | "graph" | "paste"（まとめて貼り付ける。v36.5.1）
   _editing: null, // 修正中の記録 { source }
   _draft: null, // 入力途中の内容（記録する／一覧を行き来しても消えないように）
   _ovOpen: false, // 周期Day・フェーズを直す欄の開閉
   _query: "",
   _sort: "new",
-  _open: new Set(), // 一覧で開いている行（"id|createdAt"）
+  _detail: null, // 詳細で開いている記録 { id, created }
+  _newDraft: null, // 「直す」の間だけ別に置く、新しい記録の入力途中
+  _listScroll: 0,
+  _autoDate: null, // アプリが自動で入れた日付
+  _noteDate: null, // 「日付が ○/○ のままです」の対象の日付
   _msg: "",
   _imageUrl: null, // 一時表示中のスクショ（Blob URL）
   _pasteHandler: null,
@@ -53,36 +57,58 @@ const SkinUI = {
   },
 
   cardHtml(state) {
-    // 一覧ボタンと「まだ記録がありません」は全件で決める。最新の表示だけ、未来日を除く（分析に含めない）
+    // 一覧ボタンと「まだ記録がありません」は全件で決める。最新の表示とグラフの入口は、未来日を除く（分析に含めない）
+    const now = this._now();
     const total = SkinLogic.entries(state).length;
     const last = SkinLogic.latest(state, this._now());
+    const { prev } = SkinGraphLogic.latestPair(state, now);
     const writable = !Storage.readOnly;
-    const summary = last
-      ? `<p class="skin-latest"><span>最新：${escapeHtml(last.date)}</span><span>${typeof last.total !== "number" ? "肌スコア —" : `肌スコア ${escapeHtml(last.total)}`}・${typeof last.skinAge !== "number" ? "肌年齢 —" : `肌年齢 ${escapeHtml(last.skinAge)}`}</span></p>`
-      : total
-        ? `<p class="cond-note">分析に含める記録はまだありません（未来の日付の記録のみ）。</p>`
-        : `<p class="cond-note">まだ記録がありません。</p>`;
+    let summary;
+    if (last) {
+      const r = SkinLogic.resolve(state, last, now);
+      const cycle = r.day === null ? "" : `・Day ${r.day}・${r.phaseLabel}`;
+      const hero = (key, label, unit) => {
+        const d = SkinGraphLogic.diff(last, prev, key);
+        const diff = d === null ? "" : `<small>前回より ${SkinGraphLogic.signed(d)}${unit}</small>`;
+        const value = typeof last[key] !== "number" ? "—" : escapeHtml(last[key]);
+        return `<div><small>${label}</small><b>${value}${typeof last[key] === "number" ? unit : ""}</b>${diff}</div>`;
+      };
+      const compared = prev && (SkinGraphLogic.diff(last, prev, "total") !== null || SkinGraphLogic.diff(last, prev, "skinAge") !== null) ? `<p class="cond-note">前回は ${escapeHtml(prev.date)} の記録です。</p>` : "";
+      summary = `<p class="skin-latest"><span>最新：${escapeHtml(last.date)}${escapeHtml(cycle)}</span></p>
+        <div class="skin-hero">${hero("total", "肌スコア", "")}${hero("skinAge", "肌年齢", "歳")}</div>${compared}`;
+    } else {
+      summary = total ? `<p class="cond-note">分析に含める記録はまだありません（未来の日付の記録のみ）。</p>` : `<p class="cond-note">まだ記録がありません。</p>`;
+    }
     return `<section class="card skin-card">
         <p class="card-title">肌の記録</p>
         ${summary}
         <div class="cond-actions">
           <button type="button" class="btn-primary" data-skin-open="input"${writable ? "" : " disabled"}>記録する</button>
           ${total ? `<button type="button" class="btn-text" data-skin-open="list">一覧を見る</button>` : ""}
+          ${last ? `<button type="button" class="btn-text" data-skin-open="graph">グラフ</button>` : ""}
         </div>
         ${writable ? "" : `<p class="cond-note">いまは変更を保存できません（画面上部の案内を確認してください）。</p>`}
       </section>`;
   },
 
   open(view) {
-    this._view = view === "list" ? "list" : view === "paste" && !this._editing && !Storage.readOnly ? "paste" : "input"; // "list" と "paste" 以外は、すべて "input"
+    this._view = view === "list" || view === "graph" ? view : view === "paste" && !this._editing && !Storage.readOnly ? "paste" : "input"; // それ以外は、すべて "input"
     this._msg = "";
-    // カードから開くときは、前回の「直す」途中の状態を引き継がない（一覧の行から開く編集は別の経路）
+    if (this._view === "graph") SkinGraphUI.sub = "trend";
+    // カードから開くときは、前回の「直す」途中の状態を引き継がない（詳細から開く編集は別の経路）
     if (this._editing) {
       this._editing = null;
-      this._draft = null;
-      this._ovOpen = false;
+      this._endEdit();
     }
     UI.switchScreen("skin");
+    this._scrollTo(0); // HOME の下の方から開いても、画面の先頭（肌スコア欄のある側）から
+  },
+
+  // 「直す」を終えたら、置いておいた新しい記録の入力途中に戻す
+  _endEdit() {
+    this._draft = this._newDraft;
+    this._newDraft = null;
+    this._ovOpen = false;
   },
 
   // ============ 肌の画面 ============
@@ -92,6 +118,7 @@ const SkinUI = {
     if (!el) return;
     this._releaseImage();
     this._unbindPaste();
+    SkinGraphUI.destroy();
     try {
       el.innerHTML = this.screenHtml(state);
     } catch (e) {
@@ -106,18 +133,25 @@ const SkinUI = {
   leave() {
     this._releaseImage();
     this._unbindPaste();
+    SkinGraphUI.destroy();
     this._saveDraft();
     this._msg = "";
   },
 
   screenHtml(state) {
+    if (this._view === "detail") {
+      const e = this._detail && this._byRef(state, this._detail);
+      if (e) return this.detailHtml(state, e);
+      this._view = "list"; // 開いていた記録が無くなった
+    }
     // まとめて貼り付ける（paste）は「記録する」の中の画面なので、「記録する」のタブを選んだ状態にする
     const on = (view) => (view === "input" ? this._view === "input" || this._view === "paste" : this._view === view);
     const tab = (view, label) => `<button type="button" class="cond-tab${on(view) ? " is-active" : ""}" data-skin-tab="${view}" aria-pressed="${on(view)}">${label}</button>`;
-    const body = this._view === "list" ? this.listHtml(state) : this._view === "paste" ? this.pasteHtml(state) : this.inputHtml(state);
+    const graphTab = this._view === "graph" || SkinGraphLogic.records(state, this._now()).length;
+    const body = this._view === "list" ? this.listHtml(state) : this._view === "graph" ? SkinGraphUI.html(state, this._now()) : this._view === "paste" ? this.pasteHtml(state) : this.inputHtml(state);
     return `
       <button type="button" class="btn-text skin-back" data-skin-back>‹ 記録にもどる</button>
-      <div class="cond-tabs" role="group" aria-label="肌の画面">${tab("input", "記録する")}${tab("list", "一覧")}</div>
+      <div class="cond-tabs" role="group" aria-label="肌の画面">${tab("input", "記録する")}${tab("list", "一覧")}${graphTab ? tab("graph", "グラフ") : ""}</div>
       ${body}`;
   },
 
@@ -147,7 +181,8 @@ const SkinUI = {
   _defaultDraft() {
     const values = {};
     SKIN_FIELDS.forEach((f) => (values[f.key] = ""));
-    return { date: this._today(), values, memo: "", overrideDay: "", overridePhase: "" };
+    this._autoDate = this._today();
+    return { date: this._autoDate, values, memo: "", overrideDay: "", overridePhase: "" };
   },
 
   _draftOf(entry) {
@@ -167,8 +202,45 @@ const SkinUI = {
     return { date: v("skin-date"), values, memo: v("skin-memo"), overrideDay: v("skin-ov-day"), overridePhase: v("skin-ov-phase") };
   },
 
+  // 値・メモ・手直しがすべて空の下書き（日付だけ）は引き継がない
+  _isEmptyDraft(d) {
+    return !d.memo && !d.overrideDay && !d.overridePhase && Object.values(d.values).every((v) => !v);
+  },
+
   _saveDraft() {
-    if (this._view === "input" && document.getElementById("skin-date")) this._draft = this._readRaw();
+    if (this._view !== "input" || !document.getElementById("skin-date")) return;
+    const raw = this._readRaw();
+    this._draft = !this._editing && this._isEmptyDraft(raw) ? null : raw;
+  },
+
+  // 今日でない日付のまま残っているときの知らせ（入力途中の日付は勝手に変えない）
+  staleDateText(d) {
+    if (this._editing || !this._noteDate || d.date !== this._noteDate || d.date === this._today()) return "";
+    return `日付が ${this._md(d.date)} のままです`;
+  },
+
+  // 入力欄の日付を確かめ直す（入力のたび・アプリへの復帰・毎分の日付確認）
+  _checkFormDate() {
+    const input = document.getElementById("skin-date");
+    if (this._view !== "input" || !input) return;
+    const today = this._today();
+    input.max = today;
+    const raw = this._readRaw();
+    // 自動で入れた日付が、日をまたいで古くなったとき。何も入れていなければ今日にし、入力途中なら知らせる
+    if (!this._editing && raw.date === this._autoDate && raw.date !== today) {
+      if (!this._noteDate && this._isEmptyDraft(raw)) input.value = this._autoDate = today;
+      else this._noteDate = raw.date;
+    }
+    const stale = document.getElementById("skin-stale");
+    if (!stale) return;
+    stale.textContent = this.staleDateText(this._readRaw());
+    stale.hidden = !stale.textContent;
+  },
+
+  // ConditionUI の日付確認から呼ぶ
+  checkDate() {
+    if (this._view !== "input" || !document.getElementById("skin-date")) return;
+    if (this._refreshInput) this._refreshInput();
   },
 
   // 周期Day・区分の1行（手で直した値があれば、その値）。raw は入力欄の内容
@@ -212,9 +284,11 @@ const SkinUI = {
       const f = SkinLogic.fieldOf(key);
       return `<label class="form-field"><span>${label}</span><input type="text" inputmode="decimal" autocomplete="off" maxlength="6" id="skin-v-${key}" data-skin-value value="${escapeHtml(d.values[key])}" aria-label="${label}（${f.min}〜${f.max}）" /></label>`;
     };
-    const items = SKIN_FIELDS.filter((f) => f.group === "item")
-      .map((f) => field(f.key, f.label))
-      .join("");
+    const groups = SkinGraphLogic.GROUPS.map(
+      ([title, keys]) => `<p class="skin-group-title">${title}</p><div class="skin-grid">${keys.map((k) => field(k, SkinLogic.fieldOf(k).label)).join("")}</div>`
+    ).join("");
+    this._noteDate = !editing && !this._isEmptyDraft(d) && d.date && d.date !== today ? d.date : null;
+    const stale = this.staleDateText(d);
     const phaseOptions = [`<option value=""${d.overridePhase ? "" : " selected"}>自動のまま</option>`]
       .concat(SKIN_OVERRIDE_PHASES.map((p) => `<option value="${p}"${d.overridePhase === p ? " selected" : ""}>${escapeHtml(SKIN_PHASE_LABELS[p])}</option>`))
       .join("");
@@ -231,12 +305,15 @@ const SkinUI = {
           <input type="file" id="skin-file" accept="image/*" hidden />
           <div id="skin-shot-view"></div>
         </div>
-        <div class="skin-grid">
-          <label class="form-field"><span>日付</span><input type="date" id="skin-date" data-skin-value value="${escapeHtml(d.date)}" max="${today}" /></label>
+        <div class="skin-grid skin-grid-2">
           ${field("total", "肌スコア")}
           ${field("skinAge", "肌年齢")}
         </div>
-        <div class="skin-grid">${items}</div>
+        <div class="skin-grid skin-grid-1">
+          <label class="form-field"><span>日付</span><input type="date" id="skin-date" data-skin-value value="${escapeHtml(d.date)}" max="${today}" /></label>
+        </div>
+        <p class="cond-unsaved" id="skin-stale" role="status"${stale ? "" : " hidden"}>${escapeHtml(stale)}</p>
+        ${groups}
         <div class="skin-cycle"><span id="skin-cycle-text" role="status">${escapeHtml(this.cycleText(state, d))}</span><button type="button" class="btn-text" data-skin-ov-toggle>直す</button></div>
         <details class="bowel-details"><summary>周期の状況</summary><p class="cond-note" id="skin-context">${escapeHtml(this.contextText(state, d.date))}</p></details>
         <div class="skin-grid skin-grid-2" id="skin-ov-box"${this._ovOpen || d.overrideDay || d.overridePhase ? "" : " hidden"}>
@@ -266,9 +343,6 @@ ${escapeHtml(d.memo)}</textarea></label>
   _ref(e) {
     return `data-skin-id="${escapeHtml(e.id)}" data-created="${escapeHtml(e.createdAt || "")}"`;
   },
-  _key(e) {
-    return `${e.id}|${e.createdAt || ""}`;
-  },
   _byRef(state, ref) {
     return SkinLogic.entries(state).find((x) => String(x.id) === ref.id && String(x.createdAt || "") === ref.created) || null;
   },
@@ -294,50 +368,92 @@ ${escapeHtml(d.memo)}</textarea></label>
       </section>`;
   },
 
+  // 周期の1行。未来の日付の記録は、周期の区分など分析には含めない
+  _cycleLine(e, r) {
+    const season = r.season ? SkinLogic.SEASON_LABELS[r.season] : "";
+    return SkinLogic.isFuture(e.date, this._now()) ? `${season}・未来の日付（分析に含めません）` : `${season}・${r.day === null ? "Day —" : `Day ${r.day}`}・${r.phaseLabel}`;
+  },
+
   rowHtml(state, e) {
     const r = SkinLogic.resolve(state, e, this._now());
-    const open = this._open.has(this._key(e));
     const tone = SkinLogic.scoreTone(e.total);
-    const season = r.season ? SkinLogic.SEASON_LABELS[r.season] : "";
-    const future = SkinLogic.isFuture(e.date, this._now());
-    // 未来の日付の記録は、一覧には出すが、周期の区分など分析には含めない
-    const cycle = future ? `${season}・未来の日付（分析に含めません）` : `${season}・${r.day === null ? "Day —" : `Day ${r.day}`}・${r.phaseLabel}`;
-    const writable = !Storage.readOnly;
-    const items = SKIN_FIELDS.filter((f) => f.group === "item")
-      .map((f) => `<span>${escapeHtml(f.label)} ${escapeHtml(this._num(e[f.key]))}</span>`)
-      .join("");
-    // 未来の日付の記録は、手で入れた値を保存してあるが、分析には使わない（一覧には原値を見せる）
-    const raw = r.override;
-    const rawText = [raw.cycleDay !== null ? `Day ${raw.cycleDay}` : "", raw.phase ? SKIN_PHASE_LABELS[raw.phase] || "" : ""].filter(Boolean).join("・");
-    const manual = r.source === "manual" ? `<p class="cond-note">周期Day・フェーズは、手で直した値を表示しています。</p>` : r.excluded && rawText ? `<p class="cond-note">手で入れた値（${escapeHtml(rawText)}）は保存してありますが、未来の日付のため分析には使いません。</p>` : "";
-    const detail = open
-      ? `<div class="skin-detail">
-          <div class="skin-vals">${items}</div>
-          ${manual}
-          ${e.memo ? `<p class="cond-row-memo">メモ：${escapeHtml(e.memo)}</p>` : ""}
-          <div class="cond-actions"><button type="button" class="btn-secondary" data-skin-edit ${this._ref(e)}${writable ? "" : " disabled"}>編集</button><button type="button" class="btn-text" data-skin-del ${this._ref(e)}${writable ? "" : " disabled"}>削除</button></div>
-        </div>`
-      : "";
     return `<li class="cond-row skin-row">
-        <button type="button" class="skin-row-head" data-skin-row ${this._ref(e)} aria-expanded="${open}">
+        <button type="button" class="skin-row-head" data-skin-row ${this._ref(e)}>
           <span class="skin-date">${escapeHtml(e.date)}</span><b class="skin-score tone-${tone}">${typeof e.total !== "number" ? "—" : escapeHtml(e.total)}</b>
-          <small>${escapeHtml(cycle)}</small><small>肌年齢 ${escapeHtml(this._num(e.skinAge))}</small>
-        </button>${detail}
+          <small>${escapeHtml(this._cycleLine(e, r))}</small><small>肌年齢 ${escapeHtml(this._num(e.skinAge))} ›</small>
+        </button>
       </li>`;
   },
 
+  // ============ 詳細 ============
+
+  detailHtml(state, e) {
+    const r = SkinLogic.resolve(state, e, this._now());
+    const writable = !Storage.readOnly;
+    const groups = SkinGraphLogic.GROUPS.map(
+      ([title, keys]) => `<p class="skin-group-title">${title}</p><div class="skin-vals">${keys.map((k) => `<span>${escapeHtml(SkinLogic.fieldOf(k).label)} ${escapeHtml(this._num(e[k]))}</span>`).join("")}</div>`
+    ).join("");
+    // 未来の日付の記録は、手で入れた値を保存してあるが、分析には使わない（原値は見せる）
+    const raw = r.override;
+    const rawText = [raw.cycleDay !== null ? `Day ${raw.cycleDay}` : "", raw.phase ? SKIN_PHASE_LABELS[raw.phase] || "" : ""].filter(Boolean).join("・");
+    const manual = r.source === "manual" ? `<p class="cond-note">周期Day・フェーズは、手で直した値を表示しています。</p>` : r.excluded && rawText ? `<p class="cond-note">手で入れた値（${escapeHtml(rawText)}）は保存してありますが、未来の日付のため分析には使いません。</p>` : "";
+    const averages = SkinGraphLogic.METRICS.filter(([k]) => k !== "total")
+      .map(([k, label]) => {
+        const v = SkinGraphLogic.metric(e, k);
+        return `<span>${label} ${v === null ? "—" : v}</span>`;
+      })
+      .join("");
+    return `
+      <button type="button" class="btn-text skin-back" data-skin-list-back>‹ 一覧にもどる</button>
+      <section class="card skin-detail-card">
+        <p class="card-title">${escapeHtml(e.date)}</p>
+        ${this._msg ? `<p class="cond-msg" role="status">${escapeHtml(this._msg)}</p>` : ""}
+        <div class="skin-hero"><div><small>肌スコア</small><b>${escapeHtml(this._num(e.total))}</b></div><div><small>肌年齢</small><b>${escapeHtml(this._num(e.skinAge))}</b></div></div>
+        ${groups}
+        <p class="skin-cycle"><span>${escapeHtml(this._cycleLine(e, r))}</span></p>
+        ${manual}
+        ${e.memo ? `<p class="cond-row-memo">メモ：${escapeHtml(e.memo)}</p>` : ""}
+        <div class="cond-actions"><button type="button" class="btn-secondary" data-skin-edit ${this._ref(e)}${writable ? "" : " disabled"}>編集</button><button type="button" class="btn-text" data-skin-del ${this._ref(e)}${writable ? "" : " disabled"}>削除</button></div>
+        <details class="bowel-details skin-more"><summary>画像と見比べる</summary>
+          <div class="skin-shot" id="skin-shot" data-skin-drop>
+            <p class="cond-note">スクショを一時的に表示します（保存しません）。画面を離れると消えます。</p>
+            <button type="button" class="btn-secondary" data-skin-pick>画像を選ぶ</button>
+            <input type="file" id="skin-file" accept="image/*" hidden />
+            <div id="skin-shot-view"></div>
+          </div>
+        </details>
+        <details class="bowel-details skin-more"><summary>平均でみる（構造・表面・ハリ）</summary>
+          <div class="skin-vals">${averages}</div>
+          <p class="cond-note">構造はシワ・キメ・弾力・毛穴、表面は水分・くすみ、ハリは上顔・下顔の平均です（値のある項目だけ）。シミはどの平均にも入りません。</p>
+        </details>
+      </section>`;
+  },
+
   // ============ 操作 ============
+
+  _scrollTo(y) {
+    if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, y);
+  },
 
   _bind(root, state) {
     const click = (sel, fn) => root.querySelectorAll(sel).forEach((b) => b.addEventListener("click", () => fn(b)));
     click("[data-skin-back]", () => UI.switchScreen("records"));
     click("[data-skin-tab]", (b) => {
       this._saveDraft();
-      this._view = b.dataset.skinTab === "list" ? "list" : "input";
+      this._view = b.dataset.skinTab === "list" || b.dataset.skinTab === "graph" ? b.dataset.skinTab : "input";
       this._msg = "";
       this.renderScreen(state);
     });
     if (this._view === "list") return this._bindList(root, state, click);
+    if (this._view === "detail") return this._bindDetail(root, state, click);
+    if (this._view === "graph") {
+      let sub = SkinGraphUI.sub;
+      return SkinGraphUI.bind(root, state, () => {
+        this.renderScreen(state);
+        if (SkinGraphUI.sub !== sub) this._scrollTo(0); // 画面が変わったときだけ上へ
+        sub = SkinGraphUI.sub;
+      });
+    }
     // 貼り付け画面は ui-paste.js が受ける。スクショの貼り付け（画像）は結びつけない（文章の貼り付けと混ざるため）
     if (this._view === "paste") return typeof PasteUI !== "undefined" && PasteUI.bind("skin", root);
     this._bindInput(root, state, click);
@@ -346,14 +462,24 @@ ${escapeHtml(d.memo)}</textarea></label>
   _bindInput(root, state, click) {
     const el = (id) => document.getElementById(id);
     const refresh = () => {
+      this._checkFormDate();
       const raw = this._readRaw();
       el("skin-cycle-text").textContent = this.cycleText(state, raw);
       el("skin-context").textContent = this.contextText(state, raw.date);
       el("skin-sameday").textContent = this.sameDayText(state, raw.date, this._editing ? this._editing.source.id : null);
+      el("skin-stale").textContent = this.staleDateText(raw);
+      el("skin-stale").hidden = !el("skin-stale").textContent;
     };
+    this._refreshInput = refresh;
     root.querySelectorAll("[data-skin-value]").forEach((input) => {
-      input.addEventListener("input", refresh);
-      input.addEventListener("change", refresh);
+      // 本人が日付を選んだら、自動で入れた日付の扱いをやめる（今日を選んだ場合は、自動と同じ扱い）
+      const onValue = () => {
+        // 「直す」の画面の日付は、置いてある新しい記録の扱いを変えない
+        if (!this._editing && input === el("skin-date")) this._autoDate = input.value === this._today() ? input.value : null;
+        refresh();
+      };
+      input.addEventListener("input", onValue);
+      input.addEventListener("change", onValue);
     });
     click("[data-skin-ov-toggle]", () => {
       this._ovOpen = !el("skin-ov-box").hidden ? false : true;
@@ -374,9 +500,8 @@ ${escapeHtml(d.memo)}</textarea></label>
     });
     click("[data-skin-cancel-edit]", () => {
       this._editing = null;
-      this._draft = null;
-      this._ovOpen = false;
-      this._view = "list";
+      this._endEdit();
+      this._view = this._detail ? "detail" : "list";
       this.renderScreen(state);
     });
     click("[data-skin-save]", () => this._save(state));
@@ -410,7 +535,9 @@ ${escapeHtml(d.memo)}</textarea></label>
     this._ovOpen = false;
     if (editing) {
       this._editing = null;
-      this._view = "list";
+      this._endEdit();
+      this._detail = { id: String(r.entry.id), created: String(r.entry.createdAt || "") };
+      this._view = "detail";
     }
     this.renderScreen(state); // 画像もここで手放す
   },
@@ -434,22 +561,38 @@ ${escapeHtml(d.memo)}</textarea></label>
     click("[data-skin-row]", (b) => {
       const e = this._byRef(state, { id: b.dataset.skinId, created: b.dataset.created });
       if (!e) return this.renderScreen(state);
-      const key = this._key(e);
-      if (this._open.has(key)) this._open.delete(key);
-      else this._open.add(key);
+      this._listScroll = (typeof window !== "undefined" && window.scrollY) || 0;
+      this._detail = { id: b.dataset.skinId, created: b.dataset.created };
+      this._view = "detail";
+      this._msg = "";
       this.renderScreen(state);
+      this._scrollTo(0);
+    });
+  },
+
+  _bindDetail(root, state, click) {
+    click("[data-skin-list-back]", () => {
+      this._view = "list";
+      this._detail = null;
+      this._msg = "";
+      this.renderScreen(state); // 検索と並べ替えは保つ
+      this._scrollTo(this._listScroll);
     });
     click("[data-skin-edit]", (b) => {
       const e = this._byRef(state, { id: b.dataset.skinId, created: b.dataset.created });
       if (!e) return this.renderScreen(state);
+      // 新しい記録の入力途中は別に置いて、直し終わったら戻す
+      if (!this._editing) this._newDraft = this._draft;
       this._editing = { source: RecordLogic.sourceOf(e) }; // 開いた時点の記録だけを直す
       this._draft = this._draftOf(e);
       this._ovOpen = !!(e.override && (e.override.cycleDay || e.override.phase));
       this._view = "input";
       this._msg = "";
       this.renderScreen(state);
+      this._scrollTo(0);
     });
     click("[data-skin-del]", (b) => this._confirmDelete(state, { id: b.dataset.skinId, created: b.dataset.created }));
+    this._bindImage(root);
   },
 
   // 検索中の入力欄を作り直さないように、一覧の部分だけを差し替える
@@ -480,7 +623,15 @@ ${escapeHtml(d.memo)}</textarea></label>
       UI.hideModal();
       const r = SkinLogic.remove(state, source);
       this._msg = r.ok ? `${this._md(r.entry.date)} の記録を削除しました。` : r.message;
-      if (r.ok) this._open.delete(this._key(r.entry));
+      if (r.ok) {
+        this._detail = null;
+        this._view = "list";
+        // 直している途中の記録を消したときは、その続きは終える
+        if (this._editing && String(this._editing.source.id) === ref.id) {
+          this._editing = null;
+          this._endEdit();
+        }
+      }
       this.renderScreen(state);
     });
   },

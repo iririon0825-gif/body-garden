@@ -105,7 +105,7 @@ const BowelUI = {
         </div>
         <div class="bowel-links">
           ${mark}
-          <button type="button" class="home-text-link" data-bowel-act="more">詳しく <span aria-hidden="true">›</span></button>
+          <button type="button" class="home-text-link" data-bowel-act="more" aria-label="お通じを詳しく">詳しく <span aria-hidden="true">›</span></button>
         </div>
       </div>`;
   },

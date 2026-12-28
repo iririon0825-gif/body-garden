@@ -10,7 +10,7 @@ const JS_DIR = path.join(__dirname, "..", "js");
 const TODAY = "2031-11-16";
 const NOW = new Date(2031, 10, 16, 12, 0, 0);
 const NOW_ISO = NOW.toISOString();
-const FILES = ["data.js", "calc.js", "storage.js", "logic.js", "protein-logic.js", "stock-logic.js", "injection-logic.js", "body-composition-logic.js", "condition-logic.js", "cycle-logic.js", "highlight-logic.js", "record-logic.js", "day-mark-logic.js", "trend-logic.js", "cycle-insight-logic.js", "protein-habit-logic.js", "bowel-logic.js", "placenta-logic.js", "skin-logic.js", "csv-logic.js", "backup.js", "sheets-sync.js", "import-logic.js"];
+const FILES = ["data.js", "calc.js", "storage.js", "logic.js", "protein-logic.js", "stock-logic.js", "injection-logic.js", "body-composition-logic.js", "condition-logic.js", "cycle-logic.js", "highlight-logic.js", "record-logic.js", "day-mark-logic.js", "trend-logic.js", "cycle-insight-logic.js", "protein-habit-logic.js", "bowel-logic.js", "placenta-logic.js", "skin-logic.js", "skin-graph-logic.js", "csv-logic.js", "backup.js", "sheets-sync.js", "import-logic.js"];
 
 // n回目の書き込みで例外、n回目の読み込みだけ違う値・例外、合計の文字数に上限、を足した偽の保存領域
 class ImportStorage extends FakeStorage {

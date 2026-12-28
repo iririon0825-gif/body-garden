@@ -102,7 +102,7 @@ function setup({ skins = [], cycles = [], now = NOW } = {}) {
      };`,
     env.ctx
   );
-  for (const f of ["ui-skin.js"]) vm.runInContext(read("js/" + f), env.ctx, { filename: f });
+  for (const f of ["ui-skin-graph.js", "ui-skin.js"]) vm.runInContext(read("js/" + f), env.ctx, { filename: f });
   const ui = env.get("SkinUI");
   const t = env.get("__t");
   const card = makeRoot();
@@ -438,14 +438,14 @@ test("一覧: 件数・並べ替え・検索・季節・周期Day・フェーズ
   x.set("skin-query", "ない言葉");
   assert.match(x.text(), /一致する記録がありません/);
   x.set("skin-query", "");
-  // 行を開く
+  assert.match(x.screen.innerHTML, /ⓘ 季節の分け方/);
+  // 行を押すと詳細画面（v36.6）
   assert.doesNotMatch(x.screen.innerHTML, /skin-detail/);
   x.row(1).click();
-  assert.match(x.screen.innerHTML, /aria-expanded="true"/);
+  assert.equal(x.ui._view, "detail");
   const detail = x.text();
   for (const s of ["シミ 68", "シワ 74", "キメ 70", "水分 66", "くすみ 71", "毛穴 63", "弾力 75", "下顔ハリ 69", "上顔ハリ 73", "メモ：架空のメモ"]) assert.ok(detail.includes(s), s);
   assert.ok(x.screen.querySelectorAll("[data-skin-edit]").length === 1 && x.screen.querySelectorAll("[data-skin-del]").length === 1);
-  assert.match(x.screen.innerHTML, /ⓘ 季節の分け方/);
 });
 
 test("一覧: 手で直した周期Day・フェーズは、その値を表示する", () => {
@@ -476,7 +476,7 @@ test("編集: 開いた時点の記録を入力欄に出し、変えた内容で
   assert.deepEqual([e.total, e.override, e.source, e.createdAt], [80, null, "app", AT]);
   assert.notEqual(e.updatedAt, AT);
   assert.equal(x.s.skinEntries.length, 2, "ほかの記録は変わらない");
-  assert.equal(x.ui._view, "list");
+  assert.equal(x.ui._view, "detail");
   assert.match(x.text(), /の肌の記録を更新しました/);
   assert.equal(x.ui._editing, null);
 });
@@ -488,7 +488,7 @@ test("編集: 変更なしは「変更はありません」。保存に失敗し
   x.press("[data-skin-edit]");
   x.press("[data-skin-save]");
   assert.match(x.text(), /変更はありません/);
-  x.press("[data-skin-edit]"); // 行は開いたまま
+  x.press("[data-skin-edit]"); // 詳細に戻っている
   const before = JSON.stringify(x.s);
   x.fill({ total: "10" });
   x.env.ls.failAllSet = true;
@@ -498,7 +498,7 @@ test("編集: 変更なしは「変更はありません」。保存に失敗し
   x.env.ls.failAllSet = false;
   x.press("[data-skin-cancel-edit]");
   assert.equal(x.ui._editing, null);
-  assert.equal(x.ui._view, "list");
+  assert.equal(x.ui._view, "detail");
   assert.equal(JSON.stringify(x.s), before);
 });
 
@@ -531,6 +531,7 @@ test("表示する文字列は escape する（メモ・検索語に HTML があ
   x.row(1).click();
   assert.doesNotMatch(x.screen.innerHTML, /<img src=x/);
   assert.match(x.screen.innerHTML, /&lt;img src=x/);
+  x.press("[data-skin-list-back]");
   x.set("skin-query", '"><script>');
   assert.doesNotMatch(x.screen.innerHTML, /<script>/);
 });
@@ -572,9 +573,10 @@ test("R2: 項目が欠けた記録（古い移行データなど）でも、画�
   assert.doesNotMatch(x.card.innerHTML, /undefined/);
   assert.match(x.text(x.card), /肌スコア —/);
   x.show("list");
+  assert.match(x.screen.innerHTML, /tone-none">—</);
   x.row(1).click();
   assert.doesNotMatch(x.screen.innerHTML, /undefined/);
-  assert.match(x.screen.innerHTML, /tone-none">—</);
+  assert.match(x.text(), /肌スコア —/);
 });
 
 test("R1 画面: 未来日の記録は一覧に未来と分かる表示で出る。メモだけ直して保存でき、最新には出ない", () => {
@@ -613,13 +615,15 @@ test("R-B: 未来日の記録だけのとき、カードは「まだ記録があ
 test("未来日の手入力: 一覧は原値を示し、分析に使わないと伝える。過去の手入力は従来どおり表示する", () => {
   const x = setup({ cycles: regular(), skins: [skin({ id: 1, date: "2030-04-10", override: { cycleDay: null, phase: "ovulation" } }), skin({ id: 2, date: "2030-05-02", override: { cycleDay: 9, phase: "luteal-late" } })] });
   x.show("list");
+  assert.match(x.screen.innerHTML, /春・Day 16・排卵期（目安）/);
+  assert.match(x.screen.innerHTML, /春・未来の日付（分析に含めません）/);
   x.row(2).click();
   assert.match(x.screen.innerHTML, /手で入れた値（Day 9・黄体後期）は保存してありますが、未来の日付のため分析には使いません/);
   assert.doesNotMatch(x.screen.innerHTML, /周期Day・フェーズは、手で直した値を表示しています/);
+  x.press("[data-skin-list-back]");
   x.row(1).click();
   assert.match(x.screen.innerHTML, /周期Day・フェーズは、手で直した値を表示しています/);
   assert.match(x.screen.innerHTML, /春・Day 16・排卵期（目安）/);
-  assert.match(x.screen.innerHTML, /春・未来の日付（分析に含めません）/);
 });
 
 test("schema 10 の案内: 設定画面に、短い主表示と ⓘ の詳細。HOME には出さず、保存先も増やさない", () => {
