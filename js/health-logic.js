@@ -282,6 +282,12 @@ const HealthLogic = {
       linkedExamId: exam(input.linkedExamId),
       note: this._text(input.note),
     };
+    // 中身の無い予定は保存しない。期限や予約日は未定でもよい
+    if (f.kind === "定期健診") {
+      if (![f.dueDate, f.reservedDate, f.sourceExamId, f.targets, f.instruction].some(Boolean)) throw new Error("健診の予定は、予定日・予約日・元になった健診・対象の項目・指示のどれかを入力してください");
+    } else if (![f.targets, f.instruction, f.sourceExamId].some(Boolean)) {
+      throw new Error("再検査・要受診は、対象の項目・医師や施設の指示・元になった健診のどれかを入力してください");
+    }
     if ([f.dueDate, f.reservedDate].some((d) => d !== null && !this.isDate(d))) throw new Error("日付の形が違います");
     if (f.dueDate && !f.dueSource) throw new Error("期限（予定日）を入れるときは、だれが決めた日かを選んでください");
     if (!f.dueDate) f.dueSource = "";
