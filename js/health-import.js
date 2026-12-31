@@ -29,9 +29,11 @@ const HealthImport = {
   CONTENT: ["rawName", "rawValue", "rawUnit", "rawRefText", "rawJudgement", "state"],
 
   PROMPT:
-    "添付した検査結果を、次の見出しの表にしてください。1項目を1行にします。\n" +
+    "添付した検査結果を、次の見出しの Markdown の表にしてください。1項目を1行にします。\n" +
     "記録ID,健診日,施設,項目名,値,単位,基準値,判定,状態\n" +
     "・値、単位、基準値、判定は原本の表記のまま写す（換算や要約をしない）\n" +
+    "・健診日は 2026-11-01 の形で書く。健診日が違うものは、表を分ける\n" +
+    "・欄の中では「|」を使わない。ほかの見出しを足さない\n" +
     "・読めないところは推測せず、状態を「読取不能」にする\n" +
     "・状態は 測定／未実施／記載なし／読取不能 のどれか\n" +
     "・記録ID は1行ごとに違う番号にし、同じ原本を作り直すときは同じ番号にする\n" +
@@ -304,6 +306,11 @@ const HealthImport = {
       }
     }
     return { examId: id, importId, added, replaced, skipped: plan.length - done.length };
+  },
+
+  // この健診に、取り込みで追加か置き換えをした結果があるか
+  hasImport(data, examId) {
+    return HealthLogic.resultsOf(data, examId).some((r) => r.source && r.source.importId);
   },
 
   // この健診への取り込みのうち、追加した結果がまだ残っている回（新しい順）

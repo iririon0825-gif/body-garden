@@ -129,6 +129,7 @@ const HealthUI = {
         <div class="cond-actions"><button type="button" class="btn-primary" data-h="newResult">結果を追加</button>
           ${e.voidedAt ? "" : `<button type="button" class="btn-secondary" data-h="import" data-id="${id}">貼り付け・CSVで取り込む</button>`}</div>
         ${HealthImport.importsOf(d, e.examId).map((m, i) => `<div class="cond-actions"><button type="button" class="btn-text" data-h="voidImport" data-id="${escapeHtml(m.importId)}">${i === 0 ? "直近" : "以前"}の取り込みで追加した${m.resultIds.length}件を取消</button></div>`).join("")}
+        ${HealthImport.hasImport(d, e.examId) ? `<p class="cond-note">取り込みの取消で消えるのは、追加した結果だけです。置き換えた結果は自動では元に戻りません。元の値にするときは「訂正」で直してください。</p>` : ""}
         ${rows.length ? `<ul class="care-list">${rows.join("")}</ul>` : `<p class="cond-note">結果はまだありません。</p>`}
         ${past ? `<p class="cond-note">訂正と取消の前の内容は、消さずに残しています。</p>` : ""}
       </section>`;
@@ -250,6 +251,7 @@ const HealthUI = {
         ${P.notes ? `<p class="cond-note">メモの列は取り込みません（${P.notes}行）。必要なら健診の訂正でメモ欄に書いてください。</p>` : ""}
         ${P.outside ? `<p class="cond-note">表の外の${P.outside}行は読んでいません。</p>` : ""}
         <ul class="care-list">${rows.join("")}</ul>
+        <p class="cond-note">「置き換える」を選んだ結果は、取り込みの取消では元に戻りません。</p>
         <div class="cond-actions"><button type="button" class="btn-primary" data-h="doImport">${escapeHtml(d.profile.label)} の記録に取り込む</button></div>
       </section>`;
   },

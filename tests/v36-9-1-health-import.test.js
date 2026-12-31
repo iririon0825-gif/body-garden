@@ -167,3 +167,24 @@ test("保存に失敗したら何も変わらない。バックアップの往�
   assert.deepEqual(status(e, BASE), ["same", "same", "same"]);
   assert.equal(e.ls.map.get("bodyGarden.state"), MAIN);
 });
+
+test("依頼文: 指示した見出しと状態は取り込みが読める。指示どおりの表は通る", () => {
+  const e = env();
+  const head = e.I.PROMPT.split("\n")[1];
+  assert.equal(head, "記録ID,健診日,施設,項目名,値,単位,基準値,判定,状態");
+  for (const s of e.L.RESULT_STATES) assert.ok(e.I.PROMPT.includes(s), s);
+  const cols = head.split(",");
+  const row = (v) => `| ${v.join(" | ")} |`;
+  const p = e.I.parse(
+    [row(cols), row(cols.map(() => "---")), row(["a1", "2026-11-01", "架空クリニック", "架空A", "1,200", "mg/dL", "0〜9999", "A", "測定"]), row(["a2", "2026-11-01", "架空クリニック", "架空B", "", "", "", "", "読取不能"])].join("\n")
+  );
+  assert.equal(p.ok, true, JSON.stringify(p.errors));
+  assert.equal(p.rows[0].rawValue, "1,200");
+  assert.equal(p.rows[1].state, "読取不能");
+});
+
+test("画面: 取り込みの取消で置き換えは戻らないことを出す", () => {
+  const src = fs.readFileSync(path.join(JS, "ui-health.js"), "utf8");
+  assert.ok(src.includes("置き換えた結果は自動では元に戻りません"));
+  assert.ok(src.includes("取り込みの取消では元に戻りません"));
+});
