@@ -339,3 +339,49 @@ test("Sheets: v10 → v11 の送信の前にできる控えタブから、v10 �
   assert.equal(parsed.ok, true, JSON.stringify(parsed));
   assert.equal(parsed.state.schemaVersion, 11);
 });
+
+// ---------- 重複の判定 ----------
+
+function classify(existingSource, pasteSource, date) {
+  const t = P.setupPaste();
+  t.s.measureSources = [source(1, "架空A"), source(2, "架空B")];
+  const row = P.srow(0, "2031-10-01", 7, pasteSource === null ? {} : { measureSourceId: pasteSource });
+  const final = t.PL._skinFinal(row, P.NOW);
+  const entry = { id: 50, date: date || "2031-10-01", ...final.values, memo: final.memo, override: null, source: "import", externalKey: t.PL.SKIN_PREFIX + final.base + ":1", createdAt: AT, updatedAt: AT };
+  if (existingSource !== null) entry.measureSourceId = existingSource;
+  t.s.skinEntries = [entry];
+  return t.PL.classifySkin(t.s, [row], P.NOW)[0];
+}
+
+test("重複: 同じ測定元（不明どうしを含む）の同じ内容だけが登録済み", () => {
+  for (const src of [1, null]) assert.equal(classify(src, src).status, "registered", String(src));
+});
+
+test("重複: 測定元が違えば、同じ内容でも別の記録として追加できる。不明は推測でまとめない", () => {
+  for (const [have, paste] of [[1, 2], [null, 1], [1, null]]) {
+    const c = classify(have, paste);
+    assert.equal(c.status, "sameDay", `${have}→${paste}`);
+    assert.ok(c.allowed.includes("addAnother"), `${have}→${paste}`);
+    assert.equal(classify(have, paste, "2031-09-01").status, "new", "日付が違えば、日付違いの同じ内容にもしない");
+  }
+});
+
+test("重複: 別の測定元で追加すると2件になり、元の記録は変わらない", () => {
+  const t = P.setupPaste();
+  t.s.measureSources = [source(1, "架空A"), source(2, "架空B")];
+  const first = P.srow(0, "2031-10-01", 7, { measureSourceId: 1 });
+  const run = (row) => {
+    t.env.ls.map.set(t.env.STORAGE_KEY, JSON.stringify(t.s));
+    const made = t.PL.makeSkinPlan(t.s, { text: P.skinText([row]), rows: [P.strip(row)] }, P.NOW, [t.env.ls.map.get(t.env.STORAGE_KEY)]);
+    assert.equal(made.ok, true, JSON.stringify(made));
+    const r = t.env.IL.commit(t.s, made.plan);
+    assert.equal(r.ok, true, JSON.stringify(r));
+  };
+  const count = t.s.skinEntries.length;
+  run(first);
+  const kept = clone(t.s.skinEntries);
+  run({ ...first, measureSourceId: 2, action: "addAnother" });
+  assert.equal(t.s.skinEntries.length, count + 2);
+  assert.deepEqual(clone(t.s.skinEntries.slice(0, count + 1)), kept);
+  assert.equal(t.s.skinEntries.at(-1).measureSourceId, 2);
+});

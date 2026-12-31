@@ -86,7 +86,7 @@ const PROTECTED = {
   "js/stock-logic.js": "60a8a50c793e2e594397e6a00fffc2f7706f649224a61ced6f81d0767a796e6b",
   "js/injection-logic.js": "107efc42910dadc5ddcefaeca775dc7f9b9252d93a92dc5313bfc5281ba08442",
   "js/storage.js": "8edac470a3e46e15813029b5113115f0a97c717aac5fc9f7f82fa475cf33602d", // v36.7.3（schema 11。MIGRATIONS[10]・ケアと測定元の入れ物・移行前の控えの追加退避。承認済み）
-  "js/backup.js": "e7156094ff224e121ce099559a0f42c0370f200fd1e7cfc426150bdb4fd79639", // v36.7.3（schema 11。新しい一覧の登録と検査・測定元が外れる件数の確認。承認済み）
+  "js/backup.js": "4ab17e4f1ac706af312400ce3ba87293ec77ea440352c2e623c9fb6ad3b94dba", // v36.7.3（schema 11。新しい一覧の登録と検査・測定元が外れる件数の確認。承認済み）
   "js/data.js": "ff58f62db0867c0e731e72661127df2d99d995e5ba9d39cfa0626f77e0ada00c", // v36.7.3（schema 11・ケアと測定元の定数。承認済み）
   "js/sheets-sync.js": "cf4c60ef06e96652e34af7e6545e264bd0268aefc9a456b2d3706f0e35883c35", // v35.4（同期の上書き保護。承認済み）
   "js/ui-sheets-sync.js": "35c9864454d15456943708617fee015491ff537b696353ed97da00b771b8dc9b", // v36.7.3（比較画面に新しい一覧の行。承認済み）

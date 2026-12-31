@@ -262,9 +262,11 @@ const PasteLogic = {
       if (!final.ok) item.status = "blocked";
       else {
         const content = final.base.slice(final.date.length + 1);
-        const same = ex.list.filter((e) => e.date === final.date && SKIN_FIELDS.every((f) => (e[f.key] === undefined ? null : e[f.key]) === final.values[f.key]) && (typeof e.memo === "string" ? e.memo : "") === final.memo);
-        const edited = ex.marked.filter((m) => m.kdate === final.date && m.kcontent === content && m.now !== `${m.kdate}:${m.kcontent}`);
-        const shifted = ex.marked.filter((m) => m.kcontent === content && m.kdate !== final.date);
+        // 測定元が違う記録は、同じ内容でも別の測定。「不明」と分かる測定元も、同じとはみなさない
+        const sameSource = (e) => SkinSources.idOf(e) === (final.measureSourceId === undefined ? null : final.measureSourceId);
+        const same = ex.list.filter((e) => e.date === final.date && sameSource(e) && SKIN_FIELDS.every((f) => (e[f.key] === undefined ? null : e[f.key]) === final.values[f.key]) && (typeof e.memo === "string" ? e.memo : "") === final.memo);
+        const edited = ex.marked.filter((m) => sameSource(m.entry) && m.kdate === final.date && m.kcontent === content && m.now !== `${m.kdate}:${m.kcontent}`);
+        const shifted = ex.marked.filter((m) => sameSource(m.entry) && m.kcontent === content && m.kdate !== final.date);
         const sameDays = ex.byDate.get(final.date) || [];
         item.sameDays = this._refs(sameDays);
         if (same.length) {
