@@ -7,7 +7,7 @@
 
 const RecordLogic = {
   MEMO_MAX: 500,
-  KEYS: ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries"],
+  KEYS: ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries", "careItems", "careEvents", "measureSources"],
 
   ymd(d) {
     const p = (n) => String(n).padStart(2, "0");

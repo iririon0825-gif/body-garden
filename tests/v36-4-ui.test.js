@@ -238,7 +238,8 @@ test("入力: 周期Day・フェーズを直す。直した値はそのまま表
   assert.equal(x.val("skin-ov-phase"), "");
   assert.equal(x.screen.byId("skin-cycle-text").textContent, "周期 Day 26・黄体後期");
   assert.equal(x.screen.byId("skin-ov-box").hidden, true);
-  const options = [...x.screen.innerHTML.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
+  const phaseSelect = x.screen.innerHTML.match(/<select id="skin-ov-phase"[\s\S]*?<\/select>/)[0];
+  const options = [...phaseSelect.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
   assert.deepEqual(options, ["", "menstrual", "follicular", "ovulation", "luteal-early", "luteal-late"], "「不明」は手で入れる値にしない");
 });
 

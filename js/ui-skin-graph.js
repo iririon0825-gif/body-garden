@@ -60,6 +60,9 @@ const SkinGraphUI = {
   overlayDiff: "",
   compareKey: "total", // 今の周期との比較で見る項目
   sameSource: false, // 「同じ測定元の記録」と本人が確認したか。保存しないので、アプリを開き直すと元に戻る
+  sourceKey: "", // 分析する測定元（SkinSources の鍵）。""＝最新の記録の測定元。保存しない
+  _scope: { selected: "unknown", keys: ["unknown"], merged: false },
+  _viewState: null, // 選んだ測定元の記録だけにした写し（描いた内容と操作でそろえる）
   _openSections: {},
   _charts: [],
   _pending: [], // 次の bind で描くグラフ
@@ -129,9 +132,34 @@ const SkinGraphUI = {
     this._today = RecordLogic.ymd(now);
     const top = this.sub === "cycle" || this.sub === "summary" ? "cycle" : this.sub === "year" || this.sub === "care" ? this.sub : "trend";
     const tabs = this._seg("sub", [["trend", "推移"], ["cycle", "周期"], ["year", "年"], ["care", "ケア"]], top, "グラフの種類");
-    if (!SkinGraphLogic.records(state, now).length) return `${tabs}${this._card("", this._note("グラフにできる記録がありません。"))}`;
+    const all = SkinGraphLogic.records(state, now);
+    if (!all.length) return `${tabs}${this._card("", this._note("グラフにできる記録がありません。"))}`;
+    const picker = this._sourceScope(state, all);
+    state = this._viewState; // ここから先の集計とグラフは、選んだ測定元の記録だけを使う
     const body = this.sub === "care" ? this._care(state, now) : this.sub === "year" ? this._year(state) : this.sub === "compare" ? this._compare(state, now) : this.sub === "cycle" ? this._cycle(state, now) : this.sub === "summary" ? this._summary(state, now) : this._trend(state, now);
-    return tabs + this._note(SKIN_SOURCE_NOTE) + body;
+    return tabs + picker + body;
+  },
+
+  // どの測定元の記録を分析するかを決め、切り替えと注意書きを返す。違う測定元は一緒にしない。
+  // 「不明」を分かる測定元に含めるのは、本人が確認したときだけ（保存しない）
+  _sourceScope(state, records) {
+    const U = SkinSources.UNKNOWN;
+    const keys = SkinSources.keys(state, records);
+    const selected = keys.includes(this.sourceKey) ? this.sourceKey : keys[0];
+    const merged = this.sameSource && selected !== U && keys.includes(U);
+    this._scope = { selected, keys, merged };
+    this._viewState = SkinSources.scoped(state, selected, merged);
+    const label = SkinSources.labelOfKey(state, selected);
+    const buttons = keys.length > 1 ? `<p class="skin-group-title">測定元</p>${this._seg("sourceKey", keys.map((k) => [k, SkinSources.labelOfKey(state, k)]), selected, "測定元")}` : "";
+    if (selected === U) return buttons + this._note(keys.length > 1 ? "測定元が不明の記録だけを表示しています。測り方が違う記録が混ざっている場合、値は比べられません。" : SKIN_SOURCE_NOTE);
+    let extra = "";
+    if (keys.includes(U)) {
+      extra = merged
+        ? `<button type="button" class="btn-text" data-sg="sameSource" data-value="">不明の記録を含めるのをやめる</button>`
+        : `<button type="button" class="btn-text" data-sg="sameSource" data-value="yes">不明の記録も同じ測定元として含める（保存しません）</button>`;
+    }
+    const note = merged ? `測定元「${label}」と不明の記録を、同じ測定元として表示しています。` : `測定元「${label}」の記録だけを表示しています。違う測定元の値は比べません。`;
+    return buttons + this._note(note) + extra;
   },
 
   _filterState(state, now) {
@@ -165,7 +193,8 @@ const SkinGraphUI = {
     const { date, points } = SkinGraphLogic.attentionPoints(state, now);
     if (!points.length) return "";
     const toggle = (value, text) => `<button type="button" class="btn-secondary skin-wide" data-sg="sameSource" data-value="${value}">${text}</button>`;
-    if (!this.sameSource) {
+    const unknown = this._scope.selected === SkinSources.UNKNOWN;
+    if (unknown && !this.sameSource) {
       return this._card(
         "今回の注目ポイント",
         `${this._note("測定元が確認できないため、前回との差や最高・最低などは、自動では取り上げていません。推移のグラフは、そのまま見られます。")}
@@ -182,7 +211,7 @@ const SkinGraphUI = {
           <button type="button" class="btn-text" data-sg-go="${p.go}" data-key="${p.key}">${p.go === "cycle" ? "周期の比較を見る" : "推移のグラフを見る"}</button></li>`;
       })
       .join("");
-    return this._card("今回の注目ポイント", `<ul class="skin-points">${items}</ul>${this._note("数値の差や記録上の位置だけで選んでいます。良し悪しや異常の判定ではありません。「同じ測定元の記録」という確認にもとづいて表示しています。")}${toggle("", "取り上げるのをやめる")}`, `${this._ymdLabel(date)} の記録から、最大${SkinGraphLogic.POINT_MAX}件`);
+    return this._card("今回の注目ポイント", `<ul class="skin-points">${items}</ul>${this._note("数値の差や記録上の位置だけで選んでいます。良し悪しや異常の判定ではありません。")}${unknown ? `${this._note("「同じ測定元の記録」という確認にもとづいて表示しています。")}${toggle("", "取り上げるのをやめる")}` : ""}`, `${this._ymdLabel(date)} の記録から、最大${SkinGraphLogic.POINT_MAX}件`);
   },
 
   _trend(state, now) {
@@ -500,7 +529,7 @@ const SkinGraphUI = {
     return this._card(
       title,
       `${select}
-       ${this._note(SKIN_SOURCE_NOTE)}
+       ${this._scope.selected === SkinSources.UNKNOWN ? this._note(SKIN_SOURCE_NOTE) : ""}
        ${this._note(`今の周期：${this._ymdLabel(c.start)} 開始`)}
        ${this._table(["時期", "今の周期", "過去の平均", "差"], rows)}
        ${records.length ? this._table(["日付", "Day", "区分", "実測値"], records) : this._note("今の周期の肌の記録はまだありません。")}
@@ -633,6 +662,10 @@ const SkinGraphUI = {
           this.phase = "";
           this.season = "";
         } else if (key === "sameSource") this.sameSource = b.dataset.value === "yes";
+        else if (key === "sourceKey") {
+          this.sourceKey = b.dataset.value;
+          this.sameSource = false; // 確認は、測定元を切り替えるたびにやり直す
+        }
         else this[key] = b.dataset.value;
         rerender();
       })
@@ -664,7 +697,7 @@ const SkinGraphUI = {
     root.querySelectorAll("[data-sg-open]").forEach((d) => d.addEventListener("toggle", () => (this._openSections[d.dataset.sgOpen] = d.open)));
     this._root = root;
     const yearly = this.sub === "year" && root.querySelector ? root.querySelector('[data-yearly="skin"]') : null;
-    if (yearly) YearlyUI.bind(yearly, SkinYearly.group, state, this._today);
+    if (yearly) YearlyUI.bind(yearly, SkinYearly.group, this._viewState || state, this._today);
     const draws = this._pending;
     this._pending = [];
     draws.forEach(({ id, draw }) => {

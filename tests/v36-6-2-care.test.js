@@ -197,9 +197,9 @@ test("CSV: 肌の全項目は通常の列の右に旧の3列。通常の肌CSV�
   });
   const base = x.Csv.buildSkin(x.s, NOW);
   const full = x.Csv.buildSkinFull(x.s, NOW);
-  assert.deepEqual(plain(full.headers), [...plain(base.headers), "平均周期（旧・参考）", "実績周期長（旧・参考）", "黄体期長（旧・参考）"]);
+  assert.deepEqual(plain(full.headers), [...plain(base.headers), "平均周期（旧・参考）", "実績周期長（旧・参考）", "黄体期長（旧・参考）", "測定元"]);
   assert.deepEqual(plain(full.rows.map((r) => r.slice(0, base.headers.length))), plain(base.rows));
-  assert.deepEqual(plain(full.rows.map((r) => r.slice(base.headers.length))), [[29, 30, 14], [null, null, null]]);
+  assert.deepEqual(plain(full.rows.map((r) => r.slice(base.headers.length))), [[29, 30, 14, "不明"], [null, null, null, "不明"]]);
   assert.match(x.Csv.build(full.headers, full.rows), /'=SUM\(A1\)/);
   assert.ok(!x.Csv.buildAll(x.s, NOW).some((f) => f.sheet === "skin_full"));
   assert.equal(x.Csv.SHEET_LABELS.skin_full, undefined);

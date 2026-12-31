@@ -22,19 +22,26 @@ const Backup = {
     "dailyRecords", "proteinEntries", "conditionEntries", "cycleEntries", "injections", "proteinProducts", "registeredFoods",
     "stockProducts", "stockOrders", "stockAdjustments",
     "bowelEntries", "dayMarks", "placentaEntries", "skinEntries",
+    "careItems", "careEvents", "measureSources",
   ],
   // v9 で増えた記録（v10 の肌の記録は RECORD_LISTS）
   V9_LISTS: ["bowelEntries", "dayMarks", "placentaEntries"],
   // 日付を持つ、アプリの画面から入力する記録（最新の記録日の計算に使う）
   RECORD_LISTS: ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries"],
+  // v11 で増えた一覧。日付を持つ入力記録ではないので、RECORD_LISTS（最新の記録日）には入れない
+  V11_LISTS: ["careItems", "careEvents", "measureSources"],
   // 復元・「復元前に戻す」で、置き換え後に無くなる記録を数えて、本人の確認を必須にする対象（v36.4）
-  LOST_KEYS: ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries", "cycleEntries"],
+  LOST_KEYS: ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries", "cycleEntries", "careItems", "careEvents", "measureSources"],
   LIST_LABELS: {
     bowelEntries: "排便の記録",
     dayMarks: "「なし」の宣言",
     placentaEntries: "プラセンタの記録",
     skinEntries: "肌の記録",
     cycleEntries: "月経の記録",
+    careItems: "ケア商品",
+    careEvents: "ケアの出来事",
+    measureSources: "肌の測定元",
+    skinSource: "測定元の指定が外れる・変わる肌の記録",
     stockProducts: "薬剤名",
     stockOrders: "在庫の注文",
     stockAdjustments: "在庫の調整",
@@ -43,11 +50,11 @@ const Backup = {
   // v9 のファイルでも任意扱い（v35 の「保存データをそのまま書き出す」は、件数欄が10項目だけのため）
   // skinEntries は版に関係なく任意（v36.4）。v10 のファイルでも、v36.3 が「保存データをそのまま書き出す」と件数欄が無いため。
   // 件数欄があるときは、どの版でも一致を必須にする。件数欄が無く記録が1件以上あるときは、本人の確認を必須にする
-  OPTIONAL_COUNT_KEYS: ["stockProducts", "stockOrders", "stockAdjustments", "bowelEntries", "dayMarks", "placentaEntries", "skinEntries"],
+  OPTIONAL_COUNT_KEYS: ["stockProducts", "stockOrders", "stockAdjustments", "bowelEntries", "dayMarks", "placentaEntries", "skinEntries", "careItems", "careEvents", "measureSources"],
   KNOWN_TOP_KEYS: [
     "schemaVersion", "profile", "goals", "dailyRecords", "proteinEntries", "conditionEntries", "cycleEntries",
     "guardrails", "injections", "injectionSchedule", "injectionStock", "proteinProducts", "registeredFoods", "ui",
-    "stockProducts", "stockOrders", "stockAdjustments", "bowelEntries", "dayMarks", "placentaEntries", "skinEntries",
+    "stockProducts", "stockOrders", "stockAdjustments", "bowelEntries", "dayMarks", "placentaEntries", "skinEntries", "careItems", "careEvents", "measureSources",
   ],
   SCREENS: ["home", "records", "injection", "composition", "settings"],
 
@@ -265,6 +272,7 @@ const Backup = {
     }
     if (fileVersion < 9) warnings.push("このバックアップには排便・補給なし・プラセンタの項目がありません。これらは空になります。");
     if (fileVersion < 10) warnings.push("このバックアップには肌の記録の項目がありません。肌の記録は空になります（いまの肌の記録は、復元すると消えます）。");
+    if (fileVersion < 11) warnings.push("このバックアップには肌の測定元とケアの項目がありません。これらは空になります（いまの測定元の指定は、復元すると消えます）。");
     // 在庫の設定が無いバックアップ（開発中の形式）は、初期値を入れる。既存の投与済みの記録は削除せず、
     // 実記録かテスト用か判別できないので「要確認」にする（24本から自動で差し引かない）
     if (this._isObj(candidate) && candidate.schemaVersion === SCHEMA_VERSION) {
@@ -451,7 +459,28 @@ const Backup = {
       const inc = new Set((incoming && Array.isArray(incoming[k]) ? incoming[k] : []).filter((r) => this._isObj(r)).map(keyOf));
       out[k] = cur.filter((r) => !inc.has(keyOf(r))).length;
     }
+    const sources = this._lostSkinSources(incoming, current);
+    if (sources) out.skinSource = sources;
     return out;
+  },
+
+  // 今は測定元が分かる肌の記録で、置き換え後に同じ記録の測定元が無くなる・別のものになる件数。
+  // 記録そのものが無くなる分は skinEntries で数える
+  _lostSkinSources(incoming, current) {
+    const list = (s, k) => (s && Array.isArray(s[k]) ? s[k].filter((r) => this._isObj(r)) : []);
+    const keyOf = (r) => `${r.id}|${r.createdAt}`;
+    const sourceOf = (s) => {
+      const byId = new Map(list(s, "measureSources").map((m) => [m.id, m]));
+      return (e) => {
+        if (e.measureSourceId === undefined || e.measureSourceId === null) return null;
+        const m = byId.get(e.measureSourceId);
+        return `${e.measureSourceId}|${m ? m.createdAt : ""}`;
+      };
+    };
+    const curOf = sourceOf(current);
+    const incOf = sourceOf(incoming);
+    const inc = new Map(list(incoming, "skinEntries").map((r) => [keyOf(r), r]));
+    return list(current, "skinEntries").filter((e) => curOf(e) !== null && inc.has(keyOf(e)) && incOf(inc.get(keyOf(e))) !== curOf(e)).length;
   },
 
   // 「復元前のデータに戻す」で、今の画面から外れる記録の件数（LOST_KEYS）。読めなければ null
@@ -474,7 +503,7 @@ const Backup = {
     };
     const freshness = this._freshness(representative.incoming, representative.current);
     const lost = this.lostRecords(candidate, currentState);
-    for (const k of this.LOST_KEYS) {
+    for (const k of [...this.LOST_KEYS, "skinSource"]) {
       if (lost[k] > 0) freshness.reasons.push(`現在ある${this.LIST_LABELS[k]}のうち${lost[k]}件が、バックアップにありません。`);
     }
     freshness.older = freshness.reasons.length > 0;
@@ -775,6 +804,7 @@ const Backup = {
 
     // 肌の記録（v10）
     this._validateSkin(s, { err, warn, str, date, ts, oneOf, isObj, list, uniqueIds });
+    this._validateCare(s, { err, warn, str, date, ts, intId, isObj, list, uniqueIds });
 
     // 在庫の記録（v8）: 薬剤名・注文と入庫・調整・費用
     this._validateStock(s, { err, warn, str, date, dateOrNull, tsOrNull, num, intId, oneOf, isObj, list, uniqueIds, doseOptions });
@@ -937,6 +967,85 @@ const Backup = {
     const today = this._today();
     if (!today || !s || !Array.isArray(s.skinEntries)) return 0;
     return s.skinEntries.filter((e) => this._isObj(e) && this._isRealISODate(e.date) && e.date > today).length;
+  },
+
+  // ケア商品・出来事・肌の測定元（v11）。参照切れと、書式の正しい未知の選択肢は警告にして値を保つ
+  //（エラーにすると、その1件のためにバックアップ全体が復元できなくなる）
+  _validateCare(s, v) {
+    const { err, warn, str, date, ts, intId, isObj, list, uniqueIds } = v;
+    const nul = (x) => (x === undefined ? null : x);
+    const stamps = (e, p) => {
+      for (const k of ["createdAt", "updatedAt"]) if (!ts(e[k])) err(`${p}.${k} が不正です`);
+    };
+    const choice = (x, listed, p) => {
+      if (x === null) return;
+      if (!str(x, 64)) return err(`${p} が不正です`);
+      if (!listed.includes(x)) warn(`${p}（${x}）は、このアプリの選択肢にありません（そのまま取り込みます）`);
+    };
+    const name = (e, p) => {
+      if (!str(e.name, this.LIMITS.name) || e.name === "") err(`${p}.name が不正です`);
+    };
+    const memo = (x, p) => {
+      if (x !== null && !str(x, this.LIMITS.text)) err(`${p} が不正です`);
+    };
+    const ref = (x, ids, p, label) => {
+      if (x === null) return;
+      if (!intId(x)) return err(`${p} が不正です`);
+      if (!ids.has(x)) warn(`${p} の${label}が見つかりません（不明として扱います）`);
+    };
+    const idsOf = (arr) => new Set(arr.filter((e) => isObj(e)).map((e) => e.id));
+    const today = this._today();
+
+    const sources = list("measureSources");
+    uniqueIds("measureSources", sources, true);
+    sources.forEach((e, i) => {
+      if (!isObj(e)) return;
+      const p = `measureSources[${i}]`;
+      name(e, p);
+      choice(nul(e.method), MEASURE_METHODS, `${p}.method`);
+      choice(nul(e.status), CARE_STATUSES, `${p}.status`);
+      if (typeof e.isDefault !== "boolean") err(`${p}.isDefault が真偽値ではありません`);
+      stamps(e, p);
+    });
+
+    const events = list("careEvents");
+    const items = list("careItems");
+    uniqueIds("careItems", items, true);
+    uniqueIds("careEvents", events, true);
+    const eventIds = idsOf(events);
+    const itemIds = idsOf(items);
+    items.forEach((e, i) => {
+      if (!isObj(e)) return;
+      const p = `careItems[${i}]`;
+      name(e, p);
+      choice(nul(e.category), CARE_CATEGORIES, `${p}.category`);
+      choice(nul(e.status), CARE_STATUSES, `${p}.status`);
+      memo(nul(e.purpose), `${p}.purpose`);
+      memo(nul(e.memo), `${p}.memo`);
+      ref(nul(e.referenceEventId), eventIds, `${p}.referenceEventId`, "起点の出来事");
+      stamps(e, p);
+    });
+    events.forEach((e, i) => {
+      if (!isObj(e)) return;
+      const p = `careEvents[${i}]`;
+      if (!intId(e.itemId)) err(`${p}.itemId が不正です`);
+      else if (!itemIds.has(e.itemId)) warn(`${p}.itemId の商品が見つかりません（不明として扱います）`);
+      choice(nul(e.type), CARE_EVENT_TYPES, `${p}.type`);
+      const d = nul(e.date);
+      if (d !== null && !date(d)) err(`${p}.date が日付ではありません`);
+      else if (d !== null && today && d > today) warn(`${p}.date が未来の日付です（${d}）`);
+      choice(nul(e.frequency), CARE_FREQUENCIES, `${p}.frequency`);
+      choice(nul(e.dryness), CARE_LEVELS, `${p}.dryness`);
+      choice(nul(e.irritation), CARE_LEVELS, `${p}.irritation`);
+      memo(nul(e.memo), `${p}.memo`);
+      stamps(e, p);
+    });
+
+    // 肌の記録の測定元。無い・null は不明
+    const sourceIds = idsOf(sources);
+    (Array.isArray(s.skinEntries) ? s.skinEntries : []).forEach((e, i) => {
+      if (isObj(e)) ref(nul(e.measureSourceId), sourceIds, `skinEntries[${i}].measureSourceId`, "測定元");
+    });
   },
 
   _validateSkin(s, v) {

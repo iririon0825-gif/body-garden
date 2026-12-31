@@ -325,7 +325,7 @@ test("更新の処理は localStorage に触れない（記録・自動バック
 });
 
 test("schemaVersion は 10（v36.4）", () => {
-  assert.match(read("js/data.js"), /const SCHEMA_VERSION = 10;/);
+  assert.match(read("js/data.js"), /const SCHEMA_VERSION = 11;/);
 });
 
 // ---------- 保存していない入力の判定 ----------

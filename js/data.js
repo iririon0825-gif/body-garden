@@ -3,7 +3,16 @@
 // すべて profile / goals / proteinProducts / registeredFoods に保持し、
 // UI側は必ずこれらを参照する。
 
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
+
+// ============ 肌の測定元・ケア履歴の選択肢（v11） ============
+// ケア商品・出来事の画面は後の版。値の形はここで確定し、バックアップの検査もこの一覧を見る
+const MEASURE_METHODS = ["ai_photo", "device", "self", "other"];
+const CARE_STATUSES = ["active", "archived"];
+const CARE_CATEGORIES = ["cleanser", "lotion", "cream", "serum", "retinol", "sunscreen", "other"];
+const CARE_EVENT_TYPES = ["start", "change", "pause", "resume", "stop", "note"];
+const CARE_FREQUENCIES = ["twice_daily", "daily", "weekly_several", "weekly", "as_needed"];
+const CARE_LEVELS = ["none", "little", "strong"];
 
 // ============ 注射管理の定数 ============
 // 製剤規格（マンジャロ皮下注アテオス、各0.5mL）。出典: 日本イーライリリー電子添付文書
@@ -379,7 +388,10 @@ function createDefaultState() {
     bowelEntries: [], // 排便の記録（v9）
     dayMarks: [], // 「排便なし」「補給なし」の宣言（v9）
     placentaEntries: [], // プラセンタの記録（v9。画面は後の版）
-    skinEntries: [], // 肌の記録（v10）
+    skinEntries: [], // 肌の記録（v10）。v11 で measureSourceId（測定元。無い・null は不明）を持てる
+    careItems: [], // ケア商品（v11。画面は後の版）
+    careEvents: [], // ケアの出来事（v11。画面は後の版）
+    measureSources: [], // 肌の測定元（v11）
     proteinProducts: JSON.parse(JSON.stringify(DEFAULT_PROTEIN_PRODUCTS)),
     registeredFoods: JSON.parse(JSON.stringify(DEFAULT_REGISTERED_FOODS)),
     ui: {

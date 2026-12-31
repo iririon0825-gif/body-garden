@@ -401,11 +401,11 @@ test("トレンドの集計は、ワンタップの記録も同じように数�
 
 test("schemaVersion 9・Backup形式1のまま。quickScoopsありでも無しでも、バックアップの書き出し→読み込みを通る", () => {
   const t = setup();
-  assert.equal(t.env.get("SCHEMA_VERSION"), 10);
+  assert.equal(t.env.get("SCHEMA_VERSION"), 11);
   assert.equal(t.env.Backup.FORMAT_VERSION, 1);
   const s = stateWith(t, [winzone({ quickScoops: 3 }), winzone({ id: "p2", isDefault: false })]);
   tap(t, s, "whey-quick");
-  assert.equal(JSON.parse(t.env.ls.getItem(t.env.STORAGE_KEY)).schemaVersion, 10);
+  assert.equal(JSON.parse(t.env.ls.getItem(t.env.STORAGE_KEY)).schemaVersion, 11);
   const parsed = t.env.Backup.parse(t.env.Backup.serialize(s), null);
   assert.equal(parsed.ok, true, JSON.stringify(parsed.message || parsed));
   assert.equal(parsed.state.proteinProducts[0].quickScoops, 3, "いつもの量は、バックアップで保たれる");

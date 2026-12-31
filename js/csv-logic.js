@@ -479,10 +479,12 @@ const CsvLogic = {
     const base = this.buildSkin(state, now);
     const byId = new Map(this._list(state.skinEntries).map((e) => [e.id, e]));
     return {
-      headers: [...base.headers, ...this.SKIN_LEGACY_COLUMNS.map((c) => c[1])],
+      headers: [...base.headers, ...this.SKIN_LEGACY_COLUMNS.map((c) => c[1]), "測定元"],
       rows: base.rows.map((r) => {
-        const legacy = (byId.get(r[0]) || {}).legacy || {};
-        return [...r, ...this.SKIN_LEGACY_COLUMNS.map(([k]) => (legacy[k] === undefined ? null : legacy[k]))];
+        const entry = byId.get(r[0]) || {};
+        const legacy = entry.legacy || {};
+        const source = typeof SkinSources !== "undefined" ? SkinSources.label(state, SkinSources.idOf(entry)) : "不明";
+        return [...r, ...this.SKIN_LEGACY_COLUMNS.map(([k]) => (legacy[k] === undefined ? null : legacy[k])), source];
       }),
     };
   },

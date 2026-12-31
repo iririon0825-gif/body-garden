@@ -158,6 +158,8 @@ const PasteLogic = {
       const bad = this._rowCommon(row, i, seen, this.SKIN_ACTIONS);
       if (bad) return bad;
       if (row.form !== "A" && row.form !== "B") return `${i + 1}行目の形（form）が正しくありません。`;
+      const src = row.measureSourceId;
+      if (src !== undefined && src !== null && !(Number.isSafeInteger(src) && src > 0)) return `${i + 1}行目の測定元の指定が正しくありません。`;
       if (row.form === "A" && row.cells !== undefined && row.cells !== null) return `${i + 1}行目：形Aの行に cells は付けられません。`;
       if (row.form === "B" && row.cells !== undefined && row.cells !== null && !this._cells(row.cells)) return `${i + 1}行目の cells の形式が正しくありません。`;
       if (!this._isObj(row.values)) return `${i + 1}行目の値の形式が正しくありません。`;
@@ -254,6 +256,8 @@ const PasteLogic = {
     const earlier = new Map(); // 前の行の日付（実在する日付）→ 最初の rowId
     return rows.map((row) => {
       const final = this._skinFinal(row, now);
+      // 測定元は、貼り付けの行が持つ（画面で選んだもの。不明は null）
+      final.measureSourceId = row.measureSourceId === undefined ? null : row.measureSourceId;
       const item = { rowId: row.rowId, status: null, final, counterparts: [], sameDays: [], origDates: [], pasteWith: null, priorDate: null };
       if (!final.ok) item.status = "blocked";
       else {
@@ -308,6 +312,7 @@ const PasteLogic = {
         date: cls[i].final.date,
         values: cls[i].final.values,
         memo: cls[i].final.memo,
+        measureSourceId: cls[i].final.measureSourceId,
         problems: cls[i].final.problems,
         editedKeys: row.editedKeys.slice().sort(),
         issues: row.issues,
@@ -395,7 +400,9 @@ const PasteLogic = {
   },
   // 置き換えの確認に結びつける文字：今の記録の全体と、新しい値
   confirmationOf(entry, final) {
-    return this._canonical({ before: entry, after: { date: final.date, values: final.values, memo: final.memo } });
+    const after = { date: final.date, values: final.values, memo: final.memo };
+    if (final.measureSourceId !== null && final.measureSourceId !== undefined) after.measureSourceId = final.measureSourceId;
+    return this._canonical({ before: entry, after });
   },
   _matchesTarget(e, t) {
     return this._isObj(e) && e.id === t.id && e.createdAt === t.createdAt && this._ref(e).updatedAt === t.updatedAt;
@@ -405,6 +412,9 @@ const PasteLogic = {
     const rec = { ...entry };
     for (const f of SKIN_FIELDS) rec[f.key] = final.values[f.key];
     rec.memo = final.memo;
+    // 値を置き換えるので、測定元も必ず今回のものにする（不明なら消す）。前の測定元を残さない
+    if (final.measureSourceId === null || final.measureSourceId === undefined) delete rec.measureSourceId;
+    else rec.measureSourceId = final.measureSourceId;
     rec.updatedAt = nowIso;
     return rec;
   },
@@ -446,6 +456,7 @@ const PasteLogic = {
     const rec = { date: final.date };
     for (const f of SKIN_FIELDS) rec[f.key] = final.values[f.key];
     Object.assign(rec, { memo: final.memo, override: null, source: "import", externalKey: key, createdAt: nowIso, updatedAt: nowIso });
+    if (final.measureSourceId !== null && final.measureSourceId !== undefined) rec.measureSourceId = final.measureSourceId;
     return rec;
   },
 
@@ -470,6 +481,9 @@ const PasteLogic = {
     const nowIso = now.toISOString();
     const skinBefore = Array.isArray(base.skinEntries) ? base.skinEntries : [];
     const ctx = this._selectionCtx(RecordLogic.list(base, "skinEntries"), cls, nowIso);
+    if (plan.rows.some((r) => r.measureSourceId !== undefined && r.measureSourceId !== null && !SkinSources.byId(base, r.measureSourceId))) {
+      return this._fail("PLAN_INVALID", { message: "選んだ測定元が見つかりません。選び直してください。" });
+    }
     for (let i = 0; i < plan.rows.length; i++) {
       const bad = this._skinSelection(plan.rows[i], cls[i], i, ctx);
       if (bad) return this._fail("PLAN_INVALID", { message: bad });
@@ -492,7 +506,7 @@ const PasteLogic = {
         continue;
       }
       const key = this._takeKey(used, this.SKIN_PREFIX, c.final.base);
-      const built = SkinLogic._build({ date: c.final.date, ...c.final.values, memo: c.final.memo, override: null }, now, "import", key);
+      const built = SkinLogic._build({ date: c.final.date, ...c.final.values, memo: c.final.memo, override: null, measureSourceId: c.final.measureSourceId }, now, "import", key);
       if (!built.ok) return this._fail("PLAN_INVALID", { message: `rowId ${row.rowId}: ${built.message}` });
       added.push({ id: idBase + added.length, ...built.record });
     }

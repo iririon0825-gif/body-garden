@@ -85,11 +85,11 @@ test("触らない CSS（背景・Hero・人物・花瓶・体調の花飾り・
 const PROTECTED = {
   "js/stock-logic.js": "60a8a50c793e2e594397e6a00fffc2f7706f649224a61ced6f81d0767a796e6b",
   "js/injection-logic.js": "107efc42910dadc5ddcefaeca775dc7f9b9252d93a92dc5313bfc5281ba08442",
-  "js/storage.js": "d8dd1ce789092819bc0af7c5fe929969ce1e15e0b8f68e5b8a54585e04f3baa9", // v36.4（schema 10。MIGRATIONS[9]・同じ版の補完を移行後にも通す。レビュー反映）
-  "js/backup.js": "4e2d91c5a01147f530a8349e19da7ed5fedcf4564a9472f73522fed7cf1247c7", // v36.5（cycleEntries[].source の検証を足しただけ。v36.4: skinEntries の検証・件数欄・復元の確認。schema 10）
-  "js/data.js": "7c370881a74846802cc54612066253d8324c265fb85be740858de6155f0a0cf1", // v36.4（schema 10・skinEntries・肌の定数）
+  "js/storage.js": "8edac470a3e46e15813029b5113115f0a97c717aac5fc9f7f82fa475cf33602d", // v36.7.3（schema 11。MIGRATIONS[10]・ケアと測定元の入れ物・移行前の控えの追加退避。承認済み）
+  "js/backup.js": "e7156094ff224e121ce099559a0f42c0370f200fd1e7cfc426150bdb4fd79639", // v36.7.3（schema 11。新しい一覧の登録と検査・測定元が外れる件数の確認。承認済み）
+  "js/data.js": "ff58f62db0867c0e731e72661127df2d99d995e5ba9d39cfa0626f77e0ada00c", // v36.7.3（schema 11・ケアと測定元の定数。承認済み）
   "js/sheets-sync.js": "cf4c60ef06e96652e34af7e6545e264bd0268aefc9a456b2d3706f0e35883c35", // v35.4（同期の上書き保護。承認済み）
-  "js/ui-sheets-sync.js": "e9b4ce1cc5742dd792e9f1832c9422995a90d5578146b59e56b2b5743e9a09e6", // v36.4（比較画面に肌の記録の行）
+  "js/ui-sheets-sync.js": "35c9864454d15456943708617fee015491ff537b696353ed97da00b771b8dc9b", // v36.7.3（比較画面に新しい一覧の行。承認済み）
   "js/ui-injection.js": "ccb2b7d51582d47421d120e2472b51a5eb6edd0595a841579789baf12b398cff",
   "js/ui-cycle.js": "10b5ae4c6b0d8394ee6d7c94d8fa8c6329602795d8853e4825c82aea8e442890",
   "js/protein-logic.js": "4f9ad3246b652f4d4e581aa26500581be59f9bb6a8eedcd1bfc5afd5fd371c06",
@@ -114,7 +114,7 @@ test("変更範囲の外は v35.1 のまま: Apps Script・保存・バックア
 
 test("schema は 10（v36.4）、バックアップ形式は 1 のまま。新しい localStorage キー・保存項目を足さない", () => {
   const env = loadEnv();
-  assert.equal(env.get("SCHEMA_VERSION"), 10);
+  assert.equal(env.get("SCHEMA_VERSION"), 11);
   assert.match(read("js/backup.js"), /FORMAT(?:_VERSION)?\s*[:=]\s*1\b/);
   for (const f of ["js/done-logic.js", "js/ui-done.js", "js/ui-cycle-home.js"]) {
     const code = lf(read(f)).split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
@@ -128,11 +128,11 @@ test("schema は 10（v36.4）、バックアップ形式は 1 のまま。新�
 
 // ---------- 版番号の整合・読み込み ----------
 
-test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.7.2 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
+test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.7.3 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
   const html = read("index.html");
-  assert.match(html, /<meta name="app-version" content="36\.7\.2"/);
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.7\.2";/);
-  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.7\.2";/);
+  assert.match(html, /<meta name="app-version" content="36\.7\.3"/);
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.7\.3";/);
+  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.7\.3";/);
   for (const f of ["done-logic", "ui-done", "ui-cycle-home", "ui-injection-done"]) assert.equal([...html.matchAll(new RegExp(`js/${f}\\.js\\?t=\\d+`, "g"))].length, 1, f);
   // 読み込み順：どれも実行時に参照するだけ（読み込み時に呼ばない）ので、app.js より前に揃っていればよい
   const pos = (f) => html.indexOf(`js/${f}.js`);

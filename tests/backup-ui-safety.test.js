@@ -47,7 +47,7 @@ test("R10: default stateの最上位項目とKNOWN_TOP_KEYSが一致し、schema
   const state = env.get("createDefaultState()");
   assert.deepEqual(Object.keys(state).sort(), clone(env.Backup.KNOWN_TOP_KEYS).sort());
   assert.ok(env.Backup.COUNT_KEYS.every((k) => Array.isArray(state[k])));
-  assert.equal(state.schemaVersion, 10);
+  assert.equal(state.schemaVersion, 11);
   assert.equal(env.Backup.FORMAT_VERSION, 1);
 });
 

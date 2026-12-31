@@ -61,7 +61,8 @@ const SkinUI = {
     const now = this._now();
     const total = SkinLogic.entries(state).length;
     const last = SkinLogic.latest(state, this._now());
-    const { prev } = SkinGraphLogic.latestPair(state, now);
+    // 前回との差は、最新の記録と同じ測定元の記録だけから出す
+    const { prev } = SkinGraphLogic.latestPair(last ? SkinSources.scoped(state, SkinSources.keyOf(state, last)) : state, now);
     const writable = !Storage.readOnly;
     let summary;
     if (last) {
@@ -190,7 +191,8 @@ const SkinUI = {
     const values = {};
     SKIN_FIELDS.forEach((f) => (values[f.key] = typeof entry[f.key] === "number" ? String(entry[f.key]) : ""));
     const o = entry.override || {};
-    return { date: entry.date, values, memo: entry.memo || "", overrideDay: o.cycleDay ? String(o.cycleDay) : "", overridePhase: o.phase || "" };
+    const sourceId = SkinSources.idOf(entry);
+    return { date: entry.date, values, memo: entry.memo || "", overrideDay: o.cycleDay ? String(o.cycleDay) : "", overridePhase: o.phase || "", source: sourceId === null ? "" : String(sourceId) };
   },
 
   _readRaw() {
@@ -200,7 +202,9 @@ const SkinUI = {
     };
     const values = {};
     SKIN_FIELDS.forEach((f) => (values[f.key] = v(`skin-v-${f.key}`)));
-    return { date: v("skin-date"), values, memo: v("skin-memo"), overrideDay: v("skin-ov-day"), overridePhase: v("skin-ov-phase") };
+    const raw = { date: v("skin-date"), values, memo: v("skin-memo"), overrideDay: v("skin-ov-day"), overridePhase: v("skin-ov-phase") };
+    if (document.getElementById("skin-source")) raw.source = v("skin-source");
+    return raw;
   },
 
   // 値・メモ・手直しがすべて空の下書き（日付だけ）は引き継がない
@@ -285,10 +289,71 @@ const SkinUI = {
     return this._editing ? `この日には、ほかに${n}件の記録があります。` : `この日の記録が${n}件あります。保存すると別の1件として追加します（上書きしません）。`;
   },
 
+  // 測定元の選択肢。非表示の測定元は、いまその値が入っているときだけ出す
+  sourceOptions(state, selected) {
+    const list = SkinSources.list(state).filter((m) => m.status !== "archived" || String(m.id) === selected);
+    return [`<option value=""${selected ? "" : " selected"}>不明</option>`]
+      .concat(list.map((m) => `<option value="${m.id}"${String(m.id) === selected ? " selected" : ""}>${escapeHtml(m.name)}</option>`))
+      .join("");
+  },
+
+  _sourcesOpen: false,
+  _sourceMsg: "",
+
+  // 測定元の登録と管理（削除はしない。非表示にするだけ）
+  sourcesHtml(state) {
+    const off = Storage.readOnly ? " disabled" : "";
+    const rows = SkinSources.list(state)
+      .map((m) => {
+        const archived = m.status === "archived";
+        const act = (name, label) => `<button type="button" class="btn-text" data-skin-source-act="${name}" data-source-id="${m.id}"${off}>${label}</button>`;
+        const note = [SkinSources.METHOD_LABELS[m.method] || "", m.isDefault ? "新しい記録の初期値" : "", archived ? "非表示" : ""].filter(Boolean).join("・");
+        return `<li class="cond-row"><b>${escapeHtml(m.name)}</b> <small>${escapeHtml(note)}</small><div class="cond-actions">${archived ? act("show", "表示に戻す") : `${m.isDefault ? act("undefault", "初期値をやめる") : act("default", "初期値にする")}${act("hide", "非表示にする")}`}</div></li>`;
+      })
+      .join("");
+    const methods = MEASURE_METHODS.map((k) => `<option value="${k}">${escapeHtml(SkinSources.METHOD_LABELS[k])}</option>`).join("");
+    return `<details class="bowel-details" id="skin-sources"${this._sourcesOpen ? " open" : ""}><summary>測定元を登録・管理</summary>
+        <p class="cond-note">どの診断・機器で測ったかを分けて記録します。違う測定元の値は比べません。過去の記録は「不明」のままです。</p>
+        ${rows ? `<ul class="cond-list">${rows}</ul>` : ""}
+        <div class="skin-grid skin-grid-1">
+          <label class="form-field"><span>名前（診断や機器の名前）</span><input type="text" id="skin-source-name" maxlength="40" autocomplete="off" /></label>
+          <label class="form-field"><span>方式</span><select id="skin-source-method">${methods}</select></label>
+        </div>
+        <label class="import-check"><input type="checkbox" id="skin-source-default" checked /><span>新しい記録の初期値にする</span></label>
+        ${this._sourceMsg ? `<p class="form-error" role="alert">${escapeHtml(this._sourceMsg)}</p>` : ""}
+        <div class="cond-actions"><button type="button" class="btn-secondary" data-skin-source-add${off}>測定元を登録</button></div>
+      </details>`;
+  },
+
+  _bindSources(root, state, click) {
+    const el = (id) => document.getElementById(id);
+    // 入力中の内容を残したまま描き直す
+    const done = (result, nextSource) => {
+      this._sourceMsg = result.ok ? "" : result.message;
+      this._sourcesOpen = true;
+      this._draft = this._readRaw();
+      if (result.ok && nextSource !== undefined && !this._editing) this._draft.source = nextSource;
+      this._keepImageRender(state);
+    };
+    click("[data-skin-source-add]", () => {
+      const isDefault = el("skin-source-default").checked;
+      const result = SkinSources.add(state, { name: el("skin-source-name").value, method: el("skin-source-method").value, isDefault }, this._now());
+      done(result, result.ok && isDefault ? String(result.entry.id) : undefined);
+    });
+    click("[data-skin-source-act]", (b) => {
+      const id = Number(b.dataset.sourceId);
+      const act = b.dataset.skinSourceAct;
+      const result = act === "hide" || act === "show" ? SkinSources.setArchived(state, id, act === "hide", this._now()) : SkinSources.setDefault(state, act === "default" ? id : null, this._now());
+      done(result, act === "default" ? String(id) : act === "hide" && el("skin-source").value === String(id) ? "" : undefined);
+    });
+  },
+
   inputHtml(state) {
     const editing = this._editing;
     if (!this._draft) this._draft = this._defaultDraft();
     const d = this._draft;
+    // 新しい記録の測定元は、初期値にしている測定元から始める
+    if (d.source === undefined) d.source = editing ? "" : String(SkinSources.defaultId(state) || "");
     const today = this._today();
     const off = Storage.readOnly ? " disabled" : "";
     const field = (key, label) => {
@@ -322,7 +387,9 @@ const SkinUI = {
         </div>
         <div class="skin-grid skin-grid-1">
           <label class="form-field"><span>日付</span><input type="date" id="skin-date" data-skin-value value="${escapeHtml(d.date)}" max="${today}" /></label>
+          <label class="form-field"><span>測定元</span><select id="skin-source" data-skin-value>${this.sourceOptions(state, d.source)}</select></label>
         </div>
+        ${this.sourcesHtml(state)}
         <p class="skin-note" id="skin-stale" role="status"${stale ? "" : " hidden"}>${escapeHtml(stale)}</p>
         ${groups}
         <div class="skin-cycle"><span id="skin-cycle-text" role="status">${escapeHtml(this.cycleText(state, d))}</span><button type="button" class="btn-text" data-skin-ov-toggle>直す</button></div>
@@ -422,6 +489,7 @@ ${escapeHtml(d.memo)}</textarea></label>
         <div class="skin-hero"><div><small>肌スコア</small><b>${escapeHtml(this._num(e.total))}</b></div><div><small>肌年齢</small><b>${escapeHtml(this._num(e.skinAge))}</b></div></div>
         ${groups}
         <p class="skin-cycle"><span>${escapeHtml(this._cycleLine(e, r))}</span></p>
+        <p class="cond-note">測定元：${escapeHtml(SkinSources.label(state, SkinSources.idOf(e)))}</p>
         ${manual}
         ${e.memo ? `<p class="cond-row-memo">メモ：${escapeHtml(e.memo)}</p>` : ""}
         <div class="cond-actions"><button type="button" class="btn-secondary" data-skin-edit ${this._ref(e)}${writable ? "" : " disabled"}>編集</button><button type="button" class="btn-text" data-skin-del ${this._ref(e)}${writable ? "" : " disabled"}>削除</button></div>
@@ -517,6 +585,7 @@ ${escapeHtml(d.memo)}</textarea></label>
     });
     click("[data-skin-save]", () => this._save(state));
     click("[data-skin-paste]", () => this.openPaste());
+    this._bindSources(root, state, click);
     this._bindImage(root);
   },
 

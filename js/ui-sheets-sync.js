@@ -95,6 +95,9 @@ const SheetsSyncUI = {
     ["dayMarks", "「なし」の宣言"],
     ["placentaEntries", "プラセンタの記録"],
     ["skinEntries", "肌の記録"],
+    ["careItems", "ケア商品"],
+    ["careEvents", "ケアの出来事"],
+    ["measureSources", "肌の測定元"],
   ],
 
   // HOME の知らせを閉じる操作（閉じても、バックアップの状態は変わらない）

@@ -314,6 +314,17 @@ const MIGRATIONS = {
     }
     state.schemaVersion = 10;
     return state;
+  },
+
+  // v10: ケア商品・ケアの出来事・測定元の入れ物が無い。v11: 空の3項目を足すだけの冪等な移行。
+  // 既存の記録は一切変えない。肌の記録に measureSourceId は足さない（無い＝測定元は不明）。
+  10: (state) => {
+    for (const k of ["careItems", "careEvents", "measureSources"]) {
+      if (state[k] === undefined || state[k] === null) state[k] = [];
+      else if (!Array.isArray(state[k])) throw new Error("ケア・測定元の記録の形式が正しくありません");
+    }
+    state.schemaVersion = 11;
+    return state;
   },
 };
 
@@ -407,7 +418,10 @@ const Storage = {
       const backupKey = `${STORAGE_KEY}.preMigration.v${storedVersion}`;
       let backedUp = false;
       try {
-        if (localStorage.getItem(backupKey) === null) localStorage.setItem(backupKey, raw);
+        const kept = localStorage.getItem(backupKey);
+        if (kept === null) localStorage.setItem(backupKey, raw);
+        // 前に移行を試みた時の控えが残っていて、今の内容と違うときは、古い控えを残したまま日時付きの別のキーにも退避する
+        else if (kept !== raw) localStorage.setItem(`${backupKey}.${new Date().toISOString().replace(/[:.]/g, "-")}`, raw);
         backedUp = true;
       } catch (e) {
         console.error("[BodyGarden] 移行前の退避に失敗。移行結果は保存しません", e);
@@ -440,7 +454,7 @@ const Storage = {
     // 同じ版のデータは変換不要なので、読み込みだけでは書き込まない。
     // ただし在庫の設定（開発中のv5データ）や在庫の記録の入れ物が無いときだけ、初期値を入れて保存する
     // （既存の記録は変更しない。入れ物が無いままだと、書き出したバックアップを復元できないため）
-    const recordLists = ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries"];
+    const recordLists = ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries", "careItems", "careEvents", "measureSources"];
     // 配列でない値は上書きしない。そのまま起動すると、書き出すバックアップがすべて復元できなくなる
     if (recordLists.some((k) => state[k] !== undefined && state[k] !== null && !Array.isArray(state[k]))) {
       console.error("[BodyGarden] 記録の形式が正しくありません。何も保存しません");
@@ -454,7 +468,7 @@ const Storage = {
 
   // 在庫の設定・在庫と記録の入れ物が無いときだけ初期値を入れる（既存の記録は変更しない）。補ったら true
   _completeContainers(state) {
-    const recordLists = ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries"];
+    const recordLists = ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries", "careItems", "careEvents", "measureSources"];
     const missingLists = ["stockProducts", "stockOrders", "stockAdjustments", ...recordLists].filter((k) => state[k] === undefined || state[k] === null);
     if (!state.injectionStock || !state.injectionSchedule || missingLists.length) {
       if (!state.injectionSchedule) state.injectionSchedule = createDefaultInjectionSchedule();

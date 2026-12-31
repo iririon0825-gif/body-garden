@@ -59,6 +59,7 @@ const PasteUI = {
       active: false,
       stage: "input", // input | overLimit | confirm | replace | backup | running | result | fail | f3 | undoConfirm | undoResult
       text: "",
+      source: undefined, // 肌の測定元の id（null＝不明。undefined＝まだ選んでいない→初期値）
       product: { choice: "", custom: "" }, // Placenta の薬剤名（choice: "" | 名前 | "__other"）
       msg: "", // 貼り付け画面の案内（読めない理由など）
       notice: "", // 確認画面の案内（内容が変わった・初期値に戻したなど）
@@ -315,6 +316,11 @@ const PasteUI = {
         ${s.product.choice === "__other" ? `<label class="form-field"><span>薬剤名を入力</span><input type="text" maxlength="500" autocomplete="off" data-paste-product-custom value="${this._e(s.product.custom)}" /></label>` : ""}
         ${this._productOk(this._productName(s)) ? "" : this._p("薬剤名を選ぶと進めます", "backup-meta")}`;
     }
+    if (kind === "skin") {
+      if (s.source === undefined) s.source = SkinSources.defaultId(state);
+      const opts = [`<option value="">不明</option>`].concat(SkinSources.active(state).map((m) => `<option value="${m.id}"${s.source === m.id ? " selected" : ""}>${this._e(m.name)}</option>`)).join("");
+      product = `<label class="form-field"><span>測定元（この文章の記録すべて）</span><select data-paste-source>${opts}</select></label>`;
+    }
     const body = `${ro ? this._p("いまは変更を保存できません", "backup-note") : ""}
       ${product}
       <label class="form-field paste-text"><span>${kind === "skin" ? "1件ずつ、日付から始めてください" : "1行に1件"}</span><textarea class="cond-textarea paste-area" rows="8" autocapitalize="off" autocorrect="off" spellcheck="false" data-paste-text placeholder="ここに貼り付け">
@@ -524,6 +530,8 @@ ${this._e(s.text)}</textarea></label>
     const row = { rowId: r.rowId, form: r.form, issues: r.issues.map((it) => ({ kind: it.kind, key: it.key, raw: it.raw, resolution: it.resolution })), date: r.date, values: { ...r.values }, memo: r.memo, editedKeys: r.edited.slice(), action: r.action };
     if (r.form === "B") row.cells = r.cells === null ? null : r.cells.slice();
     if (r.memoLike) row.memoLike = true;
+    const source = this._st("skin").source;
+    if (source) row.measureSourceId = source;
     if (r.action === "replace") {
       row.target = r.target ? { id: r.target.id, createdAt: r.target.createdAt, updatedAt: r.target.updatedAt } : null;
       row.confirmed = r.confirmed === null ? "" : r.confirmed;
@@ -746,7 +754,7 @@ ${this._e(s.text)}</textarea></label>
     const unread = (s.parsed && s.parsed.unread) || [];
     const autoOff = s.rows.filter((r) => this._isAutoOff(s, r)).length;
     const sum = `<div class="import-block"><p class="import-sum">${s.rows.length}件：${this._e(this._countsText(counts))}</p>
-      ${this._p("まだ保存していません")}${this._chunkTitle(s) ? this._p(this._e(this._chunkTitle(s)), "backup-meta") : ""}
+      ${this._p("まだ保存していません")}${this._p(`測定元：${this._e(SkinSources.label(state, s.source))}`, "backup-meta")}${this._chunkTitle(s) ? this._p(this._e(this._chunkTitle(s)), "backup-meta") : ""}
       ${s.notice ? this._p(this._e(s.notice), "form-error") : ""}
       ${autoOff ? this._p(`確認が必要で、最初は「追加しない」の行：${autoOff}件`, "form-error") : ""}
       ${unread.length ? this._p(`読まなかった文字が${unread.length}件あります。この文字は保存されません。下の「読まなかった文字」で確かめてください。`, "form-error") : ""}
@@ -1093,7 +1101,7 @@ ${this._e(r.memo)}</textarea></label>`
       ["肌年齢", entry.skinAge, after("skinAge")],
     ];
     const tr = (name, b, a) => `<tr><td>${this._e(name)}</td><td>${this._e(show(b))}</td><td>${goneMark(a)}</td></tr>`;
-    const table = `<table class="paste-table"><tr><th></th><th>今の記録</th><th>置き換え後</th></tr>${main.map((m) => tr(m[0], m[1], m[2])).join("")}<tr><td>メモ</td><td>${this._e(entry.memo ? entry.memo : "—")}</td><td>${memoAfter ? this._e(memoAfter) : '<b class="form-error">なし</b>'}</td></tr></table>`;
+    const table = `<table class="paste-table"><tr><th></th><th>今の記録</th><th>置き換え後</th></tr>${main.map((m) => tr(m[0], m[1], m[2])).join("")}<tr><td>測定元</td><td>${this._e(SkinSources.label(state, SkinSources.idOf(entry)))}</td><td>${this._e(SkinSources.label(state, s.source))}</td></tr><tr><td>メモ</td><td>${this._e(entry.memo ? entry.memo : "—")}</td><td>${memoAfter ? this._e(memoAfter) : '<b class="form-error">なし</b>'}</td></tr></table>`;
     const nine = `<table class="paste-table"><tr><th>項目</th><th>前</th><th>後</th></tr>${this.NINE.map((k) => tr(this._label(k), entry[k], after(k))).join("")}</table>`;
     const goneList = cleared.length
       ? `<div class="paste-gone" role="alert"><b>消える項目</b><ul>${cleared.map((k) => (k === "memo" ? `<li>メモ（今の内容：${this._e(entry.memo)}）</li>` : `<li>${this._e(this._label(k))}（今の値：${this._e(entry[k])}）</li>`)).join("")}</ul></div>`
@@ -2008,7 +2016,14 @@ ${this._e(r.memo)}</textarea></label>`
       }
       if (d.pasteF !== undefined) this._onFieldInput(kind, d.pasteRow, d.pasteF, el.value);
     });
-    root.addEventListener("change", (e) => this._onChange(kind, e.target));
+    root.addEventListener("change", (e) => {
+      const t = e.target;
+      if (t && t.dataset && t.dataset.pasteSource !== undefined) {
+        this._st(kind).source = t.value === "" ? null : Number(t.value);
+        return;
+      }
+      this._onChange(kind, t);
+    });
     // ⓘ の開閉を覚えておく（描き直しても閉じない）。9項目の欄は、開いたときに作る
     root.addEventListener(
       "toggle",

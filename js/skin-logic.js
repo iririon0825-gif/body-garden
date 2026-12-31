@@ -8,6 +8,102 @@
 //  - 手で直した値（override）がある記録は、その値を表示する。null の側は自動
 //  - 写真は扱わない（画像は画面で一時表示するだけで、ここにも保存データにも入らない）
 
+// ============ 肌の測定元（v36.7.3、schema 11） ============
+// どの診断・機器で測ったか。過去の記録は「不明」のまま（推測で埋めない）。
+// 削除はしない（非表示にするだけ）。番号を使い回すと、過去の記録が別の測定元に見えるため
+const SkinSources = {
+  KEY: "measureSources",
+  UNKNOWN: "unknown",
+  METHOD_LABELS: { ai_photo: "AI肌診断（写真）", device: "機器", self: "自己評価", other: "その他" },
+
+  list(state) {
+    return RecordLogic.list(state, this.KEY);
+  },
+  active(state) {
+    return this.list(state).filter((m) => m.status !== "archived");
+  },
+  byId(state, id) {
+    return this.list(state).find((m) => m.id === id) || null;
+  },
+  idOf(entry) {
+    return entry && Number.isSafeInteger(entry.measureSourceId) ? entry.measureSourceId : null;
+  },
+  // 比べてよい記録をまとめる鍵。測定元が無い・参照先が無い記録は「不明」
+  keyOf(state, entry) {
+    const id = this.idOf(entry);
+    return id !== null && this.byId(state, id) ? String(id) : this.UNKNOWN;
+  },
+  label(state, id) {
+    const m = id === null || id === undefined ? null : this.byId(state, id);
+    return m ? m.name : "不明";
+  },
+  labelOfKey(state, key) {
+    return key === this.UNKNOWN ? "不明" : this.label(state, Number(key));
+  },
+  defaultId(state) {
+    const m = this.active(state).find((x) => x.isDefault === true);
+    return m ? m.id : null;
+  },
+  // 番号は、記録が参照している番号より大きいものを振る
+  _nextId(state) {
+    const used = RecordLogic.list(state, "skinEntries").map((e) => ({ id: this.idOf(e) || 0 }));
+    return nextSequentialId([...this.list(state), ...used]);
+  },
+
+  add(state, input, now = new Date()) {
+    return RecordLogic.commit(state, () => {
+      const i = input || {};
+      const name = typeof i.name === "string" ? i.name.trim() : "";
+      if (!name || [...name].length > 40) return RecordLogic.fail("INVALID_NAME", "測定元の名前を40字以内で入力してください。");
+      if (this.list(state).some((m) => m.name === name)) return RecordLogic.fail("DUPLICATE_NAME", "同じ名前の測定元があります。");
+      if (!MEASURE_METHODS.includes(i.method)) return RecordLogic.fail("INVALID_METHOD", "測定の方式を選んでください。");
+      const stamp = now.toISOString();
+      const isDefault = i.isDefault === true;
+      const entry = { id: this._nextId(state), name, method: i.method, isDefault, status: "active", createdAt: stamp, updatedAt: stamp };
+      const rest = isDefault ? this.list(state).map((m) => (m.isDefault ? { ...m, isDefault: false, updatedAt: stamp } : m)) : this.list(state);
+      state[this.KEY] = [...rest, entry];
+      return { ok: true, entry };
+    });
+  },
+  // 新しい記録の初期値。id が null なら、初期値なし（不明）
+  setDefault(state, id, now = new Date()) {
+    return RecordLogic.commit(state, () => {
+      const stamp = now.toISOString();
+      state[this.KEY] = this.list(state).map((m) => {
+        const isDefault = m.id === id && m.status !== "archived";
+        return !!m.isDefault === isDefault ? m : { ...m, isDefault, updatedAt: stamp };
+      });
+      return { ok: true };
+    });
+  },
+  setArchived(state, id, archived, now = new Date()) {
+    return RecordLogic.commit(state, () => {
+      if (!this.byId(state, id)) return RecordLogic.fail("NOT_FOUND", "測定元が見つかりません。");
+      const stamp = now.toISOString();
+      state[this.KEY] = this.list(state).map((m) => (m.id === id ? { ...m, status: archived ? "archived" : "active", isDefault: archived ? false : m.isDefault, updatedAt: stamp } : m));
+      return { ok: true };
+    });
+  },
+
+  // 記録にある測定元の鍵（記録の多い順ではなく、新しく使った順）
+  keys(state, records) {
+    const out = [];
+    for (let i = records.length - 1; i >= 0; i--) {
+      const k = this.keyOf(state, records[i]);
+      if (!out.includes(k)) out.push(k);
+    }
+    return out;
+  },
+  // 分析に渡す state。選んだ測定元の記録だけを残した写しで、保存データは変えない。
+  // selected が "unknown" 以外で includeUnknown のときだけ、不明の記録も一緒に数える。
+  // 違う測定元どうしが一緒になることはない
+  scoped(state, selected, includeUnknown = false) {
+    const all = Array.isArray(state && state.skinEntries) ? state.skinEntries : [];
+    const list = all.filter((e) => e && typeof e === "object" && (this.keyOf(state, e) === selected || (includeUnknown && this.keyOf(state, e) === this.UNKNOWN)));
+    return list.length === all.length ? state : { ...state, skinEntries: list };
+  },
+};
+
 const SkinLogic = {
   KEY: "skinEntries",
   SCORE_HIGH: 70, // 色分け：70以上
@@ -112,6 +208,11 @@ const SkinLogic = {
       updatedAt: now.toISOString(),
     };
     if (source === "import" && i.legacy && typeof i.legacy === "object") record.legacy = i.legacy; // 参考値。画面・集計には使わない
+    // 測定元は、分かるときだけ持つ（無い＝不明）
+    if (i.measureSourceId !== undefined && i.measureSourceId !== null) {
+      if (!Number.isSafeInteger(i.measureSourceId) || i.measureSourceId < 1) return RecordLogic.fail("INVALID_SOURCE", "測定元を選び直してください。");
+      record.measureSourceId = i.measureSourceId;
+    }
     const error = RecordLogic.checkDate(record.date, now) || this._checkValues(record) || this._memoError(record.memo);
     return error ? error : { ok: true, record };
   },
@@ -121,6 +222,7 @@ const SkinLogic = {
     return RecordLogic.commit(state, () => {
       const built = this._build(input, now, "app", null);
       if (!built.ok) return built;
+      if (built.record.measureSourceId !== undefined && !SkinSources.byId(state, built.record.measureSourceId)) return RecordLogic.fail("INVALID_SOURCE", "測定元を選び直してください。");
       const list = Array.isArray(state[this.KEY]) ? state[this.KEY] : [];
       const entry = { id: nextSequentialId(list), ...built.record };
       state[this.KEY] = [...list, entry];
@@ -159,8 +261,18 @@ const SkinLogic = {
         if (!o.ok) return o;
         if (JSON.stringify(o.value) !== JSON.stringify(cur.override === undefined ? null : cur.override)) changes.override = o.value;
       }
-      if (!Object.keys(changes).length) return { ok: true, entry: cur, unchanged: true };
+      let clearSource = false;
+      if ("measureSourceId" in p) {
+        const next = p.measureSourceId === undefined ? null : p.measureSourceId;
+        if (next !== SkinSources.idOf(cur)) {
+          if (next === null) clearSource = true;
+          else if (!SkinSources.byId(state, next)) return RecordLogic.fail("INVALID_SOURCE", "測定元を選び直してください。");
+          else changes.measureSourceId = next;
+        }
+      }
+      if (!Object.keys(changes).length && !clearSource) return { ok: true, entry: cur, unchanged: true };
       const entry = { ...cur, ...changes, updatedAt: now.toISOString() };
+      if (clearSource) delete entry.measureSourceId;
       const error = this._checkValues(entry);
       if (error) return error;
       state[this.KEY] = state[this.KEY].map((e) => (e === cur ? entry : e));
@@ -199,6 +311,8 @@ const SkinLogic = {
     if (Number.isNaN(day)) return RecordLogic.fail("INVALID_OVERRIDE_DAY", "周期Dayは数字で入力してください。");
     const phase = r.overridePhase === undefined || r.overridePhase === "" ? null : r.overridePhase;
     input.override = day === null && phase === null ? null : { cycleDay: day, phase };
+    // 測定元の欄があるときだけ渡す（"" は不明）
+    if (r.source !== undefined) input.measureSourceId = r.source === "" ? null : Number(r.source);
     return { ok: true, input };
   },
 

@@ -55,7 +55,7 @@ test("確定（取り込み）: 付録どおり肌 2→9・月経 4→8、終了
   assert.equal(t.s.cycleEntries.length, 8);
   // 保存データと state が同じ。版が先頭
   const raw = t.env.ls.map.get(t.env.STORAGE_KEY);
-  assert.match(raw, /^\{"schemaVersion":10,/);
+  assert.match(raw, /^\{"schemaVersion":11,/);
   assert.equal(t.env.IL.canonicalRaw(raw), t.env.IL.canonicalState(t.s));
   assert.equal(t.controls(), t.before);
   assert.equal(t.env.Backup.selfCheck(t.env.Backup.serialize(stored(t.env))).ok, true);
@@ -176,13 +176,13 @@ test("手順3: 保存データが読めない・空・壊れているときは U
 
 test("手順4: 保存データの版が新しければ読み取り専用（newerSchema）で READ_ONLY、古ければ STATE_MISMATCH", () => {
   const t = setup();
-  t.env.ls.map.set(t.env.STORAGE_KEY, t.raw.replace('"schemaVersion":10', '"schemaVersion":11'));
+  t.env.ls.map.set(t.env.STORAGE_KEY, t.raw.replace('"schemaVersion":11', '"schemaVersion":12'));
   const r = t.env.IL.commit(t.s, t.plan);
   assert.equal(r.code, "READ_ONLY");
   assert.equal(t.env.Storage.readOnlyReason, "newerSchema");
   assert.equal(t.env.ls.stateSets, 0);
   const u = setup();
-  u.env.ls.map.set(u.env.STORAGE_KEY, u.raw.replace('"schemaVersion":10', '"schemaVersion":9'));
+  u.env.ls.map.set(u.env.STORAGE_KEY, u.raw.replace('"schemaVersion":11', '"schemaVersion":10'));
   assert.equal(u.env.IL.commit(u.s, u.plan).code, "STATE_MISMATCH");
   assert.equal(u.env.ls.stateSets, 0);
 });
@@ -209,7 +209,7 @@ test("手順5: 保存内容と state が違えば STATE_MISMATCH（stateMismatch
   v.env.Storage.readOnly = false;
   assert.notEqual(Object.keys(reordered)[0], "schemaVersion");
   assert.equal(v.env.IL.commit(v.s, v.plan).ok, true);
-  assert.match(v.env.ls.map.get(v.env.STORAGE_KEY), /^\{"schemaVersion":10,/);
+  assert.match(v.env.ls.map.get(v.env.STORAGE_KEY), /^\{"schemaVersion":11,/);
 });
 
 test("基準と戻り先: バックアップ時と違えば必ず against=backup（先に判定）。確認時とだけ違えば preview。ui だけの変更では止まらない", () => {

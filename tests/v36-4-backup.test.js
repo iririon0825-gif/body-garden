@@ -77,7 +77,7 @@ test("v9 → v10: skinEntries の空配列を足すだけ。ほかの項目は s
   const s = env.Storage.load();
   assert.equal(env.Storage.readOnly, false);
   const after = stored(env);
-  assert.equal(after.schemaVersion, 10);
+  assert.equal(after.schemaVersion, 11);
   assert.deepEqual(after.skinEntries, []);
   assert.equal(Object.keys(after).length, Object.keys(before).length + 1);
   for (const k of Object.keys(before)) if (k !== "schemaVersion") assert.deepEqual(after[k], before[k], k);
@@ -155,9 +155,9 @@ test("同じ版（v10）: skinEntries が無ければ補い、配列でなけれ
 test("移行の連鎖: v1 からでも v10 まで進み、新しい版（v11）は読み取り専用のまま触らない", () => {
   const env = loadEnv();
   const migrated = env.Storage.migrate({ schemaVersion: 1, dailyRecords: [], injections: [] }, { strict: true });
-  assert.equal(migrated.schemaVersion, 10);
+  assert.equal(migrated.schemaVersion, 11);
   assert.deepEqual(clone(migrated.skinEntries), []);
-  const raw = JSON.stringify({ schemaVersion: 11, skinEntries: [skin()] });
+  const raw = JSON.stringify({ schemaVersion: 12, skinEntries: [skin()] });
   env.ls.map.set(env.STORAGE_KEY, raw);
   env.Storage.load();
   assert.equal(env.Storage.readOnlyReason, "newerSchema");
@@ -195,7 +195,7 @@ test("v36.3 が書く schema 10 の生データ書き出し（件数欄に肌が
   const old = loadV363();
   const wrapped = old.Backup.wrapRaw(JSON.stringify(s), NOW);
   const e = JSON.parse(wrapped);
-  assert.equal(e.schemaVersion, 10);
+  assert.equal(e.schemaVersion, 11);
   assert.equal("skinEntries" in e.counts, false, "v36.3 の件数欄に肌は無い");
   const r = env.Backup.parse(wrapped, null);
   assert.equal(r.ok, true, JSON.stringify(r));
@@ -227,13 +227,13 @@ test("v9 のバックアップ（肌の項目も件数欄も無い）は復元�
   const file = JSON.stringify({ app: "body-garden", kind: "full-backup", formatVersion: 1, schemaVersion: 9, exportedAt: AT, counts, state: old });
   const r = env.Backup.parse(file, null);
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.equal(r.state.schemaVersion, 10);
+  assert.equal(r.state.schemaVersion, 11);
   assert.deepEqual(clone(r.state.skinEntries), []);
   assert.deepEqual(clone(r.summary.mustConfirm), []);
   assert.ok(r.warnings.some((w) => w.includes("肌の記録の項目がありません")));
   assert.equal(r.summary.migrated, true);
   assert.equal(env.Backup.applyRestore(r.state).ok, true);
-  assert.equal(stored(env).schemaVersion, 10);
+  assert.equal(stored(env).schemaVersion, 11);
   assert.deepEqual(stored(env).skinEntries, []);
   // v10 のファイルには、その注意は出ない
   const r10 = env.Backup.parse(env.Backup.serialize(current(env)), null);
@@ -384,9 +384,9 @@ test("検証: skinEntries が配列でない・件数が多すぎるファイル
 test("lost 式: 今ある記録のうち、置き換え後に id|createdAt が同じものが無い件数（件数の増減では判定しない）", () => {
   const env = loadEnv();
   const B = env.Backup;
-  assert.deepEqual(Array.from(B.LOST_KEYS), ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries", "cycleEntries"]);
+  assert.deepEqual(Array.from(B.LOST_KEYS), ["bowelEntries", "dayMarks", "placentaEntries", "skinEntries", "cycleEntries", "careItems", "careEvents", "measureSources"]);
   const cur = current(env, [skin(), skin({ id: 2 })]);
-  const none = (o) => ({ bowelEntries: 0, dayMarks: 0, placentaEntries: 0, skinEntries: 0, cycleEntries: 0, ...o });
+  const none = (o) => ({ bowelEntries: 0, dayMarks: 0, placentaEntries: 0, skinEntries: 0, cycleEntries: 0, careItems: 0, careEvents: 0, measureSources: 0, ...o });
   assert.deepEqual(clone(B.lostRecords(cur, cur)), none({}));
   // 差し替わって件数が同じ（id は同じで createdAt が違う、または id が違う）
   const swapped = clone(cur);
@@ -458,7 +458,7 @@ test("「復元前に戻す」: 退避との差を skin・月経も数える。�
   put(env, cur);
   const pre = v9State(env);
   env.ls.map.set(env.Backup.PRE_RESTORE_KEY, JSON.stringify(pre));
-  assert.deepEqual(clone(env.Backup.preRestoreLoss()), { bowelEntries: 0, dayMarks: 0, placentaEntries: 0, skinEntries: 2, cycleEntries: 1 });
+  assert.deepEqual(clone(env.Backup.preRestoreLoss()), { bowelEntries: 0, dayMarks: 0, placentaEntries: 0, skinEntries: 2, cycleEntries: 1, careItems: 0, careEvents: 0, measureSources: 0 });
   env.ls.map.set(env.Backup.PRE_RESTORE_KEY, "{壊れている");
   assert.equal(env.Backup.preRestoreLoss(), null);
   env.ls.map.delete(env.Backup.PRE_RESTORE_KEY);
@@ -526,7 +526,7 @@ test("Sheets: 肌の記録は最上位キーごとの行として送られ、読
   assert.ok(keys.includes("skinEntries"), "skinEntries の行がある");
   const sheet = c.S.reconstruct(gs.snapshot.dataRows().map((r) => ({ key: r[0], chunk_index: Number(r[1]), chunk_count: Number(r[2]), json_chunk: r[3] }))).state;
   assert.deepEqual(clone(sheet), clone(s));
-  assert.equal(gs.props.BG_SCHEMA_FLOOR, "10");
+  assert.equal(gs.props.BG_SCHEMA_FLOOR, "11");
   const body = JSON.parse(c.fetches[c.fetches.length - 1].opts.body);
   assert.equal(body.latestRecordDate, "2030-03-03", "最新記録日に肌が効く（体重などより新しい）");
   const parsed = env.Backup.parse(env.Backup.serialize(sheet), null);
@@ -543,7 +543,7 @@ test("Sheets: 比較画面に「肌の記録」の件数が出る（ログの件
   const s = current(env);
   const html = env.get("SheetsSyncUI").conflictHtml({ record: "conflict", conflict: { at: null, readable: true, schemaVersion: 10, counts: { skinEntries: 5 } } }, s);
   assert.match(html, /肌の記録<\/th><td>5 件<\/td><td>2 件/);
-  assert.match(html, /Sheets側 v10 ／ この端末 v10/);
+  assert.match(html, /Sheets側 v10 ／ この端末 v11/);
   const labels = env.get("SheetsSyncUI").CONFLICT_ROWS.map((r) => r[0]);
   assert.ok(Array.from(labels).includes("skinEntries"));
   const code = fs.readFileSync(path.join(ROOT, "apps-script", "Code.gs"), "utf8");
@@ -600,7 +600,7 @@ test("M1: v9 に在庫の入れ物が無くても、移行のあとに補われ�
   const loaded = env.Storage.load();
   assert.equal(env.Storage.readOnly, false);
   const after = stored(env);
-  assert.equal(after.schemaVersion, 10);
+  assert.equal(after.schemaVersion, 11);
   for (const k of ["stockProducts", "stockOrders", "stockAdjustments", "skinEntries"]) assert.ok(Array.isArray(after[k]), k);
   const r = env.Backup.parse(env.Backup.serialize(clone(loaded)), null);
   assert.equal(r.ok, true, JSON.stringify(r));
@@ -879,7 +879,7 @@ test("旧端末: schema 10 の保存データを v36.3 が開くと読み取り�
   const s = current(c.env, [skin()]);
   c.env.ls.map.set(c.env.STORAGE_KEY, JSON.stringify(s));
   assert.equal((await c.S.flush({ force: true })).confirmed, true); // 更新した端末が schema 10 を送る
-  assert.equal(gs.props.BG_SCHEMA_FLOOR, "10");
+  assert.equal(gs.props.BG_SCHEMA_FLOOR, "11");
   const written = JSON.stringify(gs.snapshot.dataRows());
   // v36.3（fixtures）で同じ保存データを開く → 読み取り専用。保存は false、保存データは変わらない
   const raw = JSON.stringify(s);
@@ -930,7 +930,7 @@ test("往復: v36.3 が書いた schema 9 のバックアップ（件数欄あ�
   assert.equal(JSON.parse(file).schemaVersion, 9);
   const r = env.Backup.parse(file, null);
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.equal(r.state.schemaVersion, 10);
+  assert.equal(r.state.schemaVersion, 11);
   assert.deepEqual(clone(r.state.skinEntries), []);
   assert.deepEqual(clone(r.summary.mustConfirm), []);
   assert.equal(env.Backup.applyRestore(r.state).ok, true);
@@ -972,7 +972,7 @@ test("控え: 容量不足で preMigration.v9 を書けない → 移行しな�
   assert.equal(env.ls.getItem(PRE_KEY), null);
   assert.ok(holds(env, others), "削除で空きを作らない（他のキーはそのまま）");
   assert.equal(env.ls.setCalls.filter((k) => k === env.STORAGE_KEY).length, 0, "本体へ書き込もうとしない");
-  assert.equal(loaded.schemaVersion, 10, "メモリ上だけで使う（保存しない）");
+  assert.equal(loaded.schemaVersion, 11, "メモリ上だけで使う（保存しない）");
   assert.equal(env.Storage.save(loaded), false);
   assert.equal(env.ls.getItem(env.STORAGE_KEY), raw);
   // 容量が空いたら、次の起動でやり直せる
@@ -982,7 +982,7 @@ test("控え: 容量不足で preMigration.v9 を書けない → 移行しな�
   env.Storage.load();
   assert.equal(env.Storage.readOnly, false);
   assert.equal(env.ls.getItem(PRE_KEY), raw);
-  assert.equal(JSON.parse(env.ls.getItem(env.STORAGE_KEY)).schemaVersion, 10);
+  assert.equal(JSON.parse(env.ls.getItem(env.STORAGE_KEY)).schemaVersion, 11);
 });
 
 test("控え: 控えは書けたが本体の保存に失敗 → 読み取り専用（migrationSaveFailed）。本体は移行前のまま、控えは残り、次の起動でやり直せる", () => {
@@ -1003,7 +1003,7 @@ test("控え: 控えは書けたが本体の保存に失敗 → 読み取り専�
   env.Storage.readOnlyReason = null;
   env.Storage.load();
   assert.equal(env.Storage.readOnly, false);
-  assert.equal(JSON.parse(env.ls.getItem(env.STORAGE_KEY)).schemaVersion, 10);
+  assert.equal(JSON.parse(env.ls.getItem(env.STORAGE_KEY)).schemaVersion, 11);
   assert.equal(env.ls.getItem(PRE_KEY), raw, "控えは一文字も変わらない");
   // 控えが既にあるときは上書きしない（やり直しの途中で本体が変わっていても、最初の控えを守る）
   const env2 = loadEnv();

@@ -77,7 +77,7 @@ test("確定（肌の追加）: setItem は1回、state は肌の配列だけ差
   assert.equal(t.s.skinEntries.length, 4);
   assert.equal(t.s.cycleEntries, cycleRef, "ほかの配列は差し替えない");
   const raw = t.env.ls.map.get(t.env.STORAGE_KEY);
-  assert.match(raw, /^\{"schemaVersion":10,/);
+  assert.match(raw, /^\{"schemaVersion":11,/);
   assert.equal(t.env.IL.canonicalRaw(raw), t.env.IL.canonicalState(t.s));
   deq(stored(t.env).ui, { lastScreen: "records" });
   assert.equal(t.controls(), t.before);
