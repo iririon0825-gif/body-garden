@@ -511,7 +511,7 @@ const SkinGraphUI = {
   },
 
   _phaseCard(s) {
-    if (!s.classified) return this._card("フェーズ別の肌", this._note(`区分できる記録がありません（区分が不明 ${s.unknown}件）。`));
+    if (!s.classified) return this._card("周期の時期で違いはある？", this._note(`区分できる記録がありません（区分が不明 ${s.unknown}件）。`), "フェーズ別の肌");
     const diff = this.phaseDiff === "d";
     const detail = this.phaseSet === "detail";
     const items = detail ? SkinGraphLogic.DETAIL : SkinGraphLogic.METRICS;
