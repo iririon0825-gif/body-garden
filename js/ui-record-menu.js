@@ -41,7 +41,9 @@ const RecordMenu = {
     if (key === "weight") {
       RecordsUI._editingDate = null; // 過去の日の修正中でも、今日の入力として開く
       RecordsUI._error = null;
-      this._records("records-root");
+      HighlightUI.showDaily();
+      UI.switchScreen("records");
+      this._top(); // 画面の先頭を見せる（下へ送ると、右上のボタンが「月刊」タブに重なる）
       // iPhone でキーボードを出すため、タップの処理の中でそのまま入力欄へ移る
       const input = document.getElementById("weight-value");
       if (input && input.focus) input.focus({ preventScroll: true });

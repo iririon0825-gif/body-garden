@@ -128,11 +128,11 @@ test("schema は 10（v36.4）、バックアップ形式は 1 のまま。新�
 
 // ---------- 版番号の整合・読み込み ----------
 
-test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.7.1 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
+test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.7.2 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
   const html = read("index.html");
-  assert.match(html, /<meta name="app-version" content="36\.7\.1"/);
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.7\.1";/);
-  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.7\.1";/);
+  assert.match(html, /<meta name="app-version" content="36\.7\.2"/);
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.7\.2";/);
+  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.7\.2";/);
   for (const f of ["done-logic", "ui-done", "ui-cycle-home", "ui-injection-done"]) assert.equal([...html.matchAll(new RegExp(`js/${f}\\.js\\?t=\\d+`, "g"))].length, 1, f);
   // 読み込み順：どれも実行時に参照するだけ（読み込み時に呼ばない）ので、app.js より前に揃っていればよい
   const pos = (f) => html.indexOf(`js/${f}.js`);

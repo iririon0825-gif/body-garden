@@ -39,7 +39,7 @@ test("一覧は9項目と「閉じる」。並びは依頼の順", () => {
 });
 
 const CASES = {
-  weight: [["hideModal"], ["daily"], ["screen", "records"], ["scroll", "#records-root"], ["focus", "#weight-value"]],
+  weight: [["hideModal"], ["daily"], ["screen", "records"], ["scrollTo"], ["focus", "#weight-value"]],
   composition: [["hideModal"], ["screen", "composition"], ["scrollTo"]],
   condition: [["hideModal"], ["daily"], ["condition"]],
   protein: [["hideModal"], ["screen", "home"], ["scroll", ".protein-card"], ["protein"]],
