@@ -13,6 +13,8 @@ const CompositionUI = {
   _status: "",
   // 体組成トレンドの表示状態もメモリ上のみ（保存データには書かない）
   _trend: { metric: "bodyFatMass", range: "30" },
+  TREND_PURPOSES: { bodyFatMass: "脂肪の量はどう変化している？", muscleMass: "筋肉は保てている？", skeletalMuscleMass: "骨格筋は保てている？", bodyFatPct: "体の中身の割合はどう変化している？" },
+  TREND_RANGE_LABELS: { 7: "直近7日", 30: "直近30日", all: "全期間" },
   TREND_LABELS: { bodyFatMass: "体脂肪量", muscleMass: "筋肉量", skeletalMuscleMass: "骨格筋量", bodyFatPct: "体脂肪率" },
   _openMonths: null, // 履歴で開いている月（メモリのみ。null＝まだ開閉していない）
 
@@ -144,9 +146,23 @@ const CompositionUI = {
     const rangeTabs = [["7", "7日"], ["30", "30日"], ["all", "全期間"]]
       .map(([v, label]) => `<button type="button" data-trend-range="${v}" class="${t.range === v ? "is-active" : ""}">${label}</button>`)
       .join("");
+    const field = this._field(t.metric);
+    const { days, data } = BodyCompositionLogic.trendSeries(state, t.metric, t.range, this._now());
+    const found = data.map((v, i) => ({ v, date: days[i] })).filter((x) => x.v != null);
+    const first = found[0];
+    const latest = found[found.length - 1];
+    const md = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
+    const diffUnit = field.unit === "%" ? "ポイント" : field.unit;
+    let comment = "";
+    if (latest) {
+      const d = Number((latest.v - first.v).toFixed(field.decimals));
+      const change = found.length < 2 ? "" : `／期間の最初（${md(first.date)}）との差 ${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}${diffUnit}`;
+      comment = `<p class="comp-trend-comment">最新（${md(latest.date)}）${latest.v}${escapeHtml(field.unit)}${escapeHtml(change)}</p>`;
+    }
     return `
       <section class="card comp-trend-card">
-        <p class="card-title">${UI.lineIcon("records")}体組成トレンド</p>
+        <p class="card-title">${UI.lineIcon("records")}${escapeHtml(this.TREND_PURPOSES[t.metric])}</p>
+        <p class="skin-card-sub">体組成トレンド｜${escapeHtml(this.TREND_LABELS[t.metric])}（${escapeHtml(field.unit)}）・${this.TREND_RANGE_LABELS[t.range]}・測定 ${found.length}件</p>
         <div class="comp-trend-tabs" role="group" aria-label="指標">${metricTabs}</div>
         <div class="graph-head comp-trend-head">
           <span class="comp-trend-period-label">表示期間</span>
@@ -158,6 +174,7 @@ const CompositionUI = {
           <canvas id="chart-composition-trend"></canvas>
           <p class="chart-empty-msg" id="chart-composition-trend-empty">体組成を記録するとグラフが表示されます</p>
         </div>
+        ${comment}
         <div class="chart-extra" id="chart-composition-trend-extra"></div>
         <p class="comp-trend-note">体組成値は測定条件によって変動します。長期的な傾向として確認してください。</p>
       </section>`;

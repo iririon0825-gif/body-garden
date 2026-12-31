@@ -62,6 +62,40 @@ const SkinGraphLogic = {
   BIN_DAYS: 4,
   FEW: 2, // n がこれ以下なら「件数が少ない」
 
+  // ============ 観察目的と個別の項目（v36.7.0） ============
+
+  // 観察目的の見出し。良し悪しの向きは決めつけず、問いの形にする
+  PURPOSES: {
+    total: "肌全体の調子はどう？",
+    skinAge: "肌年齢はどう動いた？",
+    shimi: "シミの値はどう動いた？",
+    shiwa: "シワの値はどう動いた？",
+    kime: "表面のキメはどう動いた？",
+    suibun: "うるおいは保てている？",
+    kusumi: "透明感は変化している？",
+    keana: "毛穴の値はどう動いた？",
+    danryoku: "弾力は保てている？",
+    hariShita: "下顔のハリは保てている？",
+    hariUe: "上顔のハリは保てている？",
+    main: "調子・うるおい・キメをまとめて見ると？",
+    tex: "シミ・シワ・キメはどう動いた？",
+    firm: "ハリは保てている？",
+  },
+  // 単位。点数の向き（高いほど良いか）は定義を確認できていないので書かない
+  unitOf(key) {
+    return key === "skinAge" ? "歳" : "0〜100点";
+  },
+
+  // 注目ポイントに出す変化の大きさ（仮の値。肌の良し悪しの基準ではない）
+  POINT_MAX: 3,
+  POINT_MIN_PAST: 3, // 比べる過去の記録がこれ未満なら、平均との差を出さない
+  POINT_MIN_RECORD: 10, // 最高・最低は、値がこの件数以上あるときだけ
+  POINT_RUN: 3, // この回数続けて同じ向きに動いたら出す
+  POINT_THRESHOLD: {
+    past: (key) => (key === "skinAge" ? 2 : 3),
+    prev: (key) => (key === "skinAge" ? 2 : 5),
+  },
+
   // ============ 数の扱い ============
 
   isNum(v) {
@@ -229,6 +263,103 @@ const SkinGraphLogic = {
       estimated: known.filter((x) => x.r.source === "auto" && x.r.phase !== "menstrual" && x.r.auto.lengthSource === "estimated").length,
       openNotes,
     };
+  },
+
+  // ============ 今の周期と過去の同じ時期（v36.7.0） ============
+
+  // 記録ごとの周期と区分。cycleId は、その日が入る周期（月経の記録より前は null）
+  _placed(state, now) {
+    return this.records(state, now).map((e) => {
+      const r = SkinLogic.resolve(state, e, now);
+      const loc = SkinLogic.locate(state, e.date, now);
+      const estimated = r.source === "auto" && r.phase !== "menstrual" && r.auto.lengthSource === "estimated";
+      return { e, r, cycleId: loc ? loc.entry.id : null, estimated, manual: r.source === "manual" };
+    });
+  },
+
+  // 今の周期の実測と、今の周期を除いた同じ区分の平均。phaseSummary の平均（今の周期を含む）は変えない
+  currentCycleCompare(state, now = new Date(), key = "total") {
+    const today = RecordLogic.ymd(now);
+    const loc = SkinLogic.locate(state, today, now);
+    if (!loc) return { status: "noCycle", records: [], phases: [] };
+    const currentId = loc.entry.id;
+    const rows = this._placed(state, now);
+    const current = rows.filter((x) => x.cycleId === currentId);
+    const past = rows.filter((x) => x.cycleId !== currentId);
+    const phases = this.PHASES.map((phase) => {
+      const c = current.filter((x) => x.r.phase === phase);
+      const cur = this.mean(c.map((x) => this.metric(x.e, key)));
+      const old = this.mean(past.filter((x) => x.r.phase === phase).map((x) => this.metric(x.e, key)));
+      const comparable = cur.n > 0 && old.n >= this.POINT_MIN_PAST;
+      return {
+        phase,
+        current: cur,
+        past: old,
+        estimated: c.some((x) => x.estimated && this.metric(x.e, key) !== null),
+        diff: comparable ? this.round1(this.round1(cur.avg) - this.round1(old.avg)) : null,
+        short: cur.n > 0 && old.n < this.POINT_MIN_PAST,
+      };
+    });
+    return {
+      status: "ok",
+      start: loc.entry.startDate,
+      records: current.map((x) => ({ date: x.e.date, day: x.r.day, phase: x.r.phase, value: this.metric(x.e, key), estimated: x.estimated, manual: x.manual })),
+      phases,
+    };
+  },
+
+  // ============ 今回の注目ポイント（v36.7.0） ============
+
+  // 最新の記録について、事実（差・記録上の位置・続いた向き）だけを最大3件。良し悪しは判定しない
+  attentionPoints(state, now = new Date()) {
+    const rows = this._placed(state, now);
+    if (rows.length < 2) return { date: null, points: [] };
+    const last = rows[rows.length - 1];
+    const prev = rows[rows.length - 2];
+    const days = CycleLogic._diffDays(prev.e.date, last.e.date);
+    const points = [];
+    SKIN_FIELDS.forEach((f, order) => {
+      const key = f.key;
+      const value = last.e[key];
+      if (!this.isNum(value)) return;
+      const diff = this.diff(last.e, prev.e, key);
+      const unit = key === "skinAge" ? "歳" : "";
+      const add = (rank, size, reason, go) => points.push({ key, label: f.label, value, diff, days, reason, go, rank, size, order });
+
+      // ① 同じ時期の過去平均との差（最新の記録の周期は、過去に入れない）
+      if (SkinGraphLogic.PHASES.includes(last.r.phase)) {
+        const old = this.mean(rows.filter((x) => x !== last && x.r.phase === last.r.phase && (x.cycleId === null || x.cycleId !== last.cycleId)).map((x) => x.e[key]));
+        if (old.n >= this.POINT_MIN_PAST) {
+          const d = this.round1(value - this.round1(old.avg));
+          if (Math.abs(d) >= this.POINT_THRESHOLD.past(key)) {
+            const phase = `${SKIN_PHASE_LABELS[last.r.phase]}${last.estimated ? "（推定）" : ""}`;
+            return add(1, Math.abs(d), `過去の${phase}の平均 ${this.round1(old.avg)}${unit}（${old.n}件）との差 ${this.signed(d)}${unit}`, "cycle");
+          }
+        }
+      }
+      const values = rows.map((x) => x.e[key]).filter((v) => this.isNum(v));
+      // ② 記録上の最高・最低
+      if (values.length >= this.POINT_MIN_RECORD) {
+        const max = Math.max(...values);
+        const min = Math.min(...values);
+        if (max !== min && (value === max || value === min)) {
+          const word = value === max ? "高い" : "低い";
+          const tie = values.filter((v) => v === value).length > 1;
+          return add(2, 0, `全記録 ${values.length}件の中で、いちばん${word}値${tie ? "と同じ" : ""}`, "trend");
+        }
+      }
+      // ③ 前回との差
+      if (diff !== null && Math.abs(diff) >= this.POINT_THRESHOLD.prev(key)) return add(3, Math.abs(diff), `前回との差が ${this.signed(diff)}${unit}`, "trend");
+      // ④ 直前の記録から続けて同じ向き（途中に値の無い記録があれば数えない）
+      const tail = rows.slice(-(this.POINT_RUN + 1)).map((x) => x.e[key]);
+      if (tail.length === this.POINT_RUN + 1 && tail.every((v) => this.isNum(v))) {
+        const steps = tail.slice(1).map((v, i) => v - tail[i]);
+        if (steps.every((d) => d > 0)) return add(4, 0, `${this.POINT_RUN}回続けて、値が上がっています`, "trend");
+        if (steps.every((d) => d < 0)) return add(4, 0, `${this.POINT_RUN}回続けて、値が下がっています`, "trend");
+      }
+    });
+    points.sort((a, b) => a.rank - b.rank || b.size - a.size || a.order - b.order);
+    return { date: last.e.date, points: points.slice(0, this.POINT_MAX) };
   },
 
   // ============ 周期の重ね合わせ ============

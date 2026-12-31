@@ -14,6 +14,16 @@ const SKIN_BAND_COLORS = {
   "luteal-early": "rgba(140, 130, 200, 0.14)",
   "luteal-late": "rgba(105, 95, 180, 0.24)",
 };
+// 測定元（診断の種類・機器）は記録していない。比較の欄に必ず添える
+const SKIN_SOURCE_NOTE = "測定元（診断の種類や機器）は記録していません。測り方が違う記録が混ざっている場合、値は比べられません。";
+const SKIN_ANALYSIS_PURPOSE = {
+  scatter: "うるおいと肌スコアは一緒に動いている？",
+  part: "上顔と下顔のハリは違う？",
+  attack: "うるおいと肌スコアはどう動いた？",
+  progress: "前回からどう変わった？",
+  time: "時期によって動きは違う？",
+  structure: "表面の項目はどう動いた？",
+};
 const SKIN_PHASE_SHORT = { menstrual: "月経", follicular: "卵胞", ovulation: "排卵", "luteal-early": "黄体前", "luteal-late": "黄体後" };
 
 // 横軸が数値のグラフの背景帯（月経の期間・フェーズの目安）
@@ -48,6 +58,7 @@ const SkinGraphUI = {
   count: "6",
   phaseDiff: "",
   overlayDiff: "",
+  compareKey: "total", // 今の周期との比較で見る項目
   _openSections: {},
   _charts: [],
   _pending: [], // 次の bind で描くグラフ
@@ -99,8 +110,9 @@ const SkinGraphUI = {
     if (c && typeof c === "object") return `${escapeHtml(c.main)}<small>${escapeHtml(c.sub)}</small>`;
     return escapeHtml(c).replace(/（([^（）]*件[^（）]*)）/, "<small>（$1）</small>");
   },
-  _card(title, body) {
-    return `<section class="card skin-graph-card">${title ? `<p class="card-title">${escapeHtml(title)}</p>` : ""}${body}</section>`;
+  // title は観察目的、sub はグラフの名前（v36.7.0）
+  _card(title, body, sub, id) {
+    return `<section class="card skin-graph-card"${id ? ` id="${id}"` : ""}>${title ? `<p class="card-title">${escapeHtml(title)}</p>` : ""}${sub ? `<p class="skin-card-sub">${escapeHtml(sub)}</p>` : ""}${body}</section>`;
   },
   _note(text) {
     return `<p class="cond-note">${escapeHtml(text)}</p>`;
@@ -147,25 +159,50 @@ const SkinGraphUI = {
     );
   },
 
+  // 今回の注目ポイント。該当が無ければ、枠そのものを出さない
+  _pointsCard(state, now) {
+    const { date, points } = SkinGraphLogic.attentionPoints(state, now);
+    if (!points.length) return "";
+    const items = points
+      .map((p) => {
+        const unit = p.key === "skinAge" ? "歳" : "";
+        const diff = p.diff === null ? "直前の記録に値がありません" : `前回より ${SkinGraphLogic.signed(p.diff)}${unit}（${p.days}日あき）`;
+        return `<li><p class="skin-point-head"><span>${escapeHtml(p.label)}</span><b>${escapeHtml(this._val(p.value))}${unit}</b></p>
+          <p class="cond-note">${escapeHtml(diff)}</p><p class="cond-note">理由：${escapeHtml(p.reason)}</p>
+          <button type="button" class="btn-text" data-sg-go="${p.go}" data-key="${p.key}">${p.go === "cycle" ? "周期の比較を見る" : "推移のグラフを見る"}</button></li>`;
+      })
+      .join("");
+    return this._card("今回の注目ポイント", `<ul class="skin-points">${items}</ul>${this._note("数値の差や記録上の位置だけで選んでいます。良し悪しの判定ではありません。")}`, `${this._ymdLabel(date)} の記録から、最大${SkinGraphLogic.POINT_MAX}件`);
+  },
+
   _trend(state, now) {
     const f = this._filterState(state, now);
-    const preset = SkinGraphLogic.PRESETS.find((p) => p[0] === this.preset) || SkinGraphLogic.PRESETS[0];
-    const keys = preset[2];
+    const preset = SkinGraphLogic.PRESETS.find((p) => p[0] === this.preset);
+    const field = preset ? null : SKIN_FIELDS.find((x) => x.key === this.preset);
+    const chosen = preset || (field ? null : SkinGraphLogic.PRESETS[0]);
+    const keys = chosen ? chosen[2] : [field.key];
+    const name = chosen ? chosen[1] : field.label;
+    const purpose = SkinGraphLogic.PURPOSES[chosen ? chosen[0] : field.key];
+    const unit = SkinGraphLogic.unitOf(keys[0]); // 組は0〜100の点だけ。肌年齢は1項目でだけ出る
     const label = (k) => SkinLogic.fieldOf(k).label;
     const valued = keys.map((k) => f.list.filter((e) => SkinGraphLogic.isNum(e[k])).length);
     const hasValue = valued.some((n) => n > 0);
     let chart;
     if (!f.list.length) chart = `${this._note(this._emptyText(f))}${this._clearButton(f)}`;
-    else if (!hasValue) chart = this._note(`対象の記録${f.list.length}件に、選んだ項目の値がありません。ほかの組を選ぶと見られます。`);
+    else if (!hasValue) chart = this._note(`対象の記録${f.list.length}件に、選んだ項目の値がありません。ほかの項目を選ぶと見られます。`);
     else {
-      chart = this._canvas("skin-chart-trend", `肌の推移（${preset[1]}）`);
+      chart = this._canvas("skin-chart-trend", `肌の推移（${name}）`);
       if (valued.some((n) => n < f.list.length)) chart += this._note(`対象の記録${f.list.length}件のうち、値がある件数：${keys.map((k, i) => `${label(k)} ${valued[i]}件`).join("／")}`);
       this._pending.push({ id: "skin-chart-trend", draw: () => this._drawTrend(state, now, f, keys) });
     }
     const last = f.list[f.list.length - 1];
+    let comment = "";
+    if (chosen && last) comment = this._note(`${this._ymdLabel(last.date)}　${keys.map((k) => `${label(k)} ${this._val(last[k])}`).join("　")}`);
+    else if (field && hasValue) comment = this._singleStats(state, now, f, field);
     const options = (list, current) => list.map(([v, t]) => `<option value="${v}"${v === current ? " selected" : ""}>${escapeHtml(t)}</option>`).join("");
     const phaseList = [["", "すべて"]].concat([...SkinGraphLogic.PHASES, "unknown"].map((p) => [p, `${SKIN_PHASE_LABELS[p]} ${f.phaseCounts[p] || 0}件`]));
     const seasonList = [["", "すべて"]].concat(Object.entries(SkinLogic.SEASON_LABELS).map(([k, t]) => [k, `${t} ${f.seasonCounts[k] || 0}件`]));
+    const itemList = [["", "1項目を選ぶ…"]].concat(SKIN_FIELDS.map((x) => [x.key, x.label]));
     const filter = `<div class="skin-grid skin-grid-2">
         <label class="form-field"><span>フェーズ</span><select data-sg-select="phase">${options(phaseList, this.phase)}</select></label>
         <label class="form-field"><span>季節</span><select data-sg-select="season">${options(seasonList, this.season)}</select></label>
@@ -176,19 +213,39 @@ const SkinGraphUI = {
     const season = SkinGraphLogic.seasonSummary(state, now).map((s) => [SkinLogic.SEASON_LABELS[s.season], `${s.count}件`, this._stat(s.total), this._stat(s.structure), this._stat(s.surface)]);
     return (
       this._latestCard(state, now) +
+      this._pointsCard(state, now) +
       this._card(
-        "推移",
+        purpose,
         `${this._seg("range", SkinGraphLogic.RANGES, this.range, "期間")}
          ${this._seg("preset", SkinGraphLogic.PRESETS.map((p) => [p[0], p[1]]), this.preset, "項目の組")}
+         <label class="form-field skin-analysis"><span>1項目ずつ見る</span><select data-sg-select="preset">${options(itemList, field ? field.key : "")}</select></label>
          ${chart}
-         ${last ? this._note(`${this._ymdLabel(last.date)}　${keys.map((k) => `${label(k)} ${this._val(last[k])}`).join("　")}`) : ""}
+         ${comment}
          ${this._more("filter", `絞り込みと横軸（いま ${f.list.length}件／全${f.total}件）`, filter)}
          ${this._more("table", "数値の表", `${this._table(["日付", ...keys.map(label)], rows)}${this._note("新しい順に8件です。続きは「一覧」で見られます。")}`, "skin-chart-trend")}
          ${this._more("season", "季節別のまとめ", `${this._table(["季節", "記録", "肌スコア", "構造", "表面"], season)}${this._note("全期間の記録を、すべての年を合わせて平均しています。冬は12〜2月です。")}`)}
-         ${this._more("help", "グラフの見方", this._note("淡い桜色の帯は、記録した月経の期間です（終了日が無い回は今日まで）。項目ごとに点の形も変えています。30日を超えて空いた所と、値が空の所は、線で結びません。未来の日付の記録は入れません。"))}`
+         ${this._more("help", "グラフの見方", this._note("淡い桜色の帯は、記録した月経の期間です（終了日が無い回は今日まで）。項目ごとに点の形も変えています。30日を超えて空いた所と、値が空の所は、線で結びません。未来の日付の記録は入れません。") + this._note(SKIN_SOURCE_NOTE))}`,
+        `推移｜${name}（${unit}）・${this._conditionText(f.list.length)}`,
+        "sg-trend-card"
       ) +
       `<button type="button" class="btn-secondary skin-wide" data-sg="sub" data-value="compare">くわしい比較</button>`
     );
+  },
+
+  // 1項目の短いまとめ。前回は「直前の記録」で、値が無ければさかのぼらない
+  _singleStats(state, now, f, field) {
+    const key = field.key;
+    const unit = key === "skinAge" ? "歳" : "";
+    const have = f.list.filter((e) => SkinGraphLogic.isNum(e[key]));
+    const latest = have[have.length - 1];
+    const all = SkinGraphLogic.records(state, now);
+    const i = all.findIndex((e) => e.id === latest.id);
+    const d = SkinGraphLogic.diff(latest, i > 0 ? all[i - 1] : null, key);
+    const avg = SkinGraphLogic.mean(have.map((e) => e[key]));
+    return `<div class="skin-stats"><div><small>最新 ${this._short(latest.date)}</small><b>${escapeHtml(this._val(latest[key]))}${unit}</b></div>
+      <div><small>前回より</small><b>${d === null ? "—" : `${SkinGraphLogic.signed(d)}${unit}`}</b></div>
+      <div><small>期間の平均</small><b>${escapeHtml(this._val(avg.avg))}${unit}</b></div></div>
+      ${this._note(`値がある記録 ${avg.n}件${avg.n <= SkinGraphLogic.FEW ? "（少ない）" : ""}`)}`;
   },
 
   _periodBands(state, now, first) {
@@ -255,25 +312,26 @@ const SkinGraphUI = {
     if (f.filtering) notes.push("絞り込み中は、点だけを出します。");
     if (analysis.id === "time") notes.push("淡い桜色の帯は、記録した月経の期間です。");
     return this._card(
-      analysis.label,
+      SKIN_ANALYSIS_PURPOSE[analysis.id],
       `${switchable ? this._seg("structMode", [["", "値"], ["d", "前回差"]], this.structMode, "表示のしかた") : ""}
        ${this._note(this._conditionText(f.list.length))}
        ${body}
-       ${notes.map((n) => this._note(n)).join("")}`
+       ${notes.map((n) => this._note(n)).join("")}`,
+      `${analysis.label}｜指標 ${keys.map(label).join("・")}（0〜100点${delta ? "の差" : ""}）`
     );
   },
 
   // 年ごとの比較（部品は ui-yearly.js。肌の指定は yearly-specs.js の SkinYearly）
   _year(state) {
     const html = typeof YearlyUI !== "undefined" ? YearlyUI.html(SkinYearly.group, state, this._today) : "";
-    return this._card("", html || this._note("年ごとに比べられる記録がありません。"));
+    return this._card("年ごとに見ると、どう違う？", html || this._note("年ごとに比べられる記録がありません。"), "指標ごとの月平均。比べる年は、下で選びます。");
   },
 
   // ケア：プラセンタ前後の肌（参考）。計算は care-logic.js
   _care(state, now) {
     const s = CareLogic.summary(state, now);
     const title = "プラセンタ前後の肌（参考）";
-    if (!s.dayCount) return this._card(title, this._note("プラセンタの記録がありません。"));
+    if (!s.dayCount) return this._card("投与の前後で、肌の値はどう並ぶ？", this._note("プラセンタの記録がありません。"), title);
     const few = (n) => (n && n <= SkinGraphLogic.FEW ? "（少ない）" : "");
     const num = (v) => (v === null ? "—" : String(SkinGraphLogic.round1(v)));
     const signed = (v) => (v === null ? "—" : SkinGraphLogic.signed(v));
@@ -370,7 +428,7 @@ const SkinGraphUI = {
     since += this._note("肌の記録を、直近の投与からの日数で1回ずつ数えた平均です。別々の記録の平均なので、線では結びません。");
     if (d.beforeFirst) since += this._note(`最初の投与より前の記録 ${d.beforeFirst}件は入れていません。`);
     if (d.noValue) since += this._note(`肌スコアが無い記録 ${d.noValue}件は入れていません。`);
-    return this._card(title, body) + this._card("投与からの日数別", since);
+    return this._card("投与の前後で、肌の値はどう並ぶ？", body, title) + this._card("投与からの日数別", since);
   },
 
   _scatter(state, now) {
@@ -386,10 +444,11 @@ const SkinGraphUI = {
     } else if (f.list.length) body = this._note(`対象の記録${f.list.length}件に、水分と肌スコアの両方がある記録はありません。`) + this._clearButton(f);
     else body = `${this._note(this._emptyText(f))}${this._clearButton(f)}`;
     return this._card(
-      "水分×肌スコア",
+      SKIN_ANALYSIS_PURPOSE.scatter,
       `${this._note(this._conditionText(points.length))}
        ${body}
-       ${this._note("横は水分、縦は肌スコアです。期間と条件は「推移」で変えられます。")}`
+       ${this._note("横は水分、縦は肌スコアです。期間と条件は「推移」で変えられます。")}`,
+      "水分×肌スコア｜指標 水分・肌スコア（0〜100点）"
     );
   },
 
@@ -403,7 +462,41 @@ const SkinGraphUI = {
       `${this._note(position)}<button type="button" class="btn-secondary skin-wide" data-sg="sub" data-value="summary">周期のまとめ</button>
        ${this._note("周期Day・フェーズは月経の記録から、表示のたびに計算します。月経の記録を直すと変わります。")}`
     );
-    return head + this._phaseCard(summary) + this._overlayCard(state, now, summary);
+    return head + this._currentCard(state, now) + this._phaseCard(summary) + this._overlayCard(state, now, summary);
+  },
+
+  // 今の周期の実測と、今の周期を除いた同じ時期の平均。未測定は空欄
+  _currentCard(state, now) {
+    const field = SKIN_FIELDS.find((x) => x.key === this.compareKey) || SKIN_FIELDS[0];
+    const c = SkinGraphLogic.currentCycleCompare(state, now, field.key);
+    const title = "今の周期は、いつもの同じ時期と違う？";
+    const sub = `今の周期と過去の平均｜${field.label}（${SkinGraphLogic.unitOf(field.key)}）`;
+    if (c.status === "noCycle") return this._card(title, this._note("月経の記録がないため、周期の比較は出しません。推移などのほかのグラフは、そのまま見られます。"), sub, "sg-cycle-compare");
+    const select = `<label class="form-field skin-analysis"><span>項目</span><select data-sg-select="compareKey">${SKIN_FIELDS.map((x) => `<option value="${x.key}"${x.key === field.key ? " selected" : ""}>${escapeHtml(x.label)}</option>`).join("")}</select></label>`;
+    const stat = (s) => (s.n ? `${SkinGraphLogic.round1(s.avg)}（${s.n}件）` : "");
+    const rows = c.phases.map((p) => [
+      SKIN_PHASE_LABELS[p.phase],
+      p.current.n && p.estimated ? { main: `${SkinGraphLogic.round1(p.current.avg)}`, sub: `${p.current.n}件・推定の区分` } : stat(p.current),
+      stat(p.past),
+      p.diff !== null ? SkinGraphLogic.signed(p.diff) : p.short ? "記録不足" : "",
+    ]);
+    const records = [...c.records].reverse().map((r) => [
+      this._short(r.date),
+      r.day === null ? "" : `${r.day}`,
+      `${SKIN_PHASE_LABELS[r.phase] || "不明"}${r.estimated ? "（推定）" : r.manual ? "（手で直した値）" : ""}`,
+      r.value === null ? "" : `${r.value}`,
+    ]);
+    return this._card(
+      title,
+      `${select}
+       ${this._note(`今の周期：${this._ymdLabel(c.start)} 開始`)}
+       ${this._table(["時期", "今の周期", "過去の平均", "差"], rows)}
+       ${records.length ? this._table(["日付", "Day", "区分", "実測値"], records) : this._note("今の周期の肌の記録はまだありません。")}
+       ${this._note(`過去の平均に、今の周期は入れていません。過去の記録が${SkinGraphLogic.POINT_MIN_PAST}件未満の時期は、差を出しません。測っていない所は空欄です。`)}
+       ${this._note(SKIN_SOURCE_NOTE)}`,
+      sub,
+      "sg-cycle-compare"
+    );
   },
 
   _phaseCard(s) {
@@ -425,12 +518,13 @@ const SkinGraphUI = {
     const rows = s.phases.map((p) => [`${SKIN_PHASE_LABELS[p.phase]} ${p.count}件`, ...items.map(([k]) => this._stat(p.stats[k]))]);
     const how = detail ? "値のある記録だけで平均します。" : "構造はシワ・キメ・弾力・毛穴、表面は水分・くすみ、ハリは上顔・下顔の平均です。シミはどの平均にも入りません。値のある項目だけで平均します。";
     return this._card(
-      "フェーズ別の肌",
+      "周期の時期で違いはある？",
       `${this._seg("phaseSet", [["", "4つの指標"], ["detail", "シワ・キメ"]], this.phaseSet, "指標")}
        ${this._seg("phaseDiff", [["", "平均"], ["d", "全期間の平均との差"]], this.phaseDiff, "表示のしかた")}
        ${hasValue ? this._canvas("skin-chart-phase", "フェーズ別の平均") : this._note(`区分できる記録に、${items.map((m) => m[1]).join("・")}の値がありません。`)}
        ${lines.map((l) => this._note(l)).join("")}
-       ${this._more("phaseTable", "数値の表と平均の求め方", `${this._table(["フェーズ", ...items.map((m) => m[1])], rows)}${this._note(how)}`, "skin-chart-phase")}`
+       ${this._more("phaseTable", "数値の表と平均の求め方", `${this._table(["フェーズ", ...items.map((m) => m[1])], rows)}${this._note(how)}`, "skin-chart-phase")}`,
+      `フェーズ別の肌｜${items.map((m) => m[1]).join("・")}（0〜100点）・全記録の平均（今の周期を含む）`
     );
   },
 
@@ -474,14 +568,15 @@ const SkinGraphUI = {
     if (drawable) chart = this._canvas("skin-chart-overlay", "周期の重ね合わせ。横は周期Day");
     else if (o.cycleCount) chart = this._note(`対象の記録${o.recordCount}件に、${metricLabel}の値がないため、グラフは出せません。ほかの項目を選ぶと見られます。`);
     return this._card(
-      "周期の重ね合わせ",
+      "周期ごとの動きは似ている？",
       `${this._seg("metric", metrics, this.metric, "項目")}
        ${this._seg("overlayDiff", [["", "値"], ["d", "4日ごとの平均との差"]], this.overlayDiff, "表示のしかた")}
        ${chart}
        ${lines.map((l) => this._note(l)).join("")}
        ${binRows.length ? this._more("bins", "平均に使った件数と平均値", this._table(["周期 Day", "件数・周期数", `${metricLabel}の平均`], binRows), "skin-chart-overlay") : ""}
        ${this._more("count", `重ねる周期の数（いま ${SkinGraphLogic.OVERLAY_COUNTS.find((c) => c[0] === this.count)[1]}）`, `${this._seg("count", SkinGraphLogic.OVERLAY_COUNTS, this.count, "重ねる周期の数")}${this._note("長さが条件に合い、記録のある周期を、新しい順に数えます。")}`)}
-       ${this._more("rules", "区分と平均の決まり", this._note("背景の色は、左から月経期・卵胞期・排卵期（目安）・黄体前期・黄体後期です。測定が毎日ではないため、平均は Day 1〜4、5〜8 のように4日ごとにまとめています。記録のない区分は点を出さず、0にはしません。"))}`
+       ${this._more("rules", "区分と平均の決まり", this._note("背景の色は、左から月経期・卵胞期・排卵期（目安）・黄体前期・黄体後期です。測定が毎日ではないため、平均は Day 1〜4、5〜8 のように4日ごとにまとめています。記録のない区分は点を出さず、0にはしません。"))}`,
+      `周期の重ね合わせ｜${metricLabel}（0〜100点${diff ? "の差" : ""}）・横は周期Day`
     );
   },
 
@@ -534,6 +629,24 @@ const SkinGraphUI = {
       s.addEventListener("change", () => {
         this[s.dataset.sgSelect] = s.value;
         rerender();
+      })
+    );
+    root.querySelectorAll("[data-sg-go]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const { sgGo, key } = b.dataset;
+        if (sgGo === "cycle") {
+          this.sub = "cycle";
+          this.compareKey = key;
+        } else {
+          this.sub = "trend";
+          this.preset = key;
+          this.range = "all";
+          this.phase = "";
+          this.season = "";
+        }
+        rerender();
+        const target = document.getElementById(sgGo === "cycle" ? "sg-cycle-compare" : "sg-trend-card");
+        if (target && target.scrollIntoView) target.scrollIntoView({ block: "start" });
       })
     );
     root.querySelectorAll("[data-sg-open]").forEach((d) => d.addEventListener("toggle", () => (this._openSections[d.dataset.sgOpen] = d.open)));

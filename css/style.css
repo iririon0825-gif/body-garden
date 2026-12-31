@@ -2680,3 +2680,12 @@ html:has([data-screen="skin"]:not([hidden])) body {
 .placenta-records .cond-actions button, .placenta-records .import-hist button, .placenta-records .placenta-batch button { min-height: 44px; }
 .placenta-records .import-hist, .placenta-records .import-block { min-width: 0; overflow-wrap: anywhere; }
 button[data-skin-paste] { min-height: 44px; }
+
+/* v36.7.0：観察目的の副題・注目ポイント */
+.skin-card-sub { margin: 0 0 8px; font-size: 0.72rem; color: var(--text-lo); overflow-wrap: anywhere; }
+.comp-trend-comment { margin: 6px 0 0; font-size: 0.78rem; color: var(--text-hi); }
+.skin-points { list-style: none; margin: 0; padding: 0; }
+.skin-points li { padding: 6px 0; border-bottom: 1px solid rgba(120, 100, 170, 0.18); }
+.skin-points .cond-note { margin: 2px 0; }
+.skin-points .btn-text { min-height: 44px; }
+.skin-point-head { display: flex; justify-content: space-between; gap: 8px; margin: 0; font-weight: 700; color: var(--text-hi); }
