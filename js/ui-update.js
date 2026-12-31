@@ -46,6 +46,7 @@ const AppUpdateUI = {
   // 入力欄の値に現れない、画面ごとの下書き
   _hasDraft() {
     if (typeof SkinUI !== "undefined" && SkinUI.hasDraft()) return true;
+    if (typeof HealthUI !== "undefined" && HealthUI.hasDraft()) return true;
     if (typeof CompositionUI !== "undefined" && CompositionUI._draft && (CompositionUI._draft.text || CompositionUI._draft.parsed)) return true;
     if (typeof ConditionUI !== "undefined") {
       const n = ConditionUI._new;

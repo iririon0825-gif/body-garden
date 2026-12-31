@@ -1,0 +1,139 @@
+// Body Garden — 健診データの保存（v36.9.0）。本体の保存（Storage）とは別のキーを使い、本体のキーには書かない。
+// - 状態: empty（キーが無い）／ok／corrupt（壊れている）／unreadable（読めない）／newer（新しい版）
+// - empty 以外は自動で初期化しない。corrupt・unreadable・newer では書き込まない
+// - 保存の直前に、読み込んだ内容と保存中の内容が同じかを確かめる（古い画面で巻き戻さない）
+
+const HealthStore = {
+  KEY: "bgHealth.state",
+  PRE_KEY: "bgHealth.state.preRestore",
+  BACKUP_AT_KEY: "bgHealth.meta.lastBackupAt",
+  MAIN_KEY: "bodyGarden.state", // 容量を残すために大きさを読むだけ
+  LIMIT_CHARS: 5000000, // ブラウザの保存容量の目安
+  MARGIN_CHARS: 200000,
+
+  status: "empty",
+  data: null,
+  raw: null,
+  stale: false,
+
+  load() {
+    this.stale = false;
+    this.data = null;
+    this.raw = null;
+    let raw;
+    try {
+      raw = localStorage.getItem(this.KEY);
+    } catch (_) {
+      return (this.status = "unreadable");
+    }
+    if (raw === null) return (this.status = "empty");
+    this.raw = raw;
+    const parsed = this.parseState(raw);
+    this.data = parsed.data;
+    return (this.status = parsed.status);
+  },
+
+  parseState(raw) {
+    let d;
+    try {
+      d = JSON.parse(raw);
+    } catch (_) {
+      return { status: "corrupt", data: null };
+    }
+    if (HealthLogic.isPlain(d) && d.app === HealthLogic.APP && Number.isInteger(d.healthSchema) && d.healthSchema > HealthLogic.SCHEMA) return { status: "newer", data: null };
+    return HealthLogic.validate(d).length ? { status: "corrupt", data: null } : { status: "ok", data: d };
+  },
+
+  // 全キーの文字数
+  _total() {
+    let n = 0;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k !== null) n += k.length + (localStorage.getItem(k) || "").length;
+    }
+    return n;
+  },
+
+  // このキーを value にした後も、本体の保存データ1つ分と余裕が残るか
+  fits(key, value) {
+    const old = localStorage.getItem(key);
+    const after = this._total() - (old === null ? 0 : key.length + old.length) + key.length + value.length;
+    const main = (localStorage.getItem(this.MAIN_KEY) || "").length;
+    return after + main + this.MARGIN_CHARS <= this.LIMIT_CHARS;
+  },
+
+  _fail(code, message) {
+    return { ok: false, code, message };
+  },
+
+  // 1つのキーを書き、読み戻して確かめる。失敗したら前の値に戻す
+  _writeKey(key, value) {
+    const prev = localStorage.getItem(key);
+    try {
+      localStorage.setItem(key, value);
+      if (localStorage.getItem(key) === value) return true;
+    } catch (_) {
+      // 下で戻す
+    }
+    try {
+      if (localStorage.getItem(key) !== prev) {
+        if (prev === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, prev);
+      }
+    } catch (_) {
+      // 戻せない場合は、呼び出し側の案内で書き出しを促す
+    }
+    return false;
+  },
+
+  // 保存中の内容が、この画面が読み込んだものと同じか
+  unchanged() {
+    try {
+      return !this.stale && localStorage.getItem(this.KEY) === this.raw;
+    } catch (_) {
+      return false;
+    }
+  },
+
+  write(data) {
+    if (!this.unchanged()) {
+      this.stale = true;
+      return this._fail("STALE", "ほかの画面で健診データが変わりました。上書きを防ぐため保存していません。「読み込み直す」を押してください。");
+    }
+    const errors = HealthLogic.validate(data);
+    if (errors.length) return this._fail("INVALID", `保存できない内容があります（${errors[0]}）`);
+    const json = JSON.stringify(data);
+    try {
+      if (!this.fits(this.KEY, json)) return this._fail("FULL", "この端末の保存容量が足りないため、健診の記録は保存していません。本体の記録の空きを残すためです。健診のバックアップを書き出してください。");
+    } catch (_) {
+      return this._fail("WRITE", "保存領域を確認できないため、保存していません。");
+    }
+    if (!this._writeKey(this.KEY, json)) return this._fail("WRITE", "健診の記録を保存できませんでした。内容は変更していません。");
+    this.raw = json;
+    this.data = JSON.parse(json);
+    this.status = "ok";
+    return { ok: true };
+  },
+
+  // 最初の1回。呼び名が必要。新しい利用者IDを発行する
+  create(label, now) {
+    if (this.status !== "empty") return this._fail("NOT_EMPTY", "すでに健診データがあります。");
+    if (!String(label || "").trim()) return this._fail("NO_LABEL", "呼び名を入力してください。");
+    return this.write(HealthLogic.emptyData(label, now));
+  },
+
+  // fn(下書き) で変更し、まとめて1回で保存する。失敗したら何も変わらない
+  commit(fn) {
+    if (this.status !== "ok") return this._fail("NOT_OK", "健診データを保存できる状態ではありません。");
+    const draft = JSON.parse(JSON.stringify(this.data));
+    let value;
+    try {
+      value = fn(draft);
+    } catch (e) {
+      return this._fail("INPUT", e.message);
+    }
+    const res = this.write(draft);
+    if (res.ok) res.value = value;
+    return res;
+  },
+};

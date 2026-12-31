@@ -3,7 +3,7 @@
 
 const SCREENS = ["home", "records", "injection", "composition", "settings"];
 // ナビゲーションには出さないが switchScreen で遷移しうる内部画面
-const INTERNAL_SCREENS = ["maintenance-prep", "skin", "care"];
+const INTERNAL_SCREENS = ["maintenance-prep", "skin", "care", "health"];
 
 const UI = {
   state: null,
@@ -45,7 +45,7 @@ const UI = {
       el.hidden = el.dataset.screen !== screenName;
     });
     // 肌の画面は記録タブの中の画面なので、下のメニューは「記録」を選んだ状態にする
-    const navTarget = screenName === "skin" || screenName === "care" ? "records" : screenName;
+    const navTarget = screenName === "skin" || screenName === "care" ? "records" : screenName === "health" ? "home" : screenName;
     document.querySelectorAll("[data-nav-target]").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.navTarget === navTarget);
     });
@@ -71,6 +71,7 @@ const UI = {
     if (screenName === "maintenance-prep") this.renderMaintenancePrep();
     if (screenName === "skin" && typeof SkinUI !== "undefined") SkinUI.renderScreen(this.state);
     if (screenName === "care" && typeof CareUI !== "undefined") CareUI.renderScreen(this.state);
+    if (screenName === "health" && typeof HealthUI !== "undefined") HealthUI.renderScreen();
     if (screenName === "composition" && typeof CompositionUI !== "undefined") CompositionUI.render(this.state);
   },
 
@@ -382,6 +383,7 @@ const UI = {
           ${typeof PlacentaUI !== "undefined" ? `<section class="card placenta-card">${PlacentaUI.cardInnerHtml(this.state)}</section>` : ""}
           ${this._skinHomeCardHtml()}
           ${typeof CycleHomeUI !== "undefined" ? `<section class="card cycle-home-card">${CycleHomeUI.cardInnerHtml(this.state)}</section>` : ""}
+          ${typeof HealthUI !== "undefined" ? HealthUI.homeCardHtml() : ""}
         </div>
       </div>
     `;
@@ -395,6 +397,7 @@ const UI = {
     if (typeof ConditionUI !== "undefined") ConditionUI.bindHomeCard();
     if (typeof PlacentaUI !== "undefined") PlacentaUI.bindCard(this.state);
     this._bindSkinHomeCard(el);
+    if (typeof HealthUI !== "undefined") el.querySelectorAll("[data-health-open]").forEach((b) => b.addEventListener("click", () => HealthUI.open()));
     if (typeof CycleHomeUI !== "undefined") CycleHomeUI.bindCard(this.state);
     if (typeof HomeNotice !== "undefined") HomeNotice.update(); // v35.4: 異常があるときだけ、最上部に知らせを足す
   },

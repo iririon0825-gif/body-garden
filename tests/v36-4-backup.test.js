@@ -1081,6 +1081,7 @@ test("控え（静的）: js/*.js で preMigration を扱うのは storage.js �
     assert.match(h.split(": ").slice(1).join(": "), /startsWith\(`\$\{STORAGE_KEY\}\.preMigration\.`\)|preMigration: 0|\["データ形式の更新前の控え"|preMigrationBackupFailed:|u\.preMigration|group = "preMigration"/, `想定外の preMigration の扱い: ${h}`);
   }
   // 削除する処理（removeItem・clear）は、決まったキーだけが対象
+  // v36.9.0: 健診の2か所は、書き込みに失敗したとき健診のキー（bgHealth.*）を元の「無し」に戻すだけ
   const src = (f) => fs.readFileSync(path.join(dir, f), "utf8");
   const removes = [];
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js"))) {
@@ -1088,7 +1089,7 @@ test("控え（静的）: js/*.js で preMigration を扱うのは storage.js �
       if (/localStorage\.(removeItem|clear)\(|storage\.(removeItem|clear)\(/.test(line) && !/sessionStorage/.test(line)) removes.push(`${f}:${i + 1}: ${line.trim()}`);
     });
   }
-  for (const r of removes) assert.match(r, /^(backup\.js:\d+: .*(PRE_RESTORE_KEY|PRE_RESTORE_AT_KEY|STORAGE_KEY)|sheets-sync\.js:\d+: localStorage\.removeItem\(k\))/, `削除の対象を確認: ${r}`);
+  for (const r of removes) assert.match(r, /^(backup\.js:\d+: .*(PRE_RESTORE_KEY|PRE_RESTORE_AT_KEY|STORAGE_KEY)|sheets-sync\.js:\d+: localStorage\.removeItem\(k\)|health-store\.js:\d+: if \(prev === null\) localStorage\.removeItem\(key\);$|health-backup\.js:\d+: if \(prevPre === null\) localStorage\.removeItem\(store\.PRE_KEY\);$)/, `削除の対象を確認: ${r}`);
   assert.equal(removes.filter((r) => /\.clear\(/.test(r)).length, 0, "localStorage 全消去は無い");
   // Sheets 連携が消すのは META のキーだけ（bodyGarden.meta.sheets.*）で、本体や控えの名前を含まない
   const env = loadEnv();

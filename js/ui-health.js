@@ -1,0 +1,377 @@
+// Body Garden — 健診の画面（v36.9.0）。保存は health-store.js。本体の記録は読み書きしない。
+// アプリは判定や助言を作らない。原本の表記をそのまま出す。表示する文字列はすべて escapeHtml を通す
+
+const HealthUI = {
+  _view: "list", // list | exam | examForm | resultForm | items | backup
+  _examId: null,
+  _resultId: null,
+  _msg: "",
+  _file: null, // 復元の確認中のデータ
+
+  NOTICE: "健診の記録は、この端末の中とバックアップファイルに、暗号化せずに保存されます。",
+
+  open() {
+    HealthStore.load();
+    this._view = "list";
+    this._msg = "";
+    this._file = null;
+    UI.switchScreen("health");
+    if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, 0);
+  },
+
+  // ほかのタブが書き換えたら、この画面からは保存しない
+  watchStorage() {
+    window.addEventListener("storage", (e) => {
+      if (e.key === null || e.key === HealthStore.KEY) {
+        HealthStore.stale = true;
+        const el = document.getElementById("health-stale");
+        if (el) el.hidden = false;
+      }
+    });
+  },
+
+  hasDraft() {
+    return !!this._file;
+  },
+
+  renderScreen() {
+    const el = document.getElementById("health-screen-root");
+    if (!el) return;
+    el.innerHTML = this.html();
+    this._bind(el);
+  },
+
+  _go(view, extra) {
+    Object.assign(this, { _view: view, _msg: "" }, extra || {});
+    this.renderScreen();
+    if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, 0);
+  },
+
+  html() {
+    const status = HealthStore.status;
+    const head = `<button type="button" class="btn-text skin-back" data-h="home">‹ HOMEにもどる</button>
+      <p class="card-title">健診・検査</p>
+      <div id="health-stale" class="card" ${HealthStore.stale ? "" : "hidden"}>
+        <p class="cond-note">ほかの画面で健診データが変わりました。上書きを防ぐため、この画面からは保存しません。</p>
+        <button type="button" class="btn-secondary" data-h="reload">読み込み直す</button>
+      </div>
+      ${this._msg ? `<p class="care-msg" role="status">${escapeHtml(this._msg)}</p>` : ""}`;
+    if (status === "empty") return head + this.startHtml();
+    if (status !== "ok") return head + this.brokenHtml(status);
+    const tab = (v, label) => `<button type="button" class="cond-tab${this._view === v ? " is-active" : ""}" data-h="tab" data-v="${v}">${label}</button>`;
+    const body = { list: () => this.listHtml(), exam: () => this.examHtml(), examForm: () => this.examFormHtml(), resultForm: () => this.resultFormHtml(), items: () => this.itemsHtml(), backup: () => this.backupHtml() }[this._view]();
+    return `${head}<p class="cond-note">${escapeHtml(HealthStore.data.profile.label)} の記録。体重などの記録とは別で、本体のバックアップと Google Sheets には含まれません。</p>
+      <div class="cond-tabs" role="group" aria-label="健診の画面">${tab("list", "一覧")}${tab("items", "項目")}${tab("backup", "バックアップ")}</div>${body}`;
+  },
+
+  startHtml() {
+    return `<section class="card">
+        <p class="cond-note">${this.NOTICE}端末の画面ロックを使ってください。</p>
+        <label class="care-field">呼び名（だれの記録かを区別するための名前）<input type="text" id="h-label" maxlength="40"></label>
+        <div class="cond-actions"><button type="button" class="btn-primary" data-h="start">健診の記録を始める</button></div>
+      </section>${this.restoreHtml()}`;
+  },
+
+  brokenHtml(status) {
+    const text = { corrupt: "保存されている健診データを読み取れません。自動では作り直しません。", unreadable: "ブラウザの保存領域を読めません。何も書き込みません。", newer: "健診データは、より新しい版で作られています。アプリを更新してください。" }[status];
+    return `<section class="card"><p class="cond-note">${text}</p>
+        ${status !== "unreadable" ? `<div class="cond-actions"><button type="button" class="btn-secondary" data-h="raw">保存データをそのまま書き出す</button></div>` : ""}
+      </section>${status === "corrupt" ? this.restoreHtml() : ""}`;
+  },
+
+  listHtml() {
+    const d = HealthStore.data;
+    const rows = HealthLogic.examsSorted(d).map((e) => {
+      const rs = HealthLogic.resultsOf(d, e.examId).filter((r) => !r.voidedAt);
+      const open = rs.filter((r) => !HealthLogic.isConfirmed(r)).length;
+      return `<li class="care-row"><div><b>${escapeHtml(e.date)}　${escapeHtml(e.type)}</b>
+          <span class="cond-note">${escapeHtml([e.facility, e.status, `結果${rs.length}件`, open ? `未確認${open}件` : "", e.voidedAt ? "取消済み" : ""].filter(Boolean).join("・"))}</span></div>
+          <button type="button" class="btn-text" data-h="exam" data-id="${escapeHtml(e.examId)}">開く</button></li>`;
+    });
+    return `<section class="card">
+        <div class="cond-actions"><button type="button" class="btn-primary" data-h="newExam">健診を追加</button></div>
+        ${rows.length ? `<ul class="care-list">${rows.join("")}</ul>` : `<p class="cond-note">まだ記録はありません。</p>`}
+      </section>`;
+  },
+
+  examHtml() {
+    const d = HealthStore.data;
+    const e = d.exams.find((x) => x.examId === this._examId);
+    if (!e) return this.listHtml();
+    const id = escapeHtml(e.examId);
+    const rows = HealthLogic.resultsOf(d, e.examId).map((r) => {
+      const value = r.state === "測定" ? `${r.rawValue} ${r.rawUnit}`.trim() : r.state;
+      const ref = r.rawRefText || [r.refLow, r.refHigh].some((v) => v !== null) ? `基準 ${r.rawRefText || `${r.refLow ?? ""}〜${r.refHigh ?? ""}`}` : "";
+      const mark = r.voidedAt ? "取消済み" : HealthLogic.isConfirmed(r) ? "確認済" : "未確認";
+      const rid = escapeHtml(r.resultId);
+      return `<li class="care-row health-result"><div><b>${escapeHtml(r.rawName)}　${escapeHtml(value)}</b>
+          <span class="cond-note">${escapeHtml([ref, r.rawJudgement ? `判定 ${r.rawJudgement}` : "", mark].filter(Boolean).join("・"))}</span></div>
+          <div class="cond-actions">${r.voidedAt
+            ? `<button type="button" class="btn-text" data-h="unvoidResult" data-id="${rid}">取消を解除</button>`
+            : `<button type="button" class="btn-text" data-h="editResult" data-id="${rid}">訂正</button>
+               <button type="button" class="btn-text" data-h="${HealthLogic.isConfirmed(r) ? "unconfirm" : "confirm"}" data-id="${rid}">${HealthLogic.isConfirmed(r) ? "確認を外す" : "原本と照合した"}</button>
+               <button type="button" class="btn-text" data-h="voidResult" data-id="${rid}">取消</button>`}</div></li>`;
+    });
+    const past = d.history.length;
+    return `<section class="card">
+        <p class="care-slot">${escapeHtml(e.date)}　${escapeHtml(e.type)}${e.voidedAt ? "（取消済み）" : ""}</p>
+        <p class="cond-note">${escapeHtml([e.facility, e.status, e.originalRef ? `原本: ${e.originalRef}` : ""].filter(Boolean).join("・"))}</p>
+        ${e.note ? `<p class="cond-note">${escapeHtml(e.note)}</p>` : ""}
+        <div class="cond-actions">
+          <button type="button" class="btn-secondary" data-h="editExam" data-id="${id}">健診を訂正</button>
+          <button type="button" class="btn-text" data-h="${e.voidedAt ? "unvoidExam" : "voidExam"}" data-id="${id}">${e.voidedAt ? "取消を解除" : "健診を取消"}</button>
+        </div>
+      </section>
+      <section class="card">
+        <div class="cond-actions"><button type="button" class="btn-primary" data-h="newResult">結果を追加</button></div>
+        ${rows.length ? `<ul class="care-list">${rows.join("")}</ul>` : `<p class="cond-note">結果はまだありません。</p>`}
+        ${past ? `<p class="cond-note">訂正と取消の前の内容は、消さずに残しています。</p>` : ""}
+      </section>`;
+  },
+
+  _field(label, id, value, type) {
+    return `<label class="care-field">${label}<input type="${type || "text"}" id="${id}" value="${escapeHtml(value ?? "")}" autocomplete="off"></label>`;
+  },
+  _select(label, id, options, selected) {
+    return `<label class="care-field">${label}<select id="${id}">${options.map(([v, t]) => `<option value="${escapeHtml(v)}"${v === selected ? " selected" : ""}>${escapeHtml(t)}</option>`).join("")}</select></label>`;
+  },
+
+  examFormHtml() {
+    const e = HealthStore.data.exams.find((x) => x.examId === this._examId) || { type: "定期健診", date: "", facility: "", status: "受診済", originalRef: "", note: "" };
+    return `<section class="card">
+        ${this._select("種類", "h-type", HealthLogic.EXAM_TYPES.map((v) => [v, v]), e.type)}
+        ${this._field("健診の日付", "h-date", e.date, "date")}
+        ${this._field("医療機関・施設", "h-facility", e.facility)}
+        ${this._select("状態", "h-status", HealthLogic.EXAM_STATUS.map((v) => [v, v]), e.status)}
+        ${this._field("原本の保管場所（紙・フォルダ名など）", "h-original", e.originalRef)}
+        <label class="care-field">所見・医師のコメント・メモ<textarea id="h-note" rows="3">${escapeHtml(e.note)}</textarea></label>
+        ${this._examId ? this._field("訂正の理由（任意）", "h-reason", "") : ""}
+        <div class="cond-actions"><button type="button" class="btn-primary" data-h="saveExam">保存</button>
+          <button type="button" class="btn-text" data-h="${this._examId ? "backExam" : "backList"}">やめる</button></div>
+      </section>`;
+  },
+
+  resultFormHtml() {
+    const d = HealthStore.data;
+    const r = d.results.find((x) => x.resultId === this._resultId) || { itemId: null, rawName: "", rawValue: "", rawUnit: "", rawRefText: "", rawJudgement: "", valueType: "num", refLow: null, refHigh: null, method: "", state: "測定" };
+    const items = d.items.filter((i) => !i.hidden || i.itemId === r.itemId);
+    return `<section class="card">
+        ${this._select("項目（登録した項目から）", "h-item", [["", "選ばない（下に名前を入力）"], ...items.map((i) => [i.itemId, i.name])], r.itemId || "")}
+        ${this._field("原本の項目名", "h-name", r.rawName)}
+        ${this._select("値の種類", "h-vtype", HealthLogic.VALUE_TYPES.map((v) => [v, HealthLogic.VALUE_TYPE_LABELS[v]]), r.valueType)}
+        ${this._select("状態", "h-state", HealthLogic.RESULT_STATES.map((v) => [v, v]), r.state)}
+        ${this._field("値（原本の表記のまま）", "h-value", r.rawValue)}
+        ${this._field("単位", "h-unit", r.rawUnit)}
+        ${this._field("基準値の表記", "h-ref", r.rawRefText)}
+        <div class="care-pair">${this._field("基準の下限", "h-low", r.refLow ?? "")}${this._field("基準の上限", "h-high", r.refHigh ?? "")}</div>
+        ${this._field("原本の判定", "h-judge", r.rawJudgement)}
+        ${this._field("測定法（任意）", "h-method", r.method)}
+        ${this._resultId ? this._field("訂正の理由（任意）", "h-reason", "") : ""}
+        <label class="care-check"><input type="checkbox" id="h-checked"> 原本と照合した（確認済にする）</label>
+        <div class="cond-actions"><button type="button" class="btn-primary" data-h="saveResult">保存</button>
+          <button type="button" class="btn-text" data-h="backExam">やめる</button></div>
+      </section>`;
+  },
+
+  itemsHtml() {
+    const d = HealthStore.data;
+    const rows = d.items.map((i) => `<li class="care-row"><div><b>${escapeHtml(i.name)}</b><span class="cond-note">${escapeHtml([i.category, HealthLogic.VALUE_TYPE_LABELS[i.valueType], i.defaultUnit, i.hidden ? "非表示" : ""].filter(Boolean).join("・"))}</span></div>
+        <button type="button" class="btn-text" data-h="toggleItem" data-id="${escapeHtml(i.itemId)}">${i.hidden ? "表示する" : "非表示"}</button></li>`);
+    return `<section class="card">
+        <p class="cond-note">よく使う検査項目を登録すると、結果の入力で選べます。</p>
+        ${this._field("項目名", "h-iname", "")}
+        ${this._field("分類（任意）", "h-icat", "")}
+        ${this._select("値の種類", "h-itype", HealthLogic.VALUE_TYPES.map((v) => [v, HealthLogic.VALUE_TYPE_LABELS[v]]), "num")}
+        ${this._field("単位（任意）", "h-iunit", "")}
+        <div class="cond-actions"><button type="button" class="btn-primary" data-h="addItem">項目を登録</button></div>
+        ${rows.length ? `<ul class="care-list">${rows.join("")}</ul>` : ""}
+      </section>`;
+  },
+
+  restoreHtml() {
+    return `<section class="card">
+        <p class="care-slot">バックアップから復元</p>
+        <label class="care-field">健診のバックアップファイル<input type="file" id="h-file" accept="application/json,.json"></label>
+        ${this._file ? this.previewHtml() : ""}
+      </section>`;
+  },
+
+  previewHtml() {
+    const p = HealthBackup.preview(HealthStore, this._file);
+    const d = p.diff;
+    const check = (id, text) => `<label class="care-check"><input type="checkbox" id="${id}"> ${text}</label>`;
+    return `<p class="cond-note">ファイル: ${escapeHtml(p.label)} の記録。健診${p.counts.exams}件・結果${p.counts.results}件・項目${p.counts.items}件${p.period ? `（${escapeHtml(p.period[0])}〜${escapeHtml(p.period[1])}）` : ""}</p>
+      ${p.needProfile ? check("h-ok-profile", `${escapeHtml(p.label)} の記録として、この端末で使う`) : ""}
+      ${p.otherProfile ? `<p class="form-error">いまの端末は ${escapeHtml(p.currentLabel)} の記録です。ファイルは別の利用者のものです。</p>${check("h-ok-other", `${escapeHtml(p.currentLabel)} の記録を ${escapeHtml(p.label)} の記録に置き換える`)}` : ""}
+      ${p.needLoss ? `<p class="form-error">復元すると、消える記録${d.missing}件・古い内容に戻る記録${d.older}件・取消が戻る${d.voidReverted}件・確認が外れる${d.confirmReverted}件・消える履歴${d.historyLost}件。</p>${check("h-ok-loss", "上の内容を確認して復元する")}` : ""}
+      <div class="cond-actions"><button type="button" class="btn-primary" data-h="doRestore">復元する</button>
+        <button type="button" class="btn-text" data-h="cancelRestore">やめる</button></div>`;
+  },
+
+  backupHtml() {
+    let last = null;
+    try {
+      last = localStorage.getItem(HealthStore.BACKUP_AT_KEY);
+    } catch (_) {
+      // 表示だけ
+    }
+    const pre = HealthBackup.preData(HealthStore);
+    return `<section class="card">
+        <p class="cond-note">${this.NOTICE}保存先は本人だけが開ける場所にしてください。共有フォルダやチャットには置かないでください。</p>
+        <p class="cond-note">最後に書き出した日時: ${last ? escapeHtml(new Date(last).toLocaleString("ja-JP")) : "まだ書き出していません"}</p>
+        <div class="cond-actions"><button type="button" class="btn-primary" data-h="export">健診のバックアップを書き出す</button></div>
+        ${pre ? `<p class="cond-note">復元前の控え: ${escapeHtml(pre.profile.label)} の記録・健診${pre.exams.length}件${pre.profile.profileId !== HealthStore.data.profile.profileId ? "（いまと別の利用者）" : ""}</p>
+          <div class="cond-actions"><button type="button" class="btn-secondary" data-h="usePre">復元前の控えを確認する</button></div>` : ""}
+      </section>${this.restoreHtml()}`;
+  },
+
+  // ============ 操作 ============
+
+  _val(id) {
+    const el = document.getElementById(id);
+    return el ? el.value : "";
+  },
+  _checked(id) {
+    const el = document.getElementById(id);
+    return !!(el && el.checked);
+  },
+
+  _commit(fn, after) {
+    const res = HealthStore.commit(fn);
+    if (!res.ok) {
+      this._msg = res.message;
+      // 入力欄を消さないため、描き直さずに案内だけ出す
+      this._showMessage(res.message);
+      return false;
+    }
+    if (after) after(res.value);
+    else this._go(this._view);
+    return true;
+  },
+
+  _showMessage(text) {
+    if (typeof UI !== "undefined" && UI.showModal) {
+      UI.showModal(`<p class="modal-title">保存していません</p><p class="cond-note">${escapeHtml(text)}</p>
+        <div class="modal-actions"><button class="btn-secondary" data-modal-action="close-generic">閉じる</button></div>`);
+    }
+  },
+
+  _download(text, name) {
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  },
+
+  _export() {
+    const now = new Date();
+    try {
+      const name = HealthBackup.fileName(now);
+      this._download(HealthBackup.serialize(HealthStore.data, now), name);
+      localStorage.setItem(HealthStore.BACKUP_AT_KEY, now.toISOString());
+      this._go("backup", { _msg: `ダウンロードを開始しました（${name}）。保存先にファイルがあることを確認してください。` });
+    } catch (e) {
+      this._go("backup", { _msg: `書き出せませんでした（${e.message}）` });
+    }
+  },
+
+  _exportRaw() {
+    try {
+      this._download(localStorage.getItem(HealthStore.KEY) || "", `body-garden-health-raw-${Date.now()}.json`);
+    } catch (_) {
+      this._showMessage("書き出せませんでした。");
+    }
+  },
+
+  action(name, id, view) {
+    const now = new Date();
+    const L = HealthLogic;
+    if (name === "home") return UI.switchScreen("home");
+    if (name === "reload") {
+      HealthStore.load();
+      return this._go("list", { _file: null });
+    }
+    if (name === "start") {
+      const res = HealthStore.create(this._val("h-label"), now);
+      return res.ok ? this._go("list") : this._showMessage(res.message);
+    }
+    if (name === "raw") return this._exportRaw();
+    if (name === "tab") return this._go(view, { _file: null });
+    if (name === "newExam") return this._go("examForm", { _examId: null });
+    if (name === "exam" || name === "backExam") return this._go("exam", { _examId: id || this._examId });
+    if (name === "backList") return this._go("list");
+    if (name === "editExam") return this._go("examForm", { _examId: id });
+    if (name === "saveExam") {
+      const input = { type: this._val("h-type"), date: this._val("h-date"), facility: this._val("h-facility"), status: this._val("h-status"), originalRef: this._val("h-original"), note: this._val("h-note") };
+      return this._commit(
+        (d) => (this._examId ? L.updateExam(d, this._examId, input, now, this._val("h-reason")) : L.addExam(d, input, now)),
+        (exam) => this._go("exam", { _examId: exam.examId })
+      );
+    }
+    if (name === "voidExam" || name === "unvoidExam") return this._commit((d) => L.setVoided(d, "exams", id, name === "voidExam", now, ""));
+    if (name === "newResult") return this._go("resultForm", { _resultId: null });
+    if (name === "editResult") return this._go("resultForm", { _resultId: id });
+    if (name === "saveResult") {
+      const input = {
+        itemId: this._val("h-item"), rawName: this._val("h-name"), valueType: this._val("h-vtype"), state: this._val("h-state"), rawValue: this._val("h-value"),
+        rawUnit: this._val("h-unit"), rawRefText: this._val("h-ref"), refLow: this._val("h-low"), refHigh: this._val("h-high"), rawJudgement: this._val("h-judge"),
+        method: this._val("h-method"), checked: this._checked("h-checked"),
+      };
+      return this._commit(
+        (d) => (this._resultId ? L.updateResult(d, this._resultId, input, now, this._val("h-reason")) : L.addResult(d, this._examId, input, now)),
+        () => this._go("exam")
+      );
+    }
+    if (name === "voidResult" || name === "unvoidResult") return this._commit((d) => L.setVoided(d, "results", id, name === "voidResult", now, ""));
+    if (name === "confirm" || name === "unconfirm") return this._commit((d) => L.setConfirmed(d, id, name === "confirm", now, ""));
+    if (name === "addItem") {
+      const input = { name: this._val("h-iname"), category: this._val("h-icat"), valueType: this._val("h-itype"), defaultUnit: this._val("h-iunit") };
+      return this._commit((d) => L.addItem(d, input, now));
+    }
+    if (name === "toggleItem") return this._commit((d) => L.updateItem(d, id, { hidden: !d.items.find((i) => i.itemId === id).hidden }, now, ""));
+    if (name === "export") {
+      return UI.showModal(`<p class="modal-title">健診のバックアップを書き出します</p><p class="cond-note">${this.NOTICE}保存先は本人だけが開ける場所にしてください。</p>
+        <div class="modal-actions"><button type="button" class="btn-primary" id="h-export-go">書き出す</button><button class="btn-secondary" data-modal-action="close-generic">やめる</button></div>`),
+        document.getElementById("h-export-go").addEventListener("click", () => {
+          UI.hideModal();
+          this._export();
+        });
+    }
+    if (name === "usePre") return this._go(this._view, { _file: HealthBackup.preData(HealthStore) });
+    if (name === "cancelRestore") return this._go(this._view, { _file: null });
+    if (name === "doRestore") {
+      const res = HealthBackup.restore(HealthStore, this._file, { profile: this._checked("h-ok-profile"), replaceOther: this._checked("h-ok-other"), loss: this._checked("h-ok-loss") });
+      if (!res.ok) return this._showMessage(res.message);
+      return this._go("list", { _file: null, _msg: "復元しました。" });
+    }
+  },
+
+  _readFile(file) {
+    if (!file) return;
+    if (file.size > HealthBackup.MAX_CHARS * 3) return this._go(this._view, { _file: null, _msg: "ファイルが大きすぎます。" });
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = HealthBackup.parse(String(reader.result));
+      this._go(this._view, res.ok ? { _file: res.data } : { _file: null, _msg: res.message });
+    };
+    reader.onerror = () => this._go(this._view, { _file: null, _msg: "ファイルを読み取れませんでした。" });
+    reader.readAsText(file);
+  },
+
+  _bind(el) {
+    el.querySelectorAll("[data-h]").forEach((b) => b.addEventListener("click", () => this.action(b.dataset.h, b.dataset.id, b.dataset.v)));
+    const file = el.querySelector("#h-file");
+    if (file) file.addEventListener("change", () => this._readFile(file.files[0]));
+  },
+
+  // HOME のカード
+  homeCardHtml() {
+    return `<section class="card health-card"><p class="card-title">健診・検査</p>
+        <p class="cond-note">健診や採血の結果を、体の記録とは別に残します。</p>
+        <div class="cond-actions"><button type="button" class="btn-secondary" data-health-open>健診を開く</button></div></section>`;
+  },
+};

@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="Body Garden" />
 <link rel="manifest" href="manifest.json" />
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png" />
-<link rel="stylesheet" href="css/style.css?t=117" />
+<link rel="stylesheet" href="css/style.css?t=118" />
 </head>
 <body>
 <button type="button" id="record-menu-btn" class="record-menu-btn" aria-haspopup="dialog" hidden>＋記録する</button>
@@ -50,6 +50,9 @@
 
   <section data-screen="care" hidden><div id="care-screen-root"></div></section>
 
+  <!-- 健診・検査（v36.9.0）。本体の記録とは別のデータ。HOME と「＋記録する」から開く -->
+  <section data-screen="health" hidden><div id="health-screen-root"></div></section>
+
   <!-- ナビゲーションには出さない。BMI21/BMI20ガードレールから遷移する内部画面 -->
   <section data-screen="maintenance-prep" hidden><div id="maintenance-prep-root"></div></section>
 </main>
@@ -83,7 +86,7 @@
 <script src="js/logic.js?t=10"></script>
 <script src="js/charts.js?t=39"></script>
 <script src="js/ocr.js?t=9"></script>
-<script src="js/ui.js?t=64"></script>
+<script src="js/ui.js?t=65"></script>
 <script src="js/protein-logic.js?t=12"></script>
 <script src="js/stock-logic.js?t=2"></script>
 <script src="js/injection-logic.js?t=9"></script>
@@ -128,6 +131,10 @@
 <script src="js/ui-skin-graph.js?t=8"></script>
 <script src="js/ui-skin.js?t=9"></script>
 <script src="js/ui-care-history.js?t=3"></script>
+<script src="js/health-logic.js?t=1"></script>
+<script src="js/health-store.js?t=1"></script>
+<script src="js/health-backup.js?t=1"></script>
+<script src="js/ui-health.js?t=1"></script>
 <script src="js/ui-condition.js?t=9"></script>
 <script src="js/ui-cycle.js?t=1"></script>
 <script src="js/ui-cycle-home.js?t=4"></script>
@@ -136,13 +143,13 @@
 <script src="js/backup.js?t=24"></script>
 <script src="js/sheets-sync.js?t=3"></script>
 <script src="js/ui-sheets-sync.js?t=7"></script>
-<script src="js/ui-backup.js?t=22"></script>
+<script src="js/ui-backup.js?t=23"></script>
 <script src="js/ui-import.js?t=4"></script>
 <script src="js/ui-paste.js?t=13"></script>
 <script src="js/ui-home-notice.js?t=1"></script>
-<script src="js/ui-record-menu.js?t=4"></script>
+<script src="js/ui-record-menu.js?t=5"></script>
 <script src="js/update-logic.js?t=3690"></script>
-<script src="js/ui-update.js?t=6"></script>
-<script src="js/app.js?t=18"></script>
+<script src="js/ui-update.js?t=7"></script>
+<script src="js/app.js?t=19"></script>
 </body>
 </html>

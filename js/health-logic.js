@@ -1,0 +1,289 @@
+// Body Garden — 健診・検査の記録の形と操作（v36.9.0）。画面と保存先には依存しない。
+// - 本体の記録（bodyGarden.state）とは別のデータ。版番号も別（healthSchema）
+// - 訂正・取消は消さない。変更前の全項目を history に残す
+// - 原本の表記（raw*）は自動では書き換えない
+// - 比較に使ってよい値の条件は isComparable の1か所だけ
+
+const HealthLogic = {
+  APP: "body-garden-health",
+  SCHEMA: 1,
+  EXAM_TYPES: ["定期健診", "人間ドック", "外来採血", "再検査", "その他"],
+  EXAM_STATUS: ["予定", "受診済", "確認済"],
+  VALUE_TYPES: ["num", "qual", "text"],
+  VALUE_TYPE_LABELS: { num: "数値", qual: "定性（＋・−など）", text: "文章" },
+  RESULT_STATES: ["測定", "未実施", "記載なし", "読取不能"],
+  MAX_TEXT: 4000,
+  MAX_LIST: 20000,
+
+  // 項目の型：s=文字列、d=日付、n=数値か null、i=正の整数、t=日時、t?=日時か null、o=何でも（別に検査）
+  FIELDS: {
+    items: { itemId: "s", name: "s", category: "s", valueType: "s", defaultUnit: "s", hidden: "b", rev: "i", updatedAt: "t" },
+    exams: { examId: "s", type: "s", date: "d", facility: "s", status: "s", originalRef: "s", note: "s", rev: "i", updatedAt: "t", voidedAt: "t?" },
+    results: {
+      resultId: "s", examId: "s", itemId: "s?", rawName: "s", rawValue: "s", rawUnit: "s", rawRefText: "s", rawJudgement: "s",
+      valueType: "s", valueNum: "n", comparator: "s", refLow: "n", refHigh: "n", method: "s", state: "s",
+      confirmedRev: "i?", confirmedAt: "t?", source: "o", rev: "i", updatedAt: "t", voidedAt: "t?",
+    },
+    history: { id: "s", targetType: "s", targetId: "s", action: "s", before: "o", at: "t", reason: "s" },
+  },
+  ID_KEY: { items: "itemId", exams: "examId", results: "resultId" },
+  SOURCE_FIELDS: ["importId", "recordId", "sourceRev", "fingerprint"],
+
+  isPlain(v) {
+    return v !== null && typeof v === "object" && !Array.isArray(v);
+  },
+
+  newId(prefix) {
+    let r = "";
+    while (r.length < 12) r += Math.random().toString(36).slice(2);
+    return `${prefix}_${Date.now().toString(36)}_${r.slice(0, 12)}`;
+  },
+
+  isDate(v) {
+    if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+    const [y, m, d] = v.split("-").map(Number);
+    const x = new Date(Date.UTC(y, m - 1, d));
+    return x.getUTCFullYear() === y && x.getUTCMonth() === m - 1 && x.getUTCDate() === d;
+  },
+
+  emptyData(label, now) {
+    const at = now.toISOString();
+    return { app: this.APP, healthSchema: this.SCHEMA, profile: { profileId: this.newId("p"), label: String(label).trim(), createdAt: at }, items: [], exams: [], results: [], history: [] };
+  },
+
+  _okType(v, t) {
+    if (t.endsWith("?") && v === null) return true;
+    const k = t[0];
+    if (k === "s") return typeof v === "string" && v.length <= this.MAX_TEXT;
+    if (k === "d") return this.isDate(v);
+    if (k === "t") return typeof v === "string" && !isNaN(Date.parse(v));
+    if (k === "i") return Number.isInteger(v) && v > 0;
+    if (k === "n") return v === null || (typeof v === "number" && Number.isFinite(v));
+    if (k === "b") return typeof v === "boolean";
+    return true;
+  },
+
+  _checkRecord(list, r, where, errors) {
+    const fields = this.FIELDS[list];
+    if (!this.isPlain(r)) return errors.push(`${where} の形式が不正です`);
+    for (const k of Object.keys(r)) if (!(k in fields)) errors.push(`${where} に知らない項目 ${k} があります`);
+    for (const [k, t] of Object.entries(fields)) if (!(k in r) || !this._okType(r[k], t)) errors.push(`${where} の ${k} が不正です`);
+    if (list === "exams" && (!this.EXAM_TYPES.includes(r.type) || !this.EXAM_STATUS.includes(r.status))) errors.push(`${where} の種類か状態が不正です`);
+    if (list === "results") {
+      if (!this.VALUE_TYPES.includes(r.valueType) || !this.RESULT_STATES.includes(r.state)) errors.push(`${where} の値の種類か状態が不正です`);
+      if (r.source !== null && (!this.isPlain(r.source) || Object.keys(r.source).some((k) => !this.SOURCE_FIELDS.includes(k)))) errors.push(`${where} の取り込み元が不正です`);
+    }
+  },
+
+  // 保存データとバックアップの検査。問題の一覧を返す（空なら合格）。知らない項目は受け付けない
+  validate(data) {
+    const errors = [];
+    if (!this.isPlain(data) || data.app !== this.APP) return ["健診のデータではありません"];
+    if (data.healthSchema !== this.SCHEMA) return ["健診データの版が違います"];
+    const top = ["app", "healthSchema", "profile", "items", "exams", "results", "history"];
+    for (const k of Object.keys(data)) if (!top.includes(k)) errors.push(`知らない項目 ${k} があります`);
+    const p = data.profile;
+    if (!this.isPlain(p) || !p.profileId || typeof p.profileId !== "string" || typeof p.label !== "string" || !p.label.trim() || Object.keys(p).some((k) => !["profileId", "label", "createdAt"].includes(k))) errors.push("利用者の情報が不正です");
+    const ids = {};
+    for (const list of ["items", "exams", "results", "history"]) {
+      if (!Array.isArray(data[list]) || data[list].length > this.MAX_LIST) {
+        errors.push(`${list} の形式が不正です`);
+        return errors;
+      }
+      const key = this.ID_KEY[list] || "id";
+      ids[list] = new Set();
+      data[list].forEach((r, i) => {
+        this._checkRecord(list, r, `${list}[${i}]`, errors);
+        if (this.isPlain(r)) {
+          if (ids[list].has(r[key])) errors.push(`${list} の番号が重複しています`);
+          ids[list].add(r[key]);
+        }
+      });
+    }
+    if (errors.length) return errors;
+    for (const r of data.results) {
+      if (!ids.exams.has(r.examId)) errors.push("健診が見つからない結果があります");
+      if (r.itemId !== null && !ids.items.has(r.itemId)) errors.push("項目が見つからない結果があります");
+    }
+    const listOf = { item: "items", exam: "exams", result: "results" };
+    data.history.forEach((h, i) => {
+      const list = listOf[h.targetType];
+      if (!list || !ids[list].has(h.targetId)) return errors.push(`history[${i}] の対象が見つかりません`);
+      this._checkRecord(list, h.before, `history[${i}].before`, errors);
+    });
+    return errors;
+  },
+
+  // ============ 操作（data を書き換える。保存は呼び出し側） ============
+
+  _history(data, targetType, target, action, reason, now) {
+    const key = this.ID_KEY[`${targetType}s`];
+    data.history.push({ id: this.newId("h"), targetType, targetId: target[key], action, before: JSON.parse(JSON.stringify(target)), at: now.toISOString(), reason: String(reason || "").slice(0, this.MAX_TEXT) });
+  },
+  _bump(target, now) {
+    target.rev += 1;
+    target.updatedAt = now.toISOString();
+  },
+  _find(data, list, id) {
+    const r = data[list].find((x) => x[this.ID_KEY[list]] === id);
+    if (!r) throw new Error("記録が見つかりません");
+    return r;
+  },
+  _text(v) {
+    return String(v === undefined || v === null ? "" : v).trim();
+  },
+
+  // 「<0.1」などを、数値と不等号に分ける。読めなければ valueNum は null（原本の表記は残る）
+  parseNumber(raw) {
+    const s = this._text(raw).normalize("NFKC").replace(/,/g, "").replace(/≦|≤/g, "<=").replace(/≧|≥/g, ">=");
+    const m = /^(<=|>=|<|>)?\s*(-?\d+(?:\.\d+)?)$/.exec(s);
+    return m ? { valueNum: Number(m[2]), comparator: m[1] || "" } : { valueNum: null, comparator: "" };
+  },
+  numberOrNull(raw) {
+    const p = this.parseNumber(raw);
+    return p.comparator ? null : p.valueNum;
+  },
+
+  addItem(data, input, now) {
+    const name = this._text(input.name);
+    if (!name) throw new Error("項目名を入力してください");
+    const item = { itemId: this.newId("i"), name, category: this._text(input.category), valueType: this.VALUE_TYPES.includes(input.valueType) ? input.valueType : "num", defaultUnit: this._text(input.defaultUnit), hidden: false, rev: 1, updatedAt: now.toISOString() };
+    data.items.push(item);
+    return item;
+  },
+
+  // 使っている項目は消さない。名前などの訂正と非表示だけ
+  updateItem(data, itemId, patch, now, reason) {
+    const item = this._find(data, "items", itemId);
+    this._history(data, "item", item, "correct", reason, now);
+    for (const k of ["name", "category", "defaultUnit"]) if (k in patch) item[k] = this._text(patch[k]);
+    if (!item.name) throw new Error("項目名を入力してください");
+    if ("hidden" in patch) item.hidden = !!patch.hidden;
+    this._bump(item, now);
+    return item;
+  },
+
+  _examFields(input) {
+    const e = {
+      type: this.EXAM_TYPES.includes(input.type) ? input.type : "その他",
+      date: this._text(input.date),
+      facility: this._text(input.facility),
+      status: this.EXAM_STATUS.includes(input.status) ? input.status : "受診済",
+      originalRef: this._text(input.originalRef),
+      note: this._text(input.note),
+    };
+    if (!this.isDate(e.date)) throw new Error("健診の日付を入力してください");
+    return e;
+  },
+
+  addExam(data, input, now) {
+    const exam = Object.assign({ examId: this.newId("e") }, this._examFields(input), { rev: 1, updatedAt: now.toISOString(), voidedAt: null });
+    data.exams.push(exam);
+    return exam;
+  },
+
+  updateExam(data, examId, input, now, reason) {
+    const exam = this._find(data, "exams", examId);
+    const next = this._examFields(Object.assign({}, exam, input));
+    this._history(data, "exam", exam, "correct", reason, now);
+    const dateChanged = next.date !== exam.date;
+    Object.assign(exam, next);
+    this._bump(exam, now);
+    // 健診日が変わったら、結果は見比べ直し
+    if (dateChanged) {
+      for (const r of data.results) if (r.examId === examId && this.isConfirmed(r)) this.setConfirmed(data, r.resultId, false, now, "健診日の訂正");
+    }
+    return exam;
+  },
+
+  _resultFields(data, input) {
+    const itemId = input.itemId ? this._find(data, "items", input.itemId).itemId : null;
+    const r = {
+      itemId,
+      rawName: this._text(input.rawName) || (itemId ? this._find(data, "items", itemId).name : ""),
+      rawValue: this._text(input.rawValue),
+      rawUnit: this._text(input.rawUnit),
+      rawRefText: this._text(input.rawRefText),
+      rawJudgement: this._text(input.rawJudgement),
+      valueType: this.VALUE_TYPES.includes(input.valueType) ? input.valueType : "num",
+      valueNum: null,
+      comparator: "",
+      refLow: this.numberOrNull(input.refLow),
+      refHigh: this.numberOrNull(input.refHigh),
+      method: this._text(input.method),
+      state: this.RESULT_STATES.includes(input.state) ? input.state : "測定",
+    };
+    if (!r.rawName) throw new Error("項目名を入力するか、項目を選んでください");
+    if (r.state === "測定" && !r.rawValue) throw new Error("値を入力してください（測っていない場合は状態を変えてください）");
+    if (r.valueType === "num" && r.state === "測定") Object.assign(r, this.parseNumber(r.rawValue));
+    return r;
+  },
+
+  addResult(data, examId, input, now) {
+    this._find(data, "exams", examId);
+    const r = Object.assign({ resultId: this.newId("r"), examId }, this._resultFields(data, input), {
+      confirmedRev: null, confirmedAt: null, source: null, rev: 1, updatedAt: now.toISOString(), voidedAt: null,
+    });
+    if (input.checked) Object.assign(r, { confirmedRev: 1, confirmedAt: now.toISOString() });
+    data.results.push(r);
+    return r;
+  },
+
+  // 内容が変わったら未確認に戻る。訂正画面で原本と照合した場合だけ、同時に確認済にする
+  updateResult(data, resultId, input, now, reason) {
+    const r = this._find(data, "results", resultId);
+    const next = this._resultFields(data, input);
+    this._history(data, "result", r, "correct", reason, now);
+    Object.assign(r, next);
+    this._bump(r, now);
+    Object.assign(r, input.checked ? { confirmedRev: r.rev, confirmedAt: now.toISOString() } : { confirmedRev: null, confirmedAt: null });
+    return r;
+  },
+
+  setConfirmed(data, resultId, on, now, reason) {
+    const r = this._find(data, "results", resultId);
+    this._history(data, "result", r, on ? "confirm" : "unconfirm", reason, now);
+    this._bump(r, now);
+    Object.assign(r, on ? { confirmedRev: r.rev, confirmedAt: now.toISOString() } : { confirmedRev: null, confirmedAt: null });
+    return r;
+  },
+
+  // list は "exams" か "results"。取り消しと取り消しの解除。解除した結果は未確認に戻る
+  setVoided(data, list, id, on, now, reason) {
+    const r = this._find(data, list, id);
+    this._history(data, list === "exams" ? "exam" : "result", r, on ? "void" : "unvoid", reason, now);
+    r.voidedAt = on ? now.toISOString() : null;
+    this._bump(r, now);
+    if (list === "results") Object.assign(r, { confirmedRev: null, confirmedAt: null });
+    if (list === "exams" && !on) {
+      for (const x of data.results) if (x.examId === id && this.isConfirmed(x)) this.setConfirmed(data, x.resultId, false, now, "健診の取消を解除");
+    }
+    return r;
+  },
+
+  // ============ 読み取り ============
+
+  isConfirmed(r) {
+    return r.confirmedRev !== null && r.confirmedRev === r.rev;
+  },
+
+  // 比較・グラフ・件数に使ってよい値（未確認と取り消しは使わない）
+  isComparable(data, r) {
+    const exam = data.exams.find((e) => e.examId === r.examId);
+    return !!exam && !exam.voidedAt && exam.status !== "予定" && !r.voidedAt && r.state === "測定" && this.isConfirmed(r);
+  },
+
+  examsSorted(data) {
+    return [...data.exams].sort((a, b) => b.date.localeCompare(a.date));
+  },
+  resultsOf(data, examId) {
+    return data.results.filter((r) => r.examId === examId);
+  },
+  counts(data) {
+    return { items: data.items.length, exams: data.exams.length, results: data.results.length, history: data.history.length };
+  },
+  period(data) {
+    const dates = data.exams.map((e) => e.date).sort();
+    return dates.length ? [dates[0], dates[dates.length - 1]] : null;
+  },
+};

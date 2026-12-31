@@ -31,11 +31,11 @@ function load() {
   return { sandbox, log, menu: sandbox.RecordMenu };
 }
 
-test("一覧は10項目と「閉じる」。並びは依頼の順", () => {
+test("一覧は11項目と「閉じる」。並びは依頼の順", () => {
   const { sandbox, menu } = load();
   menu.open();
   const labels = [...sandbox.modal.matchAll(/data-record-go="[a-z]+">([^<]+)</g)].map((m) => m[1]);
-  assert.deepStrictEqual(labels, ["体重", "体組成", "体調", "Protein", "肌", "ケア", "注射", "Placenta", "月経", "排便"]);
+  assert.deepStrictEqual(labels, ["体重", "体組成", "体調", "Protein", "肌", "ケア", "注射", "Placenta", "月経", "排便", "健診"]);
   assert.ok(sandbox.modal.includes('data-modal-action="close-generic"'));
 });
 

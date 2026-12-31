@@ -38,6 +38,7 @@ const BackupUI = {
           ときどきファイルへ書き出してください。<strong>外部ファイルへの書き出しが基本の保護です。</strong><br />
           書き出し後は「ファイル」アプリで保存を確認してください。
         </p>
+        <p class="backup-note">健診・検査の記録は、このバックアップと Google Sheets に含まれません。健診の画面で別に書き出してください。</p>
         ${typeof HomeNotice !== "undefined" ? HomeNotice.dataDetailHtml() : ""}
         <div class="backup-actions">
           <button class="btn-primary" id="backup-export-btn">バックアップを書き出す</button>
@@ -94,7 +95,7 @@ const BackupUI = {
 
   // この端末のブラウザの保存領域の使用量（文字数）。同じサイトの他のアプリの分も合算する（上限を分け合うため）
   storageUsage(storage) {
-    const out = { state: 0, preMigration: 0, preRestore: 0, corrupted: 0, otherBodyGarden: 0, otherApps: 0, total: 0 };
+    const out = { state: 0, preMigration: 0, preRestore: 0, corrupted: 0, health: 0, healthPre: 0, otherBodyGarden: 0, otherApps: 0, total: 0 };
     for (let i = 0; i < storage.length; i++) {
       const k = storage.key(i);
       if (k === null) continue;
@@ -105,6 +106,8 @@ const BackupUI = {
       else if (k === Backup.PRE_RESTORE_KEY || k === Backup.PRE_RESTORE_AT_KEY) group = "preRestore";
       else if (k.startsWith(`${STORAGE_KEY}.corrupted.`)) group = "corrupted";
       else if (k.startsWith("bodyGarden")) group = "otherBodyGarden";
+      else if (k === "bgHealth.state") group = "health";
+      else if (k === "bgHealth.state.preRestore") group = "healthPre";
       out[group] += n;
       out.total += n;
     }
@@ -125,6 +128,8 @@ const BackupUI = {
       ["復元前の控え", u.preRestore],
       ["読み込めなかったデータの控え", u.corrupted],
       ["Body Gardenの設定など", u.otherBodyGarden],
+      ["健診の記録", u.health],
+      ["健診の復元前の控え", u.healthPre],
       ["同じサイトの他のアプリ", u.otherApps],
     ]
       .filter(([, v]) => v > 0)
@@ -166,10 +171,14 @@ const BackupUI = {
         <p class="backup-note">${escapeHtml(body)}</p>
         <div class="backup-actions">
           <button class="btn-secondary" id="newer-raw-export-btn">保存データをそのまま書き出す</button>
+          <button class="btn-secondary" id="health-raw-export-btn">健診データを書き出す</button>
         </div>
         <p class="backup-meta" id="newer-raw-status" role="status"></p>
       </section>`;
     document.body.insertBefore(box, document.getElementById("modal-root"));
+    // 本体の画面を開けないときも、健診データ（別のキー）は書き出せる
+    const health = document.getElementById("health-raw-export-btn");
+    if (health && typeof HealthUI !== "undefined") health.addEventListener("click", () => HealthUI._exportRaw());
     document.getElementById("newer-raw-export-btn").addEventListener("click", () => {
       const status = document.getElementById("newer-raw-status");
       try {
