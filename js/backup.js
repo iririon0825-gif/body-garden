@@ -42,6 +42,7 @@ const Backup = {
     careEvents: "ケアの出来事",
     measureSources: "肌の測定元",
     skinSource: "測定元の指定が外れる・変わる肌の記録",
+    goalHistory: "目標・モードの履歴",
     stockProducts: "薬剤名",
     stockOrders: "在庫の注文",
     stockAdjustments: "在庫の調整",
@@ -461,6 +462,11 @@ const Backup = {
     }
     const sources = this._lostSkinSources(incoming, current);
     if (sources) out.skinSource = sources;
+    // 目標・モードの履歴は goals の中にあるので、別に数える（id と timestamp で照合）
+    const historyOf = (s) => (s && s.goals && Array.isArray(s.goals.goalHistory) ? s.goals.goalHistory.filter((h) => this._isObj(h)) : []);
+    const kept = new Set(historyOf(incoming).map((h) => `${h.id}|${h.timestamp}`));
+    const lostHistory = historyOf(current).filter((h) => !kept.has(`${h.id}|${h.timestamp}`)).length;
+    if (lostHistory) out.goalHistory = lostHistory;
     return out;
   },
 
@@ -503,7 +509,7 @@ const Backup = {
     };
     const freshness = this._freshness(representative.incoming, representative.current);
     const lost = this.lostRecords(candidate, currentState);
-    for (const k of [...this.LOST_KEYS, "skinSource"]) {
+    for (const k of [...this.LOST_KEYS, "skinSource", "goalHistory"]) {
       if (lost[k] > 0) freshness.reasons.push(`現在ある${this.LIST_LABELS[k]}のうち${lost[k]}件が、バックアップにありません。`);
     }
     freshness.older = freshness.reasons.length > 0;
@@ -576,6 +582,7 @@ const Backup = {
         if (!dateOrNull(goal.achievedAt === undefined ? null : goal.achievedAt)) err(`goals.${name}.achievedAt が日付ではありません`);
         const c = goal.postAchievementChoice === undefined ? null : goal.postAchievementChoice;
         if (!(c === null || oneOf(c, ["nextGoal", "maintain"]))) err(`goals.${name}.postAchievementChoice が不正です`);
+        if (goal.targetSetOn !== undefined && !date(goal.targetSetOn)) err(`goals.${name}.targetSetOn が日付ではありません`);
       };
       checkGoal(g.goal1, "goal1", true);
       checkGoal(g.goal2, "goal2", false);
@@ -597,6 +604,17 @@ const Backup = {
           if (!ts(h.timestamp)) err(`goalHistory[${i}].timestamp が不正です`);
           if (h.goalKey !== undefined && !oneOf(h.goalKey, ["goal1", "goal2"])) err(`goalHistory[${i}].goalKey が不正です`);
           if (!oneOf(h.type, ["achieved", "choiceMade", "edited"])) err(`goalHistory[${i}].type が不正です`);
+          // v36.8+ の項目（無い旧履歴はそのまま通す）
+          const d = h.detail;
+          if (d === undefined) return;
+          if (!isObj(d)) return err(`goalHistory[${i}].detail がオブジェクトではありません`);
+          const modes = ["reduction", "maintenancePrep", "maintenance"];
+          const shot = (v) => v === null || (isObj(v) && oneOf(v.type, ["weight", "bmi"]) && num(v.value) && numOrNull(v.targetWeightKg));
+          if (d.targetType !== undefined && !oneOf(d.targetType, ["weight", "bmi"])) err(`goalHistory[${i}].detail.targetType が不正です`);
+          if (d.targetValue !== undefined && !num(d.targetValue)) err(`goalHistory[${i}].detail.targetValue が不正です`);
+          if (d.targetWeightKg !== undefined && !numOrNull(d.targetWeightKg)) err(`goalHistory[${i}].detail.targetWeightKg が不正です`);
+          if (h.type === "edited" && d.field === "target" && !(date(d.on) && shot(d.from) && shot(d.to))) err(`goalHistory[${i}] の目標の変更が不正です`);
+          if (h.type === "edited" && d.field === "mode" && !(date(d.on) && oneOf(d.from, modes) && oneOf(d.to, modes))) err(`goalHistory[${i}] のモードの切り替えが不正です`);
         });
       }
     }

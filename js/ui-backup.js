@@ -503,7 +503,7 @@ const BackupUI = {
   // 「復元前に戻す」の確認の中身。lost は Backup.preRestoreLoss() の結果（読めなければ null）。
   // 外れる記録が1件以上、または比べられないときは、チェックを入れるまで「戻す」を押せない（v36.4）
   rollbackWarning(lost) {
-    const parts = lost ? [...Backup.LOST_KEYS, "skinSource"].filter((k) => lost[k] > 0).map((k) => `${Backup.LIST_LABELS[k]} ${lost[k]}件`) : [];
+    const parts = lost ? [...Backup.LOST_KEYS, "skinSource", "goalHistory"].filter((k) => lost[k] > 0).map((k) => `${Backup.LIST_LABELS[k]} ${lost[k]}件`) : [];
     const unknown = lost === null || lost === undefined;
     return { needsCheck: unknown || parts.length > 0, unknown, text: parts.join("、") };
   },

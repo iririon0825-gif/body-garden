@@ -125,25 +125,32 @@ const UI = {
     if (next.type === "bmi20Alert") this.showModal(this._bmi20ModalHtml());
   },
 
+  // 目標・モード・案内の確認を保存する。失敗したら元に戻して知らせる（案内は次の機会にまた出る）
+  _commit(mutate) {
+    if (Logic.saveOrRevert(this.state, mutate)) return true;
+    this._modalQueue = [];
+    this.showModal(`
+      <p class="modal-title">保存できませんでした</p>
+      <p class="modal-body">保存に失敗したため、何も変更していません。画面上部の案内を確認してください。</p>
+      <div class="modal-actions"><button class="btn-primary" data-modal-action="close-generic">閉じる</button></div>`);
+    return false;
+  },
+
   _handleModalAction(action) {
     const record = this._pendingRecord;
     if (action === "bmi21-later") {
-      Logic.resolveBmi21Alert(this.state, record, "later");
-      Storage.save(this.state);
+      if (!this._commit(() => Logic.resolveBmi21Alert(this.state, record, "later"))) return;
       this._showNextModal();
     } else if (action === "bmi21-view") {
-      Logic.resolveBmi21Alert(this.state, record, "viewPrep");
-      Storage.save(this.state);
+      if (!this._commit(() => Logic.resolveBmi21Alert(this.state, record, "viewPrep"))) return;
       this._modalQueue = []; // 説明画面へ移るため残りのキューは打ち切る
       this.hideModal();
       this.switchScreen("maintenance-prep");
     } else if (action === "bmi20-close") {
-      Logic.resolveBmi20Alert(this.state, "close");
-      Storage.save(this.state);
+      if (!this._commit(() => Logic.resolveBmi20Alert(this.state, "close"))) return;
       this._showNextModal();
     } else if (action === "bmi20-view") {
-      Logic.resolveBmi20Alert(this.state, "viewPrep");
-      Storage.save(this.state);
+      if (!this._commit(() => Logic.resolveBmi20Alert(this.state, "viewPrep"))) return;
       this._modalQueue = [];
       this.hideModal();
       this.switchScreen("maintenance-prep");
@@ -200,11 +207,11 @@ const UI = {
   },
 
   // Settings画面から呼ぶ：身長/開始日/開始体重の変更確認
-  confirmProfileChange(onConfirm) {
+  confirmProfileChange(onConfirm, body = "開始条件を変更すると、これまでの表示値も再計算されます。", title = "開始条件の変更") {
     this._pendingProfileConfirm = onConfirm;
     this.showModal(`
-      <p class="modal-title">開始条件の変更</p>
-      <p class="modal-body">開始条件を変更すると、これまでの表示値も再計算されます。</p>
+      <p class="modal-title">${title}</p>
+      <p class="modal-body">${body}</p>
       <div class="modal-actions">
         <button class="btn-secondary" data-modal-action="profile-confirm-no">キャンセル</button>
         <button class="btn-primary" data-modal-action="profile-confirm-yes">変更する</button>
@@ -463,8 +470,7 @@ const UI = {
     banner.querySelectorAll("[data-achievement-action]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const choice = btn.dataset.achievementAction === "nextGoal" ? "nextGoal" : "maintain";
-        Logic.resolveGoalChoice(this.state, goalKey, choice);
-        Storage.save(this.state);
+        this._commit(() => Logic.resolveGoalChoice(this.state, goalKey, choice));
         this.renderHome();
       });
     });
@@ -501,8 +507,7 @@ const UI = {
     el.querySelectorAll("[data-maintenance-action]").forEach((btn) => {
       btn.addEventListener("click", () => {
         if (btn.dataset.maintenanceAction === "confirm") {
-          Logic.confirmMaintenanceMode(this.state);
-          Storage.save(this.state);
+          this._commit(() => Logic.confirmMaintenanceMode(this.state));
           this.renderMaintenancePrep();
         } else {
           this.switchScreen("home");

@@ -122,12 +122,25 @@ const RecordsUI = {
     }
 
     this._error = null;
+    // 体重と達成判定をまとめて1回で保存する。失敗したら両方を元に戻す
+    const recordsBefore = state.dailyRecords.slice();
     const record = Storage.getRecordForDate(state, date);
-    record.weight = weight;
-    Storage.upsertRecord(state, record);
-
-    const modals = Logic.afterWeightSave(state, record);
-    Storage.save(state);
+    const existed = recordsBefore.includes(record);
+    const weightBefore = record.weight;
+    let modals = [];
+    const saved = Logic.saveOrRevert(state, () => {
+      record.weight = weight;
+      if (!existed) state.dailyRecords.push(record);
+      state.dailyRecords.sort((a, b) => (a.date < b.date ? -1 : 1));
+      modals = Logic.afterWeightSave(state, record);
+    });
+    if (!saved) {
+      record.weight = weightBefore;
+      state.dailyRecords = recordsBefore;
+      this._error = "保存に失敗したため、何も変更していません。画面上部の案内を確認してください。";
+      this.render(state);
+      return;
+    }
 
     this._editingDate = null;
     this.openMonth(state, date.slice(0, 7));

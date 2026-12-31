@@ -411,7 +411,7 @@ test("lost 式: 今ある記録のうち、置き換え後に id|createdAt が�
   edited.skinEntries[0].total = 1;
   assert.deepEqual(clone(B.lostRecords(edited, cur)), none({}));
   // 入れ物が無い（v9 の退避）
-  assert.deepEqual(clone(B.lostRecords({ schemaVersion: 9 }, cur)), none({ skinEntries: 2, cycleEntries: 2 }));
+  assert.deepEqual(clone(B.lostRecords({ schemaVersion: 9 }, cur)), none({ skinEntries: 2, cycleEntries: 2, goalHistory: 1 })); // v36.8：目標の履歴が消える復元も数える
   assert.deepEqual(clone(B.lostRecords(cur, null)), none({}));
 });
 

@@ -199,7 +199,16 @@ const SettingsUI = {
       d.profile.startWeight !== state.profile.startWeight;
 
     const apply = () => this._applyAndSave(state);
-    if (criticalChanged) {
+    // 達成済みの目標を変えるときは、先に確認する
+    const resetsAchieved = ["goal1", "goal2"].some((key) => {
+      const before = state.goals[key];
+      const after = key === "goal2" && !d.goal2Enabled ? null : d[key];
+      return !!(before && before.achievedAt) && Logic.isTargetChange(before, after, d.profile.heightCm);
+    });
+    const goalText = "達成済みの目標を変更します。これまでの達成は履歴に残り、新しい目標は改めて判定します。";
+    if (resetsAchieved) {
+      UI.confirmProfileChange(apply, criticalChanged ? `開始条件を変更すると、これまでの表示値も再計算されます。<br />${goalText}` : goalText, "目標の変更");
+    } else if (criticalChanged) {
       UI.confirmProfileChange(apply);
     } else {
       apply();
@@ -222,6 +231,16 @@ const SettingsUI = {
 
   _applyAndSave(state) {
     const d = this._draft;
+    const saved = Logic.saveOrRevert(state, () => this._applyDraft(state, d));
+    if (!saved) return this._fail(state, "保存に失敗したため、何も変更していません。画面上部の案内を確認してください。");
+    this._draft = null;
+    this._error = null;
+    this.render(state);
+  },
+
+  _applyDraft(state, d) {
+    const beforeGoals = JSON.parse(JSON.stringify(state.goals));
+    const beforeHeightCm = state.profile.heightCm;
     // proteinTargetはProteinSettingsUIが独立して保存するため、ここでは
     // このフォームが扱うフィールドだけを反映する（互いの保存で上書きしないため）
     state.profile.heightCm = d.profile.heightCm;
@@ -238,10 +257,7 @@ const SettingsUI = {
       state.goals.goal2 = null;
       if (state.goals.activeGoal === 2) state.goals.activeGoal = 1;
     }
-    Storage.save(state);
-    this._draft = null;
-    this._error = null;
-    this.render(state);
+    Logic.applyGoalChange(state, beforeGoals, beforeHeightCm);
   },
 };
 
