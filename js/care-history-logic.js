@@ -20,6 +20,10 @@ const CareHistory = {
   items(state) {
     return RecordLogic.list(state, "careItems");
   },
+  watchLabels(item) {
+    const keys = Array.isArray(item && item.watchKeys) ? item.watchKeys : [];
+    return SKIN_FIELDS.filter((f) => keys.includes(f.key)).map((f) => f.label);
+  },
   activeItems(state) {
     return this.items(state).filter((i) => i.status !== "archived");
   },
@@ -41,7 +45,15 @@ const CareHistory = {
     const purpose = RecordLogic.normalizeMemo(i.purpose);
     const memo = RecordLogic.normalizeMemo(i.memo);
     const bad = RecordLogic.checkMemo(purpose) || RecordLogic.checkMemo(memo);
-    return bad || { ok: true, fields: { name, category: i.category, purpose, memo } };
+    if (bad) return bad;
+    // 観察したい肌指標（任意）。観察の目的として持つだけで、効果の判定には使わない。渡されなければ変えない
+    const fields = { name, category: i.category, purpose, memo };
+    if (i.watchKeys !== undefined) {
+      const known = SKIN_FIELDS.map((f) => f.key);
+      if (!Array.isArray(i.watchKeys) || !i.watchKeys.every((k) => known.includes(k))) return RecordLogic.fail("INVALID_WATCH_KEYS", "観察したい肌指標の選び方を確認してください。");
+      fields.watchKeys = known.filter((k) => i.watchKeys.includes(k));
+    }
+    return { ok: true, fields };
   },
 
   addItem(state, input, now = new Date()) {
@@ -49,6 +61,7 @@ const CareHistory = {
       const r = this._itemFields(state, input, null);
       if (!r.ok) return r;
       const stamp = now.toISOString();
+      if (r.fields.watchKeys && !r.fields.watchKeys.length) delete r.fields.watchKeys;
       const entry = { id: nextSequentialId([...this.items(state), ...this.events(state).map((e) => ({ id: e.itemId }))]), ...r.fields, referenceEventId: null, status: "active", createdAt: stamp, updatedAt: stamp };
       state.careItems = [...this.items(state), entry];
       return { ok: true, entry };
@@ -62,6 +75,7 @@ const CareHistory = {
       const r = change(found.entry);
       if (!r.ok) return r;
       const entry = { ...found.entry, ...r.fields, updatedAt: now.toISOString() };
+      if (entry.watchKeys && !entry.watchKeys.length) delete entry.watchKeys; // 未選択は項目を持たない
       state.careItems = this.items(state).map((x) => (x.id === entry.id ? entry : x));
       return { ok: true, entry };
     });

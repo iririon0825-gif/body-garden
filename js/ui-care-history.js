@@ -165,10 +165,11 @@ const CareUI = {
   },
 
   itemsHtml(state) {
-    const d = this._itemDraft || { source: null, name: "", category: "lotion", purpose: "", memo: "" };
+    const d = this._itemDraft || { source: null, name: "", category: "lotion", purpose: "", memo: "", watchKeys: [] };
+    const watch = SKIN_FIELDS.map((f) => `<label class="care-check"><input type="checkbox" data-care-watch value="${f.key}"${d.watchKeys.includes(f.key) ? " checked" : ""} /><span>${escapeHtml(f.label)}</span></label>`).join("");
     const rows = CareHistory.items(state).map((i) => {
       const archived = i.status === "archived";
-      const sub = [CareHistory.CATEGORY_LABELS[i.category] || i.category, archived ? "非表示" : "", i.purpose ? `目的：${i.purpose}` : ""].filter(Boolean).join("・");
+      const sub = [CareHistory.CATEGORY_LABELS[i.category] || i.category, archived ? "非表示" : "", i.purpose ? `目的：${i.purpose}` : "", CareHistory.watchLabels(i).length ? `観察：${CareHistory.watchLabels(i).join("・")}` : ""].filter(Boolean).join("・");
       return `<li class="care-row"><div><b>${escapeHtml(i.name)}</b><span class="cond-note">${escapeHtml(sub)}</span></div>
         <div class="care-row-actions"><button type="button" class="btn-text" data-care-edit="${i.id}"${this._off()}>編集</button><button type="button" class="btn-text" data-care-archive="${i.id}"${this._off()}>${archived ? "表示に戻す" : "非表示"}</button></div></li>`;
     });
@@ -177,6 +178,7 @@ const CareUI = {
         <label class="care-field">商品名<input type="text" id="care-name" maxlength="${CareHistory.NAME_MAX}" value="${escapeHtml(d.name)}" /></label>
         <label class="care-field">カテゴリ<select id="care-category">${this._options(CareHistory.CATEGORY_LABELS, d.category)}</select></label>
         <label class="care-field">使う目的<input type="text" id="care-purpose" maxlength="${RecordLogic.MEMO_MAX}" value="${escapeHtml(d.purpose)}" /></label>
+        <details class="care-help"${d.watchKeys.length ? " open" : ""}><summary>観察したい肌指標（任意）</summary><div class="care-pair">${watch}</div><p class="cond-note">観察したい指標のメモです。効果の判定には使いません。</p></details>
         <label class="care-field">メモ<textarea id="care-item-memo" rows="2">${escapeHtml(d.memo)}</textarea></label>
         <div class="cond-actions"><button type="button" class="btn-primary" data-care-item-save${this._off()}>${d.source ? "保存する" : "登録する"}</button>
         ${d.source ? `<button type="button" class="btn-text" data-care-item-cancel>やめる</button>` : ""}</div>
@@ -205,7 +207,7 @@ const CareUI = {
       };
     }
     if (this._view === "items" && el.querySelector("#care-name")) {
-      this._itemDraft = { source: this._itemDraft ? this._itemDraft.source : null, name: v("care-name", ""), category: v("care-category", "other"), purpose: v("care-purpose", ""), memo: v("care-item-memo", "") };
+      this._itemDraft = { source: this._itemDraft ? this._itemDraft.source : null, name: v("care-name", ""), category: v("care-category", "other"), purpose: v("care-purpose", ""), memo: v("care-item-memo", ""), watchKeys: [...el.querySelectorAll("[data-care-watch]:checked")].map((c) => c.value) };
     }
   },
 
@@ -281,7 +283,7 @@ const CareUI = {
     on("[data-care-edit]", "click", (b) => {
       const i = itemOf(b.dataset.careEdit);
       if (!i) return;
-      this._itemDraft = { source: RecordLogic.sourceOf(i), name: i.name, category: i.category, purpose: i.purpose || "", memo: i.memo || "" };
+      this._itemDraft = { source: RecordLogic.sourceOf(i), name: i.name, category: i.category, purpose: i.purpose || "", memo: i.memo || "", watchKeys: Array.isArray(i.watchKeys) ? i.watchKeys.slice() : [] };
       this._msg = "";
       this.renderScreen(state);
       if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, 0);

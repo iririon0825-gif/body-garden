@@ -86,7 +86,7 @@ const PROTECTED = {
   "js/stock-logic.js": "60a8a50c793e2e594397e6a00fffc2f7706f649224a61ced6f81d0767a796e6b",
   "js/injection-logic.js": "107efc42910dadc5ddcefaeca775dc7f9b9252d93a92dc5313bfc5281ba08442",
   "js/storage.js": "8edac470a3e46e15813029b5113115f0a97c717aac5fc9f7f82fa475cf33602d", // v36.7.3（schema 11。MIGRATIONS[10]・ケアと測定元の入れ物・移行前の控えの追加退避。承認済み）
-  "js/backup.js": "ad0a89315a32b8f9f0ce0d3663c110574dd896815ede9affb843ca530ea5ff7c", // v36.7.4（schema 11 のまま。ルーティン項目の検査と未来日の警告の範囲。承認済み）
+  "js/backup.js": "85d6dca3cbeb0f2a018294657d1b1d71d70f402f55fe95f83396104f7c9162bb", // v36.7.4（schema 11 のまま。ルーティン項目と観察指標の検査・未来日の警告の範囲。承認済み）
   "js/data.js": "d466d4f788aa17db81fa8adfc4caaff1f4aeca03538d93960853ce12c50fd763", // v36.7.4（schema 11 のまま。ケアの種類と時間帯の定数。承認済み）
   "js/sheets-sync.js": "cf4c60ef06e96652e34af7e6545e264bd0268aefc9a456b2d3706f0e35883c35", // v35.4（同期の上書き保護。承認済み）
   "js/ui-sheets-sync.js": "35c9864454d15456943708617fee015491ff537b696353ed97da00b771b8dc9b", // v36.7.3（比較画面に新しい一覧の行。承認済み）

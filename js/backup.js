@@ -1020,6 +1020,11 @@ const Backup = {
       name(e, p);
       choice(nul(e.category), CARE_CATEGORIES, `${p}.category`);
       choice(nul(e.status), CARE_STATUSES, `${p}.status`);
+      const watch = nul(e.watchKeys);
+      if (watch !== null) {
+        if (!Array.isArray(watch)) err(`${p}.watchKeys が不正です`);
+        else watch.forEach((k, j) => choice(k, SKIN_FIELDS.map((f) => f.key), `${p}.watchKeys[${j}]`));
+      }
       memo(nul(e.purpose), `${p}.purpose`);
       memo(nul(e.memo), `${p}.memo`);
       ref(nul(e.referenceEventId), eventIds, `${p}.referenceEventId`, "起点の出来事");

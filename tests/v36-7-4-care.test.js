@@ -92,7 +92,7 @@ test("中断・再開・終了と、単発の休み・予定外の使用は予�
 });
 
 test("日付: 開始だけ不明を許す。予定は先の日付も可、実際の使用と使用感は今日まで", () => {
-  const { s, item, ev } = setup();
+  const { C, s, item, ev } = setup();
   const a = item("架空A");
   assert.equal(ev({ itemId: a.id, date: "" }).ok, true);
   assert.equal(s.careEvents[0].date, null);
@@ -143,11 +143,34 @@ test("Sheets: ルーティンの項目が往復で一致する（架空データ
   const gs = loadAppsScript();
   const c = setupClient();
   c.net.impl = async (_u, o) => readable(gs.post(o.body));
-  const { s, item, ev } = setup();
+  const { C, s, item, ev } = setup();
   const a = item("架空A");
   ev({ itemId: a.id, slot: "both", pattern: "weekdays", weekdays: [2] });
+  C.editItem(s, src(a), { name: "架空A", category: "lotion", watchKeys: ["keana", "kusumi"] }, NOW);
   c.env.ls.map.set(c.env.STORAGE_KEY, JSON.stringify(s));
   assert.equal((await c.S.flush({ force: true })).confirmed, true);
   const rows = gs.snapshot.dataRows().map((r) => ({ key: r[0], chunk_index: Number(r[1]), chunk_count: Number(r[2]), json_chunk: r[3] }));
   assert.deepEqual(clone(c.S.reconstruct(rows).state), clone(s));
+});
+
+test("観察したい肌指標: 未選択で登録でき、後から選んで外せる。知らない指標は断る。旧データはそのまま", () => {
+  const { env, C, s, item } = setup();
+  const a = item("架空A");
+  assert.equal("watchKeys" in a, false);
+  const e = C.editItem(s, src(a), { name: "架空A", category: "lotion", watchKeys: ["keana", "kusumi", "keana"] }, NOW).entry;
+  assert.deepEqual(clone(e.watchKeys), ["kusumi", "keana"]);
+  assert.deepEqual(clone(C.watchLabels(e)), ["くすみ", "毛穴"]);
+  assert.deepEqual(clone(C.setArchived(s, src(e), true, NOW).entry.watchKeys), ["kusumi", "keana"], "非表示にしても残る");
+  const back = env.Backup.parse(env.Backup.serialize(s), null);
+  assert.deepEqual(clone(back.state.careItems), clone(s.careItems));
+  const now = C.items(s)[0];
+  assert.equal(C.editItem(s, src(now), { name: "架空A", category: "lotion", watchKeys: ["x"] }, NOW).code, "INVALID_WATCH_KEYS");
+  assert.equal("watchKeys" in C.editItem(s, src(now), { name: "架空A", category: "lotion", watchKeys: [] }, NOW).entry, false);
+  const bad = clone(s);
+  bad.careItems[0].watchKeys = "keana";
+  assert.equal(env.Backup.parse(env.Backup.serialize(bad), null).ok, false);
+  bad.careItems[0].watchKeys = ["future"];
+  const r = env.Backup.parse(env.Backup.serialize(bad), null);
+  assert.equal(r.ok, true);
+  assert.equal(r.warnings.length, 1);
 });
