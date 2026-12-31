@@ -122,7 +122,7 @@ test("読むだけ: データを変えず、保存領域にも書かない", () 
 
 test("採血条件: 血糖・中性脂肪は条件不明を表とグラフに示し、値は表で見える。A1cやLDLには付けない", () => {
   const e = sample();
-  for (const [n, want] of [["空腹時血糖", true], ["血糖", true], ["中性脂肪", true], ["TG", true], ["尿糖", true], ["インスリン", true], ["HbA1c", false], ["LDLコレステロール", false], ["TGAb", false]]) assert.equal(e.T.needsCondition(n), want, n);
+  for (const [n, want] of [["空腹時血糖", "採血"], ["血糖", "採血"], ["中性脂肪", "採血"], ["TG", "採血"], ["インスリン", "採血"], ["尿糖", "採尿"], ["尿中グルコース", "採尿"], ["HbA1c", ""], ["LDLコレステロール", ""], ["TGAb", ""]]) assert.equal(e.T.conditionKind(n), want, n);
   e.U.scope = "all";
   const table = e.U.html(e.d);
   assert.ok(table.includes("採血条件は不明") && table.includes("同じ条件での変化とは限りません") && table.includes("95 mg/dL"));
@@ -132,4 +132,18 @@ test("採血条件: 血糖・中性脂肪は条件不明を表とグラフに示
   e.U.action("tgroup", "lipid");
   assert.ok(!e.U.html(e.d).includes("採血条件"));
   assert.equal(e.d.healthSchema, 1);
+});
+
+test("尿糖は採尿条件の注意にする。採血条件とは表示しない", () => {
+  const e = sample();
+  e.L.addResult(e.d, e.exams.y24.examId, { rawName: "尿糖", rawValue: "100", rawUnit: "mg/dL", checked: true }, NOW);
+  const only = e.T.rows(e.d, e.T.columns(e.d, "all").columns).find((r) => r.name === "尿糖");
+  assert.equal(only.condition, "採尿");
+  e.U.scope = "all";
+  const table = e.U.html(e.d);
+  assert.ok(table.includes("採尿条件は不明") && table.includes("「採血条件は不明」「採尿条件は不明」"));
+  e.U.action("tsub", "graph");
+  e.U.action("tgroup", "glucose");
+  const graph = e.U.html(e.d);
+  assert.ok(graph.includes("採尿条件（空腹時・食後など）") && graph.includes("採血条件（空腹時・食後など）"));
 });
