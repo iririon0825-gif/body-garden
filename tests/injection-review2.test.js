@@ -261,9 +261,13 @@ test("HOMEカード: 注射のデータが壊れていても例外にせず、HO
 
 // ---------- Service Worker ----------
 
-test("Service Worker: CDN は不透明な応答を cache.put で保存する（cache.add は不透明な応答を受け付けない）", () => {
+test("Service Worker: Chart.js は同梱し、外部のスクリプトを読み込まない（v36.9.0）。事前保存は index.html の js/ に含まれる", () => {
   const sw = fs.readFileSync(path.join(__dirname, "..", "service-worker.js"), "utf8").replace(/\/\/.*$/gm, "");
-  assert.match(sw, /mode:\s*"no-cors"/);
-  assert.match(sw, /cache\.put\(/);
-  assert.ok(!/cache\.add\(new Request\(u, \{ mode: "no-cors" \}\)\)/.test(sw), "cache.add(no-cors) は使わない");
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.ok(!/<script[^>]+src="https?:/.test(html), "外部の script は無い");
+  assert.match(html, /<script src="js\/chart-4\.4\.4\.umd\.js\?t=1"><\/script>/);
+  assert.ok(!/jsdelivr|no-cors/.test(sw));
+  const lib = fs.readFileSync(path.join(__dirname, "..", "js", "chart-4.4.4.umd.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(require("node:crypto").createHash("sha256").update(lib).digest("base64"), "/tanOfjQ8GhxdN5s0UdF/A/HgJFEqxE9IpCKJr8Nf+o=");
+  assert.match(fs.readFileSync(path.join(__dirname, "..", "licenses", "chart.js-LICENSE.md"), "utf8"), /MIT License/);
 });

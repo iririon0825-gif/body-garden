@@ -12,7 +12,7 @@
 // 公開のたびに、このファイルの CACHE_VERSION を上げること（上げないと install が走らず、オフライン用の一式が更新されない）。
 // CACHE_VERSION の版は、index.html の app-version と js/update-logic.js の APP_VERSION に合わせる。
 
-const CACHE_VERSION = "body-garden-v36.8.0";
+const CACHE_VERSION = "body-garden-v36.9.0";
 
 // index.html から取れないもの（HTML自身・マニフェスト・フォント・PWAアイコン・体調の顔アイコン）
 const STATIC_URLS = [
@@ -38,9 +38,6 @@ const STATIC_URLS = [
   "assets/body-garden/yurari-sun.png",
 ];
 
-// 外部ライブラリ（オフラインでもグラフを描くため）。取得できなくてもインストールは失敗させない
-const CDN_URLS = ["https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"];
-
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
@@ -57,15 +54,6 @@ self.addEventListener("install", (event) => {
       // 「./」と「index.html」は、取得した同じ1つの応答から保存する（取得の合間に公開が入っても版がずれない）
       await cache.put("index.html", res.clone());
       await cache.put("./", res);
-      // cache.add は不透明な応答（no-cors・status 0）を受け付けないため、取得して cache.put で保存する
-      for (const u of CDN_URLS) {
-        try {
-          const req = new Request(u, { mode: "no-cors" });
-          await cache.put(req, await fetch(req));
-        } catch (_) {
-          // CDNに届かなくても、通常の読み込み時にキャッシュされる
-        }
-      }
     })()
   );
   self.skipWaiting();
