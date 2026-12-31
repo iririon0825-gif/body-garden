@@ -2753,3 +2753,17 @@ button[data-skin-paste] { min-height: 44px; }
 /* v36.9+ 健診: 結果の行は、操作を値の下の段に置く */
 .care-row.health-result { flex-direction: column; align-items: stretch; }
 /* v36.9- */
+
+/* v36.9.2 健診の経年: 表は枠の中だけ横に動かし、項目の列は残す */
+.health-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.health-table { border-collapse: collapse; font-size: 0.8125rem; }
+.health-table th, .health-table td { padding: 6px 8px; border-bottom: 1px solid rgba(80, 60, 120, 0.18); text-align: left; vertical-align: top; min-width: 96px; max-width: 160px; }
+.health-table th:first-child { position: sticky; left: 0; background: #f7f2fa; min-width: 88px; max-width: 110px; }
+.health-table .cond-note, .health-table .form-error { display: block; margin: 2px 0 0; font-weight: 400; font-size: 0.6875rem; }
+.health-table .health-group th { background: #ece4f4; max-width: none; }
+.health-table .health-group span { position: sticky; left: 8px; }
+.health-groups { flex-wrap: wrap; }
+.health-chart { position: relative; height: 180px; }
+.health-points { padding-left: 1.2em; }
+.health-pre { display: block; white-space: pre-wrap; }
+/* v36.9.2- */

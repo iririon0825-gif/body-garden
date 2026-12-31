@@ -1,8 +1,8 @@
-// Body Garden — 健診の画面（v36.9.1）。保存は health-store.js。本体の記録は読み書きしない。
+// Body Garden — 健診の画面（v36.9.2）。保存は health-store.js。本体の記録は読み書きしない。
 // アプリは判定や助言を作らない。原本の表記をそのまま出す。表示する文字列はすべて escapeHtml を通す
 
 const HealthUI = {
-  _view: "list", // list | exam | examForm | resultForm | items | backup | import
+  _view: "list", // list | exam | examForm | resultForm | items | backup | import | trend
   _examId: null,
   _resultId: null,
   _msg: "",
@@ -17,6 +17,7 @@ const HealthUI = {
     this._msg = "";
     this._file = null;
     this._imp = null;
+    HealthTrendUI.reset();
     UI.switchScreen("health");
     if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, 0);
   },
@@ -39,8 +40,10 @@ const HealthUI = {
   renderScreen() {
     const el = document.getElementById("health-screen-root");
     if (!el) return;
+    HealthTrendUI.destroy();
     el.innerHTML = this.html();
     this._bind(el);
+    if (this._view === "trend" && HealthStore.status === "ok") HealthTrendUI.draw(HealthStore.data);
   },
 
   _go(view, extra) {
@@ -61,9 +64,9 @@ const HealthUI = {
     if (status === "empty") return head + this.startHtml();
     if (status !== "ok") return head + this.brokenHtml(status);
     const tab = (v, label) => `<button type="button" class="cond-tab${this._view === v ? " is-active" : ""}" data-h="tab" data-v="${v}">${label}</button>`;
-    const body = { list: () => this.listHtml(), exam: () => this.examHtml(), examForm: () => this.examFormHtml(), resultForm: () => this.resultFormHtml(), items: () => this.itemsHtml(), backup: () => this.backupHtml(), import: () => this.importHtml() }[this._view]();
+    const body = { list: () => this.listHtml(), exam: () => this.examHtml(), examForm: () => this.examFormHtml(), resultForm: () => this.resultFormHtml(), items: () => this.itemsHtml(), backup: () => this.backupHtml(), import: () => this.importHtml(), trend: () => HealthTrendUI.html(HealthStore.data) }[this._view]();
     return `${head}<p class="cond-note">${escapeHtml(HealthStore.data.profile.label)} の記録。体重などの記録とは別で、本体のバックアップと Google Sheets には含まれません。</p>
-      <div class="cond-tabs" role="group" aria-label="健診の画面">${tab("list", "一覧")}${tab("items", "項目")}${tab("backup", "バックアップ")}</div>${body}`;
+      <div class="cond-tabs" role="group" aria-label="健診の画面">${tab("list", "一覧")}${tab("trend", "経年")}${tab("items", "項目")}${tab("backup", "バックアップ")}</div>${body}`;
   },
 
   startHtml() {
@@ -417,6 +420,8 @@ const HealthUI = {
   action(name, id, view) {
     const now = new Date();
     const L = HealthLogic;
+    // 経年の切り替えは、画面の位置を変えずに描き直す
+    if (HealthTrendUI.action(name, view)) return this.renderScreen();
     if (name === "home") return UI.switchScreen("home");
     if (name === "reload") {
       HealthStore.load();
