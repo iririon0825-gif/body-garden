@@ -2689,3 +2689,29 @@ button[data-skin-paste] { min-height: 44px; }
 .skin-points .cond-note { margin: 2px 0; }
 .skin-points .btn-text { min-height: 44px; }
 .skin-point-head { display: flex; justify-content: space-between; gap: 8px; margin: 0; font-weight: 700; color: var(--text-hi); }
+
+/* ============ 右上の「＋記録する」（v36.7.1） ============ */
+/* 画面の先頭ではボタンの高さぶんを空けて、日付や見出しと重ねない。下へ送ったあとは右上に浮く */
+[data-screen] { padding-top: 44px; }
+.record-menu-btn {
+  position: fixed;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  right: max(12px, calc(50% - 228px));
+  z-index: 70; /* 画面の内容と上の帯より上、下のトースト（90）とモーダル（100）より下 */
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  border-radius: 999px;
+  background: linear-gradient(135deg, #8f86c8, #c794ae);
+  color: #fff;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(50, 36, 90, 0.28);
+  cursor: pointer;
+}
+.record-menu-btn[hidden] { display: none; }
+.record-menu-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 12px; }
+.record-menu-item { min-height: 56px; padding: 6px 2px; }
+/* 自動で移動した欄が、上のボタンの下に隠れないようにする */
+#records-root, #cycle-root, #condition-root, #bowel-root, #cond-section, #bowel-section, .protein-card, .placenta-card, #protein-trend-root, #placenta-section { scroll-margin-top: calc(60px + env(safe-area-inset-top, 0px)); }

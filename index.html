@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8" />
-<meta name="app-version" content="36.7.0" />
+<meta name="app-version" content="36.7.1" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Body Garden</title>
 <meta name="description" content="体重・体組成・タンパク質・注射・体調を静かに整えて記録するセルフマネジメントアプリ" />
@@ -12,9 +12,10 @@
 <meta name="apple-mobile-web-app-title" content="Body Garden" />
 <link rel="manifest" href="manifest.json" />
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png" />
-<link rel="stylesheet" href="css/style.css?t=113" />
+<link rel="stylesheet" href="css/style.css?t=114" />
 </head>
 <body>
+<button type="button" id="record-menu-btn" class="record-menu-btn" aria-haspopup="dialog" hidden>＋記録する</button>
 <main>
   <section data-screen="home"><!-- UI.renderHome() が内容を描画 --></section>
 
@@ -130,8 +131,9 @@
 <script src="js/ui-import.js?t=4"></script>
 <script src="js/ui-paste.js?t=12"></script>
 <script src="js/ui-home-notice.js?t=1"></script>
-<script src="js/update-logic.js?t=3670"></script>
+<script src="js/ui-record-menu.js?t=1"></script>
+<script src="js/update-logic.js?t=3671"></script>
 <script src="js/ui-update.js?t=6"></script>
-<script src="js/app.js?t=17"></script>
+<script src="js/app.js?t=18"></script>
 </body>
 </html>

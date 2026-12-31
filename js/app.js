@@ -26,6 +26,7 @@ document.addEventListener("DOMContentLoaded", () => {
     BackupUI.showMigrationFailedScreen();
   } else {
     UI.init(state);
+    if (typeof RecordMenu !== "undefined") RecordMenu.init();
     BackupUI.showReadOnlyBannerIfNeeded();
     BackupUI.watchStorage();
     // Google Sheets への自動バックアップ。設定が無い・無効のときは何もしない（記録の保存・表示には影響しない）
