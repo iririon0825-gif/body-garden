@@ -1,12 +1,13 @@
-// Body Garden — 健診の画面（v36.9.0）。保存は health-store.js。本体の記録は読み書きしない。
+// Body Garden — 健診の画面（v36.9.1）。保存は health-store.js。本体の記録は読み書きしない。
 // アプリは判定や助言を作らない。原本の表記をそのまま出す。表示する文字列はすべて escapeHtml を通す
 
 const HealthUI = {
-  _view: "list", // list | exam | examForm | resultForm | items | backup
+  _view: "list", // list | exam | examForm | resultForm | items | backup | import
   _examId: null,
   _resultId: null,
   _msg: "",
   _file: null, // 復元の確認中のデータ
+  _imp: null, // 取り込みの入力と確認中の内容
 
   NOTICE: "健診の記録は、この端末の中とバックアップファイルに、暗号化せずに保存されます。",
 
@@ -15,6 +16,7 @@ const HealthUI = {
     this._view = "list";
     this._msg = "";
     this._file = null;
+    this._imp = null;
     UI.switchScreen("health");
     if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, 0);
   },
@@ -31,7 +33,7 @@ const HealthUI = {
   },
 
   hasDraft() {
-    return !!this._file;
+    return !!(this._file || (this._imp && this._imp.text));
   },
 
   renderScreen() {
@@ -59,7 +61,7 @@ const HealthUI = {
     if (status === "empty") return head + this.startHtml();
     if (status !== "ok") return head + this.brokenHtml(status);
     const tab = (v, label) => `<button type="button" class="cond-tab${this._view === v ? " is-active" : ""}" data-h="tab" data-v="${v}">${label}</button>`;
-    const body = { list: () => this.listHtml(), exam: () => this.examHtml(), examForm: () => this.examFormHtml(), resultForm: () => this.resultFormHtml(), items: () => this.itemsHtml(), backup: () => this.backupHtml() }[this._view]();
+    const body = { list: () => this.listHtml(), exam: () => this.examHtml(), examForm: () => this.examFormHtml(), resultForm: () => this.resultFormHtml(), items: () => this.itemsHtml(), backup: () => this.backupHtml(), import: () => this.importHtml() }[this._view]();
     return `${head}<p class="cond-note">${escapeHtml(HealthStore.data.profile.label)} の記録。体重などの記録とは別で、本体のバックアップと Google Sheets には含まれません。</p>
       <div class="cond-tabs" role="group" aria-label="健診の画面">${tab("list", "一覧")}${tab("items", "項目")}${tab("backup", "バックアップ")}</div>${body}`;
   },
@@ -89,7 +91,8 @@ const HealthUI = {
           <button type="button" class="btn-text" data-h="exam" data-id="${escapeHtml(e.examId)}">開く</button></li>`;
     });
     return `<section class="card">
-        <div class="cond-actions"><button type="button" class="btn-primary" data-h="newExam">健診を追加</button></div>
+        <div class="cond-actions"><button type="button" class="btn-primary" data-h="newExam">健診を追加</button>
+          <button type="button" class="btn-secondary" data-h="import">貼り付け・CSVで取り込む</button></div>
         ${rows.length ? `<ul class="care-list">${rows.join("")}</ul>` : `<p class="cond-note">まだ記録はありません。</p>`}
       </section>`;
   },
@@ -123,7 +126,9 @@ const HealthUI = {
         </div>
       </section>
       <section class="card">
-        <div class="cond-actions"><button type="button" class="btn-primary" data-h="newResult">結果を追加</button></div>
+        <div class="cond-actions"><button type="button" class="btn-primary" data-h="newResult">結果を追加</button>
+          ${e.voidedAt ? "" : `<button type="button" class="btn-secondary" data-h="import" data-id="${id}">貼り付け・CSVで取り込む</button>`}</div>
+        ${HealthImport.importsOf(d, e.examId).map((m, i) => `<div class="cond-actions"><button type="button" class="btn-text" data-h="voidImport" data-id="${escapeHtml(m.importId)}">${i === 0 ? "直近" : "以前"}の取り込みで追加した${m.resultIds.length}件を取消</button></div>`).join("")}
         ${rows.length ? `<ul class="care-list">${rows.join("")}</ul>` : `<p class="cond-note">結果はまだありません。</p>`}
         ${past ? `<p class="cond-note">訂正と取消の前の内容は、消さずに残しています。</p>` : ""}
       </section>`;
@@ -186,6 +191,126 @@ const HealthUI = {
         <div class="cond-actions"><button type="button" class="btn-primary" data-h="addItem">項目を登録</button></div>
         ${rows.length ? `<ul class="care-list">${rows.join("")}</ul>` : ""}
       </section>`;
+  },
+
+  // 取り込み。1) 貼り付け → 2) 内容を確認（扱いを選ぶ）→ 3) 取り込む（すべて未確認）
+  importHtml() {
+    const d = HealthStore.data;
+    const imp = this._imp || (this._imp = { examId: "", text: "", parsed: null, newExam: null });
+    const exams = HealthLogic.examsSorted(d).filter((e) => !e.voidedAt);
+    const input = `<section class="card">
+        <p class="care-slot">貼り付け・CSVの取り込み</p>
+        <p class="cond-note">取り込み先: ${escapeHtml(d.profile.label)} の記録。取り込んだ結果はすべて「未確認」です。原本と見比べて「原本と照合した」を押すまで、比較には使いません。</p>
+        <details><summary>ChatGPT へのお願い文</summary><textarea rows="8" readonly>${escapeHtml(HealthImport.PROMPT)}</textarea></details>
+        ${this._select("取り込み先の健診", "h-imp-exam", [["", "新しい健診を作る"], ...exams.map((e) => [e.examId, `${e.date} ${e.type} ${e.facility}`.trim()])], imp.examId)}
+        <label class="care-field">表を貼り付ける<textarea id="h-imp-text" rows="6">${escapeHtml(imp.text)}</textarea></label>
+        <label class="care-field">または CSV ファイル（UTF-8）<input type="file" id="h-imp-file" accept=".csv,.tsv,.txt,text/csv,text/plain"></label>
+        <div class="cond-actions"><button type="button" class="btn-primary" data-h="checkImport">内容を確認</button>
+          <button type="button" class="btn-text" data-h="backList">やめる</button></div>
+      </section>`;
+    return input + (imp.parsed ? this.importPreviewHtml() : "");
+  },
+
+  importPreviewHtml() {
+    const d = HealthStore.data;
+    const imp = this._imp;
+    const P = imp.parsed;
+    const exam = d.exams.find((e) => e.examId === imp.examId);
+    const STATUS = {
+      new: "新しい結果", same: "同じ内容があるので飛ばします", change: "同じ項目があります。扱いを選んでください",
+      ambiguous: "同じ項目が複数あります。扱いを選んでください", oldRev: "取り込み済みより古い版なので飛ばします",
+      conflict: "同じ版で内容が違います。飛ばします（必要なら手で訂正してください）", voided: "取り消した結果と一致します",
+      voidedRow: "取消の行は取り込みません",
+    };
+    const CHOICE = { "": "選んでください", skip: "飛ばす", add: "別の結果として追加", replace: "置き換える（未確認に戻る）" };
+    const rows = HealthImport.plan(d, exam ? exam.examId : null, P.rows).map((p, i) => {
+      const r = p.row;
+      const value = r.state === "測定" ? `${r.rawValue} ${r.rawUnit}`.trim() : r.state;
+      const old = p.target ? `いまの記録: ${p.target.state === "測定" ? `${p.target.rawValue} ${p.target.rawUnit}`.trim() : p.target.state}${HealthLogic.isConfirmed(p.target) ? "（確認済）" : ""}` : "";
+      const flags = HealthImport.flags(d, r);
+      return `<li class="care-row health-result"><div><b>${escapeHtml(r.rawName)}　${escapeHtml(value)}</b>
+          <span class="cond-note">${escapeHtml([r.rawRefText ? `基準 ${r.rawRefText}` : "", r.rawJudgement ? `判定 ${r.rawJudgement}` : "", STATUS[p.status], old].filter(Boolean).join("・"))}</span>
+          ${flags.length ? `<span class="form-error">${escapeHtml(flags.join("・"))}</span>` : ""}</div>
+          ${p.options.length > 1 ? this._select("扱い", `h-imp-c${i}`, p.options.map((o) => [o, CHOICE[o]]), p.options[0]) : ""}</li>`;
+    });
+    const n = imp.newExam;
+    const sameDay = !exam && d.exams.some((e) => !e.voidedAt && e.date === (P.date || n.date));
+    const head = exam
+      ? `<p class="cond-note">取り込み先の健診: ${escapeHtml([exam.date, exam.type, exam.facility].filter(Boolean).join(" "))}</p>
+         ${P.facility && exam.facility && P.facility !== exam.facility ? `<p class="form-error">ファイルの施設名は「${escapeHtml(P.facility)}」です。</p>` : ""}`
+      : `${this._select("種類", "h-imp-type", HealthLogic.EXAM_TYPES.map((v) => [v, v]), n.type)}
+         ${this._field("健診の日付", "h-imp-date", n.date, "date")}
+         ${this._field("医療機関・施設", "h-imp-facility", n.facility)}
+         ${this._field("原本の保管場所", "h-imp-original", n.originalRef)}
+         ${sameDay ? `<p class="form-error">同じ日の健診がすでにあります。同じ健診なら、上の「取り込み先の健診」で選んでください。</p>
+           <label class="care-check"><input type="checkbox" id="h-imp-another"> 別の健診として追加する</label>` : ""}`;
+    return `<section class="card">
+        <p class="care-slot">確認（${P.rows.length}行）</p>
+        ${head}
+        ${P.notes ? `<p class="cond-note">メモの列は取り込みません（${P.notes}行）。必要なら健診の訂正でメモ欄に書いてください。</p>` : ""}
+        ${P.outside ? `<p class="cond-note">表の外の${P.outside}行は読んでいません。</p>` : ""}
+        <ul class="care-list">${rows.join("")}</ul>
+        <div class="cond-actions"><button type="button" class="btn-primary" data-h="doImport">${escapeHtml(d.profile.label)} の記録に取り込む</button></div>
+      </section>`;
+  },
+
+  _checkImport() {
+    const imp = this._imp;
+    imp.examId = this._val("h-imp-exam");
+    imp.text = this._val("h-imp-text");
+    const res = HealthImport.parse(imp.text);
+    if (!res.ok) {
+      imp.parsed = null;
+      return this._go("import", { _msg: res.errors.join(" ") });
+    }
+    imp.parsed = res;
+    imp.newExam = { type: HealthLogic.EXAM_TYPES.includes(res.examType) ? res.examType : "定期健診", date: res.date, facility: res.facility, originalRef: res.sourceDoc };
+    this.renderScreen();
+  },
+
+  _doImport(now) {
+    const imp = this._imp;
+    if (!imp || !imp.parsed) return;
+    // 確認のあとに入力を変えた場合は、確認し直す
+    if (this._val("h-imp-exam") !== imp.examId || this._val("h-imp-text").replace(/\r/g, "") !== imp.text.replace(/\r/g, "")) {
+      return this._showMessage("確認のあとで入力が変わりました。もう一度「内容を確認」を押してください。");
+    }
+    const target = imp.examId
+      ? { examId: imp.examId }
+      : { newExam: { type: this._val("h-imp-type"), date: this._val("h-imp-date"), facility: this._val("h-imp-facility"), originalRef: this._val("h-imp-original") } };
+    if (document.getElementById("h-imp-another") && !this._checked("h-imp-another")) {
+      return this._showMessage("同じ日の健診があります。取り込み先を選ぶか、「別の健診として追加する」を選んでください。");
+    }
+    const choices = imp.parsed.rows.map((_, i) => {
+      const el = document.getElementById(`h-imp-c${i}`);
+      return el ? el.value : undefined;
+    });
+    return this._commit(
+      (d) => HealthImport.apply(d, target, imp.parsed, choices, now),
+      (r) => {
+        this._imp = null;
+        this._go("exam", { _examId: r.examId, _msg: `追加${r.added}件・置き換え${r.replaced}件・飛ばし${r.skipped}件。追加と置き換えは未確認です。原本と見比べてください。` });
+      }
+    );
+  },
+
+  _readImportFile(file) {
+    if (!file) return;
+    const imp = this._imp;
+    imp.examId = this._val("h-imp-exam");
+    if (file.size > HealthImport.MAX_CHARS * 3) return this._go("import", { _msg: "ファイルが大きすぎます。" });
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        imp.text = new TextDecoder("utf-8", { fatal: true }).decode(reader.result);
+      } catch (_) {
+        return this._go("import", { _msg: "文字を読めません。CSV は UTF-8 で保存してください。" });
+      }
+      imp.parsed = null;
+      this._go("import", { _msg: "読み込みました。「内容を確認」を押してください。" });
+    };
+    reader.onerror = () => this._go("import", { _msg: "ファイルを読み取れませんでした。" });
+    reader.readAsArrayBuffer(file);
   },
 
   restoreHtml() {
@@ -293,17 +418,21 @@ const HealthUI = {
     if (name === "home") return UI.switchScreen("home");
     if (name === "reload") {
       HealthStore.load();
-      return this._go("list", { _file: null });
+      return this._go("list", { _file: null, _imp: null });
     }
     if (name === "start") {
       const res = HealthStore.create(this._val("h-label"), now);
       return res.ok ? this._go("list") : this._showMessage(res.message);
     }
     if (name === "raw") return this._exportRaw();
-    if (name === "tab") return this._go(view, { _file: null });
+    if (name === "tab") return this._go(view, { _file: null, _imp: null });
     if (name === "newExam") return this._go("examForm", { _examId: null });
     if (name === "exam" || name === "backExam") return this._go("exam", { _examId: id || this._examId });
-    if (name === "backList") return this._go("list");
+    if (name === "backList") return this._go("list", { _imp: null });
+    if (name === "import") return this._go("import", { _imp: { examId: id || "", text: "", parsed: null, newExam: null } });
+    if (name === "checkImport") return this._checkImport();
+    if (name === "doImport") return this._doImport(now);
+    if (name === "voidImport") return this._commit((d) => HealthImport.voidImport(d, this._examId, id, now));
     if (name === "editExam") return this._go("examForm", { _examId: id });
     if (name === "saveExam") {
       const input = { type: this._val("h-type"), date: this._val("h-date"), facility: this._val("h-facility"), status: this._val("h-status"), originalRef: this._val("h-original"), note: this._val("h-note") };
@@ -364,6 +493,8 @@ const HealthUI = {
 
   _bind(el) {
     el.querySelectorAll("[data-h]").forEach((b) => b.addEventListener("click", () => this.action(b.dataset.h, b.dataset.id, b.dataset.v)));
+    const impFile = el.querySelector("#h-imp-file");
+    if (impFile) impFile.addEventListener("change", () => this._readImportFile(impFile.files[0]));
     const file = el.querySelector("#h-file");
     if (file) file.addEventListener("change", () => this._readFile(file.files[0]));
   },

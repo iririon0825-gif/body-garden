@@ -582,8 +582,8 @@ test("読み込み: import-logic.js と ui-import.js は index.html に ?t= 付�
   assert.ok(pos("ui-backup") < pos("ui-import") && pos("ui-import") < pos("ui-update"));
   assert.match(html, /<div id="backup-root"><\/div>\s*<div id="import-root"><\/div>/);
   assert.match(read("js/ui-settings.js"), /ImportUI\.render\(state\)/);
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.9\.0";/);
-  assert.equal(html.match(/js\/update-logic\.js\?t=(\d+)/)[1], "3690");
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.9\.1";/);
+  assert.equal(html.match(/js\/update-logic\.js\?t=(\d+)/)[1], "3691");
 });
 
 test("Day が計算と違う行: 初期は保存値のまま。「計算に任せる」を選んだ行だけ、手動の Day・フェーズを持たない（原値は legacy に残る）", async () => {
