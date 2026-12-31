@@ -14,7 +14,9 @@ const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const lf = (s) => s.replace(/\r\n/g, "\n");
 const sha = (s) => crypto.createHash("sha256").update(lf(s)).digest("hex");
-const css = lf(read("css/style.css"));
+// v36.7.1（承認済み）: 目印で囲んだ HOME体重カードの追加は、「触らない CSS」の照合から除く（中身は v36-7-1 のテストで固定）
+const approved = (s) => lf(s).replace(/\n\/\* v36\.7\.1\+[\s\S]*?\/\* v36\.7\.1- \*\/\n/g, "");
+const css = approved(read("css/style.css"));
 
 // ---------- 配置（案A）：CSS のみ ----------
 
@@ -75,7 +77,7 @@ test("文字色・カード背景は変えない。帯・点だけが色を持�
 // ---------- 触らないもの ----------
 
 test("触らない CSS（背景・Hero・人物・花瓶・体調の花飾り・--hp-panel・夜景のカード配色・main/body:has）は、v35.1（2c610a4）のまま", () => {
-  const rules = extractUntouched(read("css/style.css"));
+  const rules = extractUntouched(approved(read("css/style.css")));
   assert.equal(rules.length, 114);
   assert.equal(sha(rules.join("\n")), "c22d915bdd441ef87507da7131847f4c7ce62acabccf73bcc70d1a82c52c09ba");
 });

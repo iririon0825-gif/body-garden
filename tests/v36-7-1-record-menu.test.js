@@ -81,3 +81,14 @@ test("保存・月経・投与の処理は呼ばない。index.html に1回だ�
   assert.ok(read("js/app.js").includes("RecordMenu.init()"));
   assert.ok(read("js/ui-bowel.js").includes('id="bowel-section"'));
 });
+
+test("HOME体重カード: 増減の表示は独立した行。承認済みの追加は、この2規則だけ", () => {
+  const block = read("css/style.css").replace(/\r\n/g, "\n").match(/\/\* v36\.7\.1\+[\s\S]*?\/\* v36\.7\.1- \*\//)[0];
+  const selectors = [...block.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/^\s*(\[data-screen[^{]+?)\s*\{/gm)].map((m) => m[1]);
+  assert.deepStrictEqual(selectors, [
+    '[data-screen="home"][data-bg] .hero-stat-card > .hero-weight-row',
+    '[data-screen="home"][data-bg] .hero-stat-card .hero-change-badge',
+  ]);
+  assert.match(block, /@media \(max-width: 699px\)/);
+  assert.match(block, /position: static; order: -1;/);
+});
