@@ -4,7 +4,9 @@
 // - 保存の直前に、読み込んだ内容と保存中の内容が同じかを確かめる（古い画面で巻き戻さない）
 
 const HealthStore = {
+  SCHEMA: 2, // health-logic.js と食い違うとき（新旧の部品が混ざったとき）は書かない
   KEY: "bgHealth.state",
+  V1_KEY: "bgHealth.state.preSchema2", // 形式を上げる前の控え。自動では消さない
   PRE_KEY: "bgHealth.state.preRestore",
   BACKUP_AT_KEY: "bgHealth.meta.lastBackupAt",
   MAIN_KEY: "bodyGarden.state", // 容量を残すために大きさを読むだけ
@@ -41,7 +43,8 @@ const HealthStore = {
       return { status: "corrupt", data: null };
     }
     if (HealthLogic.isPlain(d) && d.app === HealthLogic.APP && Number.isInteger(d.healthSchema) && d.healthSchema > HealthLogic.SCHEMA) return { status: "newer", data: null };
-    return HealthLogic.validate(d).length ? { status: "corrupt", data: null } : { status: "ok", data: d };
+    // 読むだけでは保存領域を書き換えない。schema 1 は画面の中だけで 2 にする
+    return HealthLogic.validate(d).length ? { status: "corrupt", data: null } : { status: "ok", data: HealthLogic.upgrade(d) };
   },
 
   // 全キーの文字数
@@ -56,10 +59,46 @@ const HealthStore = {
 
   // このキーを value にした後も、本体の保存データ1つ分と余裕が残るか
   fits(key, value) {
-    const old = localStorage.getItem(key);
-    const after = this._total() - (old === null ? 0 : key.length + old.length) + key.length + value.length;
+    return this.fitsAll([[key, value]]);
+  },
+
+  fitsAll(pairs) {
+    let after = this._total();
+    for (const [key, value] of pairs) {
+      const old = localStorage.getItem(key);
+      after += key.length + value.length - (old === null ? 0 : key.length + old.length);
+    }
     const main = (localStorage.getItem(this.MAIN_KEY) || "").length;
     return after + main + this.MARGIN_CHARS <= this.LIMIT_CHARS;
+  },
+
+  // 形式を上げる前の控えのキー（新しいものが後）
+  v1CopyKeys() {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k !== null && (k === this.V1_KEY || k.startsWith(`${this.V1_KEY}.`))) keys.push(k);
+    }
+    return keys.sort();
+  },
+
+  // いま保存されているのが schema 1 なら、控えとして書くべき [キー, 原文] を返す。不要なら null。
+  // 前の控えは上書きしない
+  v1CopyPlan() {
+    const raw = localStorage.getItem(this.KEY);
+    if (raw === null) return null;
+    let d;
+    try {
+      d = JSON.parse(raw);
+    } catch (_) {
+      return null;
+    }
+    if (!HealthLogic.isPlain(d) || d.healthSchema !== 1 || HealthLogic.validate(d).length) return null;
+    const keys = this.v1CopyKeys();
+    if (keys.some((k) => localStorage.getItem(k) === raw)) return null;
+    let key = this.V1_KEY;
+    for (let n = Date.now(); keys.includes(key); n++) key = `${this.V1_KEY}.${n}`;
+    return [key, raw];
   },
 
   _fail(code, message) {
@@ -100,14 +139,19 @@ const HealthStore = {
       this.stale = true;
       return this._fail("STALE", "ほかの画面で健診データが変わりました。上書きを防ぐため保存していません。「読み込み直す」を押してください。");
     }
-    const errors = HealthLogic.validate(data);
+    if (this.SCHEMA !== HealthLogic.SCHEMA) return this._fail("MIXED", "アプリの更新が途中です。開き直してから保存してください。");
+    const errors = data.healthSchema === HealthLogic.SCHEMA ? HealthLogic.validate(data) : ["健診データの版が違います"];
     if (errors.length) return this._fail("INVALID", `保存できない内容があります（${errors[0]}）`);
     const json = JSON.stringify(data);
+    let copy;
     try {
-      if (!this.fits(this.KEY, json)) return this._fail("FULL", "この端末の保存容量が足りないため、健診の記録は保存していません。本体の記録の空きを残すためです。健診のバックアップを書き出してください。");
+      copy = this.v1CopyPlan();
+      // 控えと新しい内容の両方が入らなければ、どちらも書かない
+      if (!this.fitsAll([[this.KEY, json], ...(copy ? [copy] : [])])) return this._fail("FULL", "この端末の保存容量が足りないため、健診の記録は保存していません。本体の記録の空きを残すためです。健診のバックアップを書き出してください。");
     } catch (_) {
       return this._fail("WRITE", "保存領域を確認できないため、保存していません。");
     }
+    if (copy && !this._writeKey(copy[0], copy[1])) return this._fail("PRE_FAILED", "形式を上げる前の控えを作れないため、保存していません。何も変更していません。先にバックアップを書き出してください。");
     if (!this._writeKey(this.KEY, json)) return this._fail("WRITE", "健診の記録を保存できませんでした。内容は変更していません。");
     this.raw = json;
     this.data = JSON.parse(json);

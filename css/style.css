@@ -2767,3 +2767,6 @@ button[data-skin-paste] { min-height: 44px; }
 .health-points { padding-left: 1.2em; }
 .health-pre { display: block; white-space: pre-wrap; }
 /* v36.9.2- */
+
+/* v36.9.3 健診: 切り替えが5つになったので、1行に収める */
+[data-screen="health"] .cond-tabs .cond-tab { padding-left: 2px; padding-right: 2px; font-size: 0.74rem; white-space: nowrap; }

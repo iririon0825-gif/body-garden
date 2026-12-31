@@ -95,7 +95,7 @@ const BackupUI = {
 
   // この端末のブラウザの保存領域の使用量（文字数）。同じサイトの他のアプリの分も合算する（上限を分け合うため）
   storageUsage(storage) {
-    const out = { state: 0, preMigration: 0, preRestore: 0, corrupted: 0, health: 0, healthPre: 0, otherBodyGarden: 0, otherApps: 0, total: 0 };
+    const out = { state: 0, preMigration: 0, preRestore: 0, corrupted: 0, health: 0, healthPre: 0, healthV1: 0, otherBodyGarden: 0, otherApps: 0, total: 0 };
     for (let i = 0; i < storage.length; i++) {
       const k = storage.key(i);
       if (k === null) continue;
@@ -108,6 +108,7 @@ const BackupUI = {
       else if (k.startsWith("bodyGarden")) group = "otherBodyGarden";
       else if (k === "bgHealth.state") group = "health";
       else if (k === "bgHealth.state.preRestore") group = "healthPre";
+      else if (k === "bgHealth.state.preSchema2" || k.startsWith("bgHealth.state.preSchema2.")) group = "healthV1";
       out[group] += n;
       out.total += n;
     }
@@ -130,6 +131,7 @@ const BackupUI = {
       ["Body Gardenの設定など", u.otherBodyGarden],
       ["健診の記録", u.health],
       ["健診の復元前の控え", u.healthPre],
+      ["健診の形式更新前の控え", u.healthV1],
       ["同じサイトの他のアプリ", u.otherApps],
     ]
       .filter(([, v]) => v > 0)

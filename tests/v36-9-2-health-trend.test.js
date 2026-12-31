@@ -131,7 +131,7 @@ test("採血条件: 血糖・中性脂肪は条件不明を表とグラフに示
   assert.ok(e.U.html(e.d).includes("同じ条件の値かは確認できません"));
   e.U.action("tgroup", "lipid");
   assert.ok(!e.U.html(e.d).includes("採血条件"));
-  assert.equal(e.d.healthSchema, 1);
+  assert.equal(e.d.healthSchema, 2); // v36.9.3 で健診の形式は 2
 });
 
 test("尿糖は採尿条件の注意にする。採血条件とは表示しない", () => {

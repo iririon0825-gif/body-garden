@@ -1,12 +1,15 @@
-// Body Garden — 健診の画面（v36.9.2）。保存は health-store.js。本体の記録は読み書きしない。
+// Body Garden — 健診の画面（v36.9.3）。保存は health-store.js。本体の記録は読み書きしない。
 // アプリは判定や助言を作らない。原本の表記をそのまま出す。表示する文字列はすべて escapeHtml を通す
 
 const HealthUI = {
-  _view: "list", // list | exam | examForm | resultForm | items | backup | import | trend
+  _view: "list", // list | exam | examForm | resultForm | items | backup | import | trend | plan | planForm
   _examId: null,
   _resultId: null,
   _msg: "",
   _file: null, // 復元の確認中のデータ
+  _fileOld: false, // そのファイルが予定管理より前の形式か
+  _followupId: null,
+  _prefill: null,
   _imp: null, // 取り込みの入力と確認中の内容
 
   NOTICE: "健診の記録は、この端末の中とバックアップファイルに、暗号化せずに保存されます。",
@@ -64,9 +67,9 @@ const HealthUI = {
     if (status === "empty") return head + this.startHtml();
     if (status !== "ok") return head + this.brokenHtml(status);
     const tab = (v, label) => `<button type="button" class="cond-tab${this._view === v ? " is-active" : ""}" data-h="tab" data-v="${v}">${label}</button>`;
-    const body = { list: () => this.listHtml(), exam: () => this.examHtml(), examForm: () => this.examFormHtml(), resultForm: () => this.resultFormHtml(), items: () => this.itemsHtml(), backup: () => this.backupHtml(), import: () => this.importHtml(), trend: () => HealthTrendUI.html(HealthStore.data) }[this._view]();
+    const body = { list: () => this.listHtml(), exam: () => this.examHtml(), examForm: () => this.examFormHtml(), resultForm: () => this.resultFormHtml(), items: () => this.itemsHtml(), backup: () => this.backupHtml(), import: () => this.importHtml(), trend: () => HealthTrendUI.html(HealthStore.data), plan: () => HealthPlanUI.html(HealthStore.data), planForm: () => HealthPlanUI.formHtml(HealthStore.data, this._followupId, this._prefill) }[this._view]();
     return `${head}<p class="cond-note">${escapeHtml(HealthStore.data.profile.label)} の記録。体重などの記録とは別で、本体のバックアップと Google Sheets には含まれません。</p>
-      <div class="cond-tabs" role="group" aria-label="健診の画面">${tab("list", "一覧")}${tab("trend", "経年")}${tab("items", "項目")}${tab("backup", "バックアップ")}</div>${body}`;
+      <div class="cond-tabs" role="group" aria-label="健診の画面">${tab("list", "一覧")}${tab("trend", "経年")}${tab("plan", "予定")}${tab("items", "項目")}${tab("backup", "バックアップ")}</div>${body}`;
   },
 
   startHtml() {
@@ -74,14 +77,45 @@ const HealthUI = {
         <p class="cond-note">${this.NOTICE}端末の画面ロックを使ってください。</p>
         <label class="care-field">呼び名（だれの記録かを区別するための名前）<input type="text" id="h-label" maxlength="40"></label>
         <div class="cond-actions"><button type="button" class="btn-primary" data-h="start">健診の記録を始める</button></div>
-      </section>${this.restoreHtml()}`;
+      </section>${this.copiesHtml()}${this.restoreHtml()}`;
+  },
+
+  // 端末内の控え（形式を上げる前・復元前）。壊れている画面や空の画面からも使えるようにする
+  copiesHtml() {
+    let keys;
+    try {
+      keys = [...HealthStore.v1CopyKeys(), ...(localStorage.getItem(HealthStore.PRE_KEY) === null ? [] : [HealthStore.PRE_KEY])];
+    } catch (_) {
+      return "";
+    }
+    if (!keys.length) return "";
+    const rows = keys.map((k) => `<li class="care-row health-result"><div><b>${k === HealthStore.PRE_KEY ? "復元前の控え" : "形式を上げる前の控え"}</b></div>
+        <div class="cond-actions"><button type="button" class="btn-text" data-h="useCopy" data-id="${escapeHtml(k)}">確認して復元</button>
+          <button type="button" class="btn-text" data-h="exportCopy" data-id="${escapeHtml(k)}">書き出す</button></div></li>`);
+    return `<section class="card"><p class="care-slot">この端末の控え</p><ul class="care-list">${rows.join("")}</ul></section>`;
+  },
+
+  _exportCopy(key) {
+    try {
+      const raw = localStorage.getItem(key) || "";
+      const now = new Date();
+      let text = raw;
+      try {
+        text = HealthBackup.serialize(JSON.parse(raw), now); // 控えの版のまま書き出す
+      } catch (_) {
+        // 読めない控えは、原文のまま
+      }
+      this._download(text, `copy-${HealthBackup.fileName(now)}`);
+    } catch (_) {
+      this._showMessage("書き出せませんでした。");
+    }
   },
 
   brokenHtml(status) {
     const text = { corrupt: "保存されている健診データを読み取れません。自動では作り直しません。", unreadable: "ブラウザの保存領域を読めません。何も書き込みません。", newer: "健診データは、より新しい版で作られています。アプリを更新してください。" }[status];
     return `<section class="card"><p class="cond-note">${text}</p>
         ${status !== "unreadable" ? `<div class="cond-actions"><button type="button" class="btn-secondary" data-h="raw">保存データをそのまま書き出す</button></div>` : ""}
-      </section>${status === "corrupt" ? this.restoreHtml() : ""}`;
+      </section>${status === "corrupt" ? this.copiesHtml() + this.restoreHtml() : ""}`;
   },
 
   listHtml() {
@@ -330,10 +364,13 @@ const HealthUI = {
     const p = HealthBackup.preview(HealthStore, this._file);
     const d = p.diff;
     const check = (id, text) => `<label class="care-check"><input type="checkbox" id="${id}"> ${text}</label>`;
-    return `<p class="cond-note">ファイル: ${escapeHtml(p.label)} の記録。健診${p.counts.exams}件・結果${p.counts.results}件・項目${p.counts.items}件${p.period ? `（${escapeHtml(p.period[0])}〜${escapeHtml(p.period[1])}）` : ""}</p>
+    return `<p class="cond-note">ファイル: ${escapeHtml(p.label)} の記録。健診${p.counts.exams}件・結果${p.counts.results}件・項目${p.counts.items}件・予定${p.counts.followups || 0}件${p.period ? `（${escapeHtml(p.period[0])}〜${escapeHtml(p.period[1])}）` : ""}</p>
       ${p.needProfile ? check("h-ok-profile", `${escapeHtml(p.label)} の記録として、この端末で使う`) : ""}
       ${p.otherProfile ? `<p class="form-error">いまの端末は ${escapeHtml(p.currentLabel)} の記録です。ファイルは別の利用者のものです。</p>${check("h-ok-other", `${escapeHtml(p.currentLabel)} の記録を ${escapeHtml(p.label)} の記録に置き換える`)}` : ""}
       ${p.needLoss ? `<p class="form-error">復元すると、消える記録${d.missing}件・古い内容に戻る記録${d.older}件・取消が戻る${d.voidReverted}件・確認が外れる${d.confirmReverted}件・消える履歴${d.historyLost}件。</p>${check("h-ok-loss", "上の内容を確認して復元する")}` : ""}
+      ${this._fileOld ? `<p class="cond-note">このファイルは予定管理より前の形式です。予定・フォローは入っていません。</p>` : ""}
+      ${d && d.followupsLost ? `<p class="form-error">復元すると、予定・フォロー${d.followupsLost}件が消えます。</p>` : ""}
+      ${p.otherProfile && p.currentFollowups ? `<p class="form-error">いまの予定・フォロー${p.currentFollowups}件も置き換わります。</p>` : ""}
       <div class="cond-actions"><button type="button" class="btn-primary" data-h="doRestore">復元する</button>
         <button type="button" class="btn-text" data-h="cancelRestore">やめる</button></div>`;
   },
@@ -352,7 +389,7 @@ const HealthUI = {
         <div class="cond-actions"><button type="button" class="btn-primary" data-h="export">健診のバックアップを書き出す</button></div>
         ${pre ? `<p class="cond-note">復元前の控え: ${escapeHtml(pre.profile.label)} の記録・健診${pre.exams.length}件${pre.profile.profileId !== HealthStore.data.profile.profileId ? "（いまと別の利用者）" : ""}</p>
           <div class="cond-actions"><button type="button" class="btn-secondary" data-h="usePre">復元前の控えを確認する</button></div>` : ""}
-      </section>${this.restoreHtml()}`;
+      </section>${this.copiesHtml()}${this.restoreHtml()}`;
   },
 
   // ============ 操作 ============
@@ -433,6 +470,24 @@ const HealthUI = {
     }
     if (name === "raw") return this._exportRaw();
     if (name === "tab") return this._go(view, { _file: null, _imp: null });
+    if (name === "newFollow") return this._go("planForm", { _followupId: null, _prefill: null });
+    if (name === "planCheckup") return this._go("planForm", { _followupId: null, _prefill: HealthPlanUI.checkupPrefill(HealthStore.data) });
+    if (name === "editFollow") return this._go("planForm", { _followupId: id });
+    if (name === "saveFollow") {
+      const input = HealthPlanUI.readForm((x) => this._val(x));
+      return this._commit(
+        (d) => (this._followupId ? L.updateFollowup(d, this._followupId, input, now, this._val("h-reason")) : L.addFollowup(d, input, now)),
+        () => this._go("plan")
+      );
+    }
+    if (name === "voidFollow" || name === "unvoidFollow") return this._commit((d) => L.setVoided(d, "followups", id, name === "voidFollow", now, ""));
+    if (name === "useCopy") {
+      const raw = localStorage.getItem(id);
+      const got = raw === null ? { data: null } : HealthStore.parseState(raw);
+      if (!got.data) return this._showMessage("この控えは読み取れません。書き出して保管してください。");
+      return this._go(this._view, { _file: got.data, _fileOld: false });
+    }
+    if (name === "exportCopy") return this._exportCopy(id);
     if (name === "newExam") return this._go("examForm", { _examId: null });
     if (name === "exam" || name === "backExam") return this._go("exam", { _examId: id || this._examId });
     if (name === "backList") return this._go("list", { _imp: null });
@@ -477,7 +532,7 @@ const HealthUI = {
           this._export();
         });
     }
-    if (name === "usePre") return this._go(this._view, { _file: HealthBackup.preData(HealthStore) });
+    if (name === "usePre") return this._go(this._view, { _file: HealthBackup.preData(HealthStore), _fileOld: false });
     if (name === "cancelRestore") return this._go(this._view, { _file: null });
     if (name === "doRestore") {
       const res = HealthBackup.restore(HealthStore, this._file, { profile: this._checked("h-ok-profile"), replaceOther: this._checked("h-ok-other"), loss: this._checked("h-ok-loss") });
@@ -492,7 +547,7 @@ const HealthUI = {
     const reader = new FileReader();
     reader.onload = () => {
       const res = HealthBackup.parse(String(reader.result));
-      this._go(this._view, res.ok ? { _file: res.data } : { _file: null, _msg: res.message });
+      this._go(this._view, res.ok ? { _file: res.data, _fileOld: res.fromSchema === 1 } : { _file: null, _msg: res.message });
     };
     reader.onerror = () => this._go(this._view, { _file: null, _msg: "ファイルを読み取れませんでした。" });
     reader.readAsText(file);

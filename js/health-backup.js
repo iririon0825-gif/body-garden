@@ -43,7 +43,8 @@ const HealthBackup = {
     if (!HealthLogic.isPlain(f)) return fail("BAD_FORMAT", "健診のバックアップではありません。");
     if (f.app === "body-garden") return fail("MAIN_FILE", "これは Body Garden 本体のバックアップです。設定タブの「バックアップ」から復元してください。");
     if (f.app !== HealthLogic.APP || f.kind !== this.KIND) return fail("BAD_FORMAT", "健診のバックアップではありません。");
-    if (f.formatVersion !== this.FORMAT || f.healthSchema !== HealthLogic.SCHEMA) return fail("VERSION", "新しい版で作られたファイルです。アプリを更新してください。");
+    if (f.formatVersion !== this.FORMAT || ![1, HealthLogic.SCHEMA].includes(f.healthSchema)) return fail("VERSION", "新しい版で作られたファイルです。アプリを更新してください。");
+    if (!HealthLogic.isPlain(f.data) || f.data.healthSchema !== f.healthSchema) return fail("INVALID", "ファイルの内容に問題があります（版が一致しません）。");
     const known = ["app", "kind", "formatVersion", "healthSchema", "exportedAt", "profile", "counts", "data"];
     if (Object.keys(f).some((k) => !known.includes(k))) return fail("UNKNOWN", "知らない項目があるため、中止しました。");
     const errors = HealthLogic.validate(f.data);
@@ -51,7 +52,8 @@ const HealthBackup = {
     const counts = HealthLogic.counts(f.data);
     if (!HealthLogic.isPlain(f.counts) || Object.keys(counts).some((k) => f.counts[k] !== counts[k])) return fail("COUNTS", "ファイルの件数が一致しません。");
     if (!HealthLogic.isPlain(f.profile) || f.profile.profileId !== f.data.profile.profileId) return fail("PROFILE", "利用者の情報が一致しません。");
-    return { ok: true, data: f.data, exportedAt: f.exportedAt, counts };
+    // 件数は元の形で確かめてから、2 の形にする
+    return { ok: true, data: HealthLogic.upgrade(f.data), fromSchema: f.healthSchema, exportedAt: f.exportedAt, counts };
   },
 
   // いまのデータから incoming に置き換えると失われる・戻るもの
@@ -71,9 +73,18 @@ const HealthBackup = {
         if (list === "results" && HealthLogic.isConfirmed(cur) && !HealthLogic.isConfirmed(inc)) out.confirmReverted += 1;
       }
     }
+    // 予定・フォローは、混ぜずに別に数える
+    const follow = new Map((incoming.followups || []).map((f) => [f.followupId, f]));
+    out.followupsLost = 0;
+    for (const cur of current.followups || []) {
+      const inc = follow.get(cur.followupId);
+      if (!inc) out.followupsLost += 1;
+      else if (inc.rev < cur.rev || (inc.rev === cur.rev && JSON.stringify(inc) !== JSON.stringify(cur))) out.older += 1;
+      if (inc && cur.voidedAt && !inc.voidedAt) out.voidReverted += 1;
+    }
     const ids = new Set(incoming.history.map((h) => h.id));
     out.historyLost = current.history.filter((h) => !ids.has(h.id)).length;
-    out.risky = out.missing + out.older + out.voidReverted + out.confirmReverted + out.historyLost > 0;
+    out.risky = out.followupsLost + out.missing + out.older + out.voidReverted + out.confirmReverted + out.historyLost > 0;
     return out;
   },
 
@@ -89,6 +100,7 @@ const HealthBackup = {
       needProfile: !current, // 空・壊れた端末では「この人の記録として使う」を本人が選ぶ
       otherProfile,
       currentLabel: current ? current.profile.label : "",
+      currentFollowups: current ? current.followups.length : 0,
       diff,
       needLoss: !!diff && diff.risky,
     };
@@ -99,6 +111,8 @@ const HealthBackup = {
     const fail = (code, message) => ({ ok: false, code, message });
     if (store.status === "unreadable") return fail("UNREADABLE", "保存領域を読めないため、復元できません。");
     if (store.status === "newer") return fail("NEWER", "新しい版の健診データがあります。アプリを更新してください。");
+    if (store.SCHEMA !== HealthLogic.SCHEMA) return fail("MIXED", "アプリの更新が途中です。開き直してから復元してください。");
+    data = HealthLogic.upgrade(data);
     if (!store.unchanged()) return fail("STALE", "ほかの画面で健診データが変わりました。「読み込み直す」を押してください。");
     const p = this.preview(store, data);
     if (p.needProfile && !accept.profile) return fail("NEED_PROFILE", "この人の記録として使うことを確認してください。");
@@ -117,7 +131,12 @@ const HealthBackup = {
       }
     };
     try {
-      if (prev !== null && (!store.fits(store.PRE_KEY, prev) || !store._writeKey(store.PRE_KEY, prev))) {
+      const copy = store.v1CopyPlan();
+      const pairs = [[store.KEY, json], ...(copy ? [copy] : []), ...(prev !== null ? [[store.PRE_KEY, prev]] : [])];
+      if (!store.fitsAll(pairs) || (copy && !store._writeKey(copy[0], copy[1]))) {
+        return fail("PRE_FAILED", "復元前の控えを作れないため、中止しました（保存容量の不足など）。何も変更していません。先に書き出してください。");
+      }
+      if (prev !== null && !store._writeKey(store.PRE_KEY, prev)) {
         return fail("PRE_FAILED", "復元前の控えを作れないため、中止しました（保存容量の不足など）。何も変更していません。先に書き出してください。");
       }
       if (!store.fits(store.KEY, json) || !store._writeKey(store.KEY, json)) {

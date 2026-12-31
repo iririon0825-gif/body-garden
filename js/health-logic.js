@@ -6,7 +6,10 @@
 
 const HealthLogic = {
   APP: "body-garden-health",
-  SCHEMA: 1,
+  SCHEMA: 2, // 2 = 予定・フォロー（followups）を追加（v36.9.3）
+  FOLLOW_KINDS: ["定期健診", "再検査", "要受診"],
+  FOLLOW_STATUS: ["未対応", "予約済", "受診済", "完了", "取りやめ"],
+  DUE_SOURCES: ["", "医師指定", "施設指定", "本人"],
   EXAM_TYPES: ["定期健診", "人間ドック", "外来採血", "再検査", "その他"],
   EXAM_STATUS: ["予定", "受診済", "確認済"],
   VALUE_TYPES: ["num", "qual", "text"],
@@ -24,9 +27,13 @@ const HealthLogic = {
       valueType: "s", valueNum: "n", comparator: "s", refLow: "n", refHigh: "n", method: "s", state: "s",
       confirmedRev: "i?", confirmedAt: "t?", source: "o", rev: "i", updatedAt: "t", voidedAt: "t?",
     },
+    followups: {
+      followupId: "s", kind: "s", sourceExamId: "s?", targets: "s", instruction: "s", dueDate: "d?", dueSource: "s",
+      reservedDate: "d?", status: "s", linkedExamId: "s?", note: "s", rev: "i", updatedAt: "t", voidedAt: "t?",
+    },
     history: { id: "s", targetType: "s", targetId: "s", action: "s", before: "o", at: "t", reason: "s" },
   },
-  ID_KEY: { items: "itemId", exams: "examId", results: "resultId" },
+  ID_KEY: { items: "itemId", exams: "examId", results: "resultId", followups: "followupId" },
   SOURCE_FIELDS: ["importId", "recordId", "sourceRev", "fingerprint"],
 
   isPlain(v) {
@@ -48,7 +55,7 @@ const HealthLogic = {
 
   emptyData(label, now) {
     const at = now.toISOString();
-    return { app: this.APP, healthSchema: this.SCHEMA, profile: { profileId: this.newId("p"), label: String(label).trim(), createdAt: at }, items: [], exams: [], results: [], history: [] };
+    return { app: this.APP, healthSchema: this.SCHEMA, profile: { profileId: this.newId("p"), label: String(label).trim(), createdAt: at }, items: [], exams: [], results: [], followups: [], history: [] };
   },
 
   _okType(v, t) {
@@ -69,6 +76,7 @@ const HealthLogic = {
     for (const k of Object.keys(r)) if (!(k in fields)) errors.push(`${where} に知らない項目 ${k} があります`);
     for (const [k, t] of Object.entries(fields)) if (!(k in r) || !this._okType(r[k], t)) errors.push(`${where} の ${k} が不正です`);
     if (list === "exams" && (!this.EXAM_TYPES.includes(r.type) || !this.EXAM_STATUS.includes(r.status))) errors.push(`${where} の種類か状態が不正です`);
+    if (list === "followups" && (!this.FOLLOW_KINDS.includes(r.kind) || !this.FOLLOW_STATUS.includes(r.status) || !this.DUE_SOURCES.includes(r.dueSource))) errors.push(`${where} の種類か状態が不正です`);
     if (list === "results") {
       if (!this.VALUE_TYPES.includes(r.valueType) || !this.RESULT_STATES.includes(r.state)) errors.push(`${where} の値の種類か状態が不正です`);
       if (r.source !== null && (!this.isPlain(r.source) || Object.keys(r.source).some((k) => !this.SOURCE_FIELDS.includes(k)))) errors.push(`${where} の取り込み元が不正です`);
@@ -79,13 +87,15 @@ const HealthLogic = {
   validate(data) {
     const errors = [];
     if (!this.isPlain(data) || data.app !== this.APP) return ["健診のデータではありません"];
-    if (data.healthSchema !== this.SCHEMA) return ["健診データの版が違います"];
-    const top = ["app", "healthSchema", "profile", "items", "exams", "results", "history"];
+    // 1 は旧版と同じ厳しさで調べる（followups があれば不合格）
+    if (data.healthSchema !== 1 && data.healthSchema !== this.SCHEMA) return ["健診データの版が違います"];
+    const lists = data.healthSchema === 1 ? ["items", "exams", "results", "history"] : ["items", "exams", "results", "followups", "history"];
+    const top = ["app", "healthSchema", "profile", ...lists];
     for (const k of Object.keys(data)) if (!top.includes(k)) errors.push(`知らない項目 ${k} があります`);
     const p = data.profile;
     if (!this.isPlain(p) || !p.profileId || typeof p.profileId !== "string" || typeof p.label !== "string" || !p.label.trim() || Object.keys(p).some((k) => !["profileId", "label", "createdAt"].includes(k))) errors.push("利用者の情報が不正です");
     const ids = {};
-    for (const list of ["items", "exams", "results", "history"]) {
+    for (const list of lists) {
       if (!Array.isArray(data[list]) || data[list].length > this.MAX_LIST) {
         errors.push(`${list} の形式が不正です`);
         return errors;
@@ -105,7 +115,11 @@ const HealthLogic = {
       if (!ids.exams.has(r.examId)) errors.push("健診が見つからない結果があります");
       if (r.itemId !== null && !ids.items.has(r.itemId)) errors.push("項目が見つからない結果があります");
     }
+    for (const f of data.followups || []) {
+      if ([f.sourceExamId, f.linkedExamId].some((id) => id !== null && !ids.exams.has(id))) errors.push("健診が見つからない予定があります");
+    }
     const listOf = { item: "items", exam: "exams", result: "results" };
+    if (data.healthSchema !== 1) listOf.followup = "followups";
     data.history.forEach((h, i) => {
       const list = listOf[h.targetType];
       if (!list || !ids[list].has(h.targetId)) return errors.push(`history[${i}] の対象が見つかりません`);
@@ -248,10 +262,53 @@ const HealthLogic = {
     return r;
   },
 
-  // list は "exams" か "results"。取り消しと取り消しの解除。解除した結果は未確認に戻る
+  // schema 1 → 2。検査に通った 1 のデータだけを渡すこと
+  upgrade(data) {
+    return data.healthSchema === 1 ? Object.assign({}, data, { healthSchema: 2, followups: [] }) : data;
+  },
+
+  _followFields(data, input) {
+    const date = (v) => (this._text(v) ? this._text(v) : null);
+    const exam = (v) => (v ? this._find(data, "exams", v).examId : null);
+    const f = {
+      kind: this.FOLLOW_KINDS.includes(input.kind) ? input.kind : "再検査",
+      sourceExamId: exam(input.sourceExamId),
+      targets: this._text(input.targets),
+      instruction: this._text(input.instruction),
+      dueDate: date(input.dueDate),
+      dueSource: this.DUE_SOURCES.includes(input.dueSource) ? input.dueSource : "",
+      reservedDate: date(input.reservedDate),
+      status: this.FOLLOW_STATUS.includes(input.status) ? input.status : "未対応",
+      linkedExamId: exam(input.linkedExamId),
+      note: this._text(input.note),
+    };
+    if ([f.dueDate, f.reservedDate].some((d) => d !== null && !this.isDate(d))) throw new Error("日付の形が違います");
+    if (f.dueDate && !f.dueSource) throw new Error("期限（予定日）を入れるときは、だれが決めた日かを選んでください");
+    if (!f.dueDate) f.dueSource = "";
+    if (f.status === "予約済" && !f.reservedDate) throw new Error("予約済にするときは、予約日を入力してください");
+    if (f.linkedExamId && f.linkedExamId === f.sourceExamId) throw new Error("紐付ける結果には、元の健診とは別の健診を選んでください");
+    return f;
+  },
+
+  addFollowup(data, input, now) {
+    const f = Object.assign({ followupId: this.newId("f") }, this._followFields(data, input), { rev: 1, updatedAt: now.toISOString(), voidedAt: null });
+    data.followups.push(f);
+    return f;
+  },
+
+  updateFollowup(data, followupId, input, now, reason) {
+    const f = this._find(data, "followups", followupId);
+    const next = this._followFields(data, Object.assign({}, f, input));
+    this._history(data, "followup", f, "correct", reason, now);
+    Object.assign(f, next);
+    this._bump(f, now);
+    return f;
+  },
+
+  // list は "exams" か "results" か "followups"。取り消しと取り消しの解除。解除した結果は未確認に戻る
   setVoided(data, list, id, on, now, reason) {
     const r = this._find(data, list, id);
-    this._history(data, list === "exams" ? "exam" : "result", r, on ? "void" : "unvoid", reason, now);
+    this._history(data, { exams: "exam", results: "result", followups: "followup" }[list], r, on ? "void" : "unvoid", reason, now);
     r.voidedAt = on ? now.toISOString() : null;
     this._bump(r, now);
     if (list === "results") Object.assign(r, { confirmedRev: null, confirmedAt: null });
@@ -280,7 +337,9 @@ const HealthLogic = {
     return data.results.filter((r) => r.examId === examId);
   },
   counts(data) {
-    return { items: data.items.length, exams: data.exams.length, results: data.results.length, history: data.history.length };
+    const c = { items: data.items.length, exams: data.exams.length, results: data.results.length, history: data.history.length };
+    if (Array.isArray(data.followups)) c.followups = data.followups.length;
+    return c;
   },
   period(data) {
     const dates = data.exams.map((e) => e.date).sort();

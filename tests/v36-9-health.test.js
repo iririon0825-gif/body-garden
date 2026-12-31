@@ -55,7 +55,7 @@ test("分離: 健診の操作は本体のキーを1文字も変えない。本�
 });
 
 test("破損・読めない・新しい版は、空とみなさず、上書きしない", () => {
-  for (const [raw, status] of [["{こわれ", "corrupt"], [JSON.stringify({ app: "body-garden-health", healthSchema: 2 }), "newer"], ['{"a":1}', "corrupt"]]) {
+  for (const [raw, status] of [["{こわれ", "corrupt"], [JSON.stringify({ app: "body-garden-health", healthSchema: 3 }), "newer"], ['{"a":1}', "corrupt"]]) {
     const e = env();
     e.ls.map.set("bgHealth.state", raw);
     assert.equal(e.S.load(), status);
@@ -172,9 +172,9 @@ test("バックアップ: 本体のファイル・新しい版・知らない項
     fn(f);
     return e.B.parse(JSON.stringify(f)).ok;
   };
-  assert.equal(bad((f) => (f.healthSchema = 2)), false);
+  assert.equal(bad((f) => (f.healthSchema = 3)), false);
   assert.equal(bad((f) => (f.extra = 1)), false);
-  assert.equal(bad((f) => (f.data.followups = [])), false);
+  assert.equal(bad((f) => (f.data.unknownList = [])), false);
   assert.equal(bad((f) => (f.data.results[0].extra = 1)), false);
   assert.equal(bad((f) => (f.data.results[0].examId = "nothing")), false);
   assert.equal(bad((f) => (f.counts.results = 5)), false);
