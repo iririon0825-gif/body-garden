@@ -10,7 +10,8 @@ const SCHEMA_VERSION = 11;
 const MEASURE_METHODS = ["ai_photo", "device", "self", "other"];
 const CARE_STATUSES = ["active", "archived"];
 const CARE_CATEGORIES = ["cleanser", "lotion", "cream", "serum", "retinol", "sunscreen", "other"];
-const CARE_EVENT_TYPES = ["start", "change", "pause", "resume", "stop", "note"];
+const CARE_EVENT_TYPES = ["start", "change", "pause", "resume", "stop", "note", "skip", "used"];
+const CARE_SLOTS = ["am", "pm", "other"]; // careEvents の時間帯（v36.7.4。任意項目）
 const CARE_FREQUENCIES = ["twice_daily", "daily", "weekly_several", "weekly", "as_needed"];
 const CARE_LEVELS = ["none", "little", "strong"];
 

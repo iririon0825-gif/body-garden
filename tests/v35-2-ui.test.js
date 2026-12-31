@@ -86,8 +86,8 @@ const PROTECTED = {
   "js/stock-logic.js": "60a8a50c793e2e594397e6a00fffc2f7706f649224a61ced6f81d0767a796e6b",
   "js/injection-logic.js": "107efc42910dadc5ddcefaeca775dc7f9b9252d93a92dc5313bfc5281ba08442",
   "js/storage.js": "8edac470a3e46e15813029b5113115f0a97c717aac5fc9f7f82fa475cf33602d", // v36.7.3（schema 11。MIGRATIONS[10]・ケアと測定元の入れ物・移行前の控えの追加退避。承認済み）
-  "js/backup.js": "4ab17e4f1ac706af312400ce3ba87293ec77ea440352c2e623c9fb6ad3b94dba", // v36.7.3（schema 11。新しい一覧の登録と検査・測定元が外れる件数の確認。承認済み）
-  "js/data.js": "ff58f62db0867c0e731e72661127df2d99d995e5ba9d39cfa0626f77e0ada00c", // v36.7.3（schema 11・ケアと測定元の定数。承認済み）
+  "js/backup.js": "ad0a89315a32b8f9f0ce0d3663c110574dd896815ede9affb843ca530ea5ff7c", // v36.7.4（schema 11 のまま。ルーティン項目の検査と未来日の警告の範囲。承認済み）
+  "js/data.js": "d466d4f788aa17db81fa8adfc4caaff1f4aeca03538d93960853ce12c50fd763", // v36.7.4（schema 11 のまま。ケアの種類と時間帯の定数。承認済み）
   "js/sheets-sync.js": "cf4c60ef06e96652e34af7e6545e264bd0268aefc9a456b2d3706f0e35883c35", // v35.4（同期の上書き保護。承認済み）
   "js/ui-sheets-sync.js": "35c9864454d15456943708617fee015491ff537b696353ed97da00b771b8dc9b", // v36.7.3（比較画面に新しい一覧の行。承認済み）
   "js/ui-injection.js": "ccb2b7d51582d47421d120e2472b51a5eb6edd0595a841579789baf12b398cff",
@@ -128,11 +128,11 @@ test("schema は 10（v36.4）、バックアップ形式は 1 のまま。新�
 
 // ---------- 版番号の整合・読み込み ----------
 
-test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.7.3 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
+test("版番号: index.html の app-version・APP_VERSION・CACHE_VERSION が 36.7.4 で揃う。新しい JS は index.html に ?t= 付きで1回だけ登録される", () => {
   const html = read("index.html");
-  assert.match(html, /<meta name="app-version" content="36\.7\.3"/);
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.7\.3";/);
-  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.7\.3";/);
+  assert.match(html, /<meta name="app-version" content="36\.7\.4"/);
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.7\.4";/);
+  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.7\.4";/);
   for (const f of ["done-logic", "ui-done", "ui-cycle-home", "ui-injection-done"]) assert.equal([...html.matchAll(new RegExp(`js/${f}\\.js\\?t=\\d+`, "g"))].length, 1, f);
   // 読み込み順：どれも実行時に参照するだけ（読み込み時に呼ばない）ので、app.js より前に揃っていればよい
   const pos = (f) => html.indexOf(`js/${f}.js`);

@@ -1,4 +1,4 @@
-// Body Garden — 右上の「＋記録する」（v36.7.1）。9つの記録の入口を一覧にする。
+// Body Garden — 右上の「＋記録する」（v36.7.1）。10の記録の入口を一覧にする。
 // 入力画面と保存処理は作らない。どれも既存の画面・既存の入力を開くだけで、記録は1件も作らない。
 
 const RecordMenu = {
@@ -8,6 +8,7 @@ const RecordMenu = {
     ["condition", "体調"],
     ["protein", "Protein"],
     ["skin", "肌"],
+    ["care", "ケア"],
     ["injection", "注射"],
     ["placenta", "Placenta"],
     ["cycle", "月経"],
@@ -59,6 +60,8 @@ const RecordMenu = {
       ProteinHomeUI._openTodayListModal(state);
     } else if (key === "skin") {
       SkinUI.open("input");
+    } else if (key === "care") {
+      CareUI.open();
     } else if (key === "injection") {
       UI.switchScreen("injection"); // 投与の画面は自動で開かない
       this._top();

@@ -23,6 +23,7 @@ function load() {
     BowelUI: { _open: { add: false } },
     ProteinHomeUI: { _openTodayListModal: rec("protein") },
     SkinUI: { open: rec("skin") },
+    CareUI: { open: rec("care") },
     PlacentaUI: { _openSheet: (state, entry) => log.push(["placenta", state.marker, entry]) },
   };
   vm.createContext(sandbox);
@@ -30,11 +31,11 @@ function load() {
   return { sandbox, log, menu: sandbox.RecordMenu };
 }
 
-test("一覧は9項目と「閉じる」。並びは依頼の順", () => {
+test("一覧は10項目と「閉じる」。並びは依頼の順", () => {
   const { sandbox, menu } = load();
   menu.open();
   const labels = [...sandbox.modal.matchAll(/data-record-go="[a-z]+">([^<]+)</g)].map((m) => m[1]);
-  assert.deepStrictEqual(labels, ["体重", "体組成", "体調", "Protein", "肌", "注射", "Placenta", "月経", "排便"]);
+  assert.deepStrictEqual(labels, ["体重", "体組成", "体調", "Protein", "肌", "ケア", "注射", "Placenta", "月経", "排便"]);
   assert.ok(sandbox.modal.includes('data-modal-action="close-generic"'));
 });
 
@@ -44,6 +45,7 @@ const CASES = {
   condition: [["hideModal"], ["daily"], ["condition"]],
   protein: [["hideModal"], ["screen", "home"], ["scroll", ".protein-card"], ["protein"]],
   skin: [["hideModal"], ["skin", "input"]],
+  care: [["hideModal"], ["care"]],
   injection: [["hideModal"], ["screen", "injection"], ["scrollTo"]],
   placenta: [["hideModal"], ["screen", "home"], ["scroll", ".placenta-card"], ["placenta", 1, null]],
   cycle: [["hideModal"], ["daily"], ["screen", "records"], ["scroll", "#cycle-root"]],

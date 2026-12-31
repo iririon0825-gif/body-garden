@@ -3,7 +3,7 @@
 
 const SCREENS = ["home", "records", "injection", "composition", "settings"];
 // ナビゲーションには出さないが switchScreen で遷移しうる内部画面
-const INTERNAL_SCREENS = ["maintenance-prep", "skin"];
+const INTERNAL_SCREENS = ["maintenance-prep", "skin", "care"];
 
 const UI = {
   state: null,
@@ -45,7 +45,7 @@ const UI = {
       el.hidden = el.dataset.screen !== screenName;
     });
     // 肌の画面は記録タブの中の画面なので、下のメニューは「記録」を選んだ状態にする
-    const navTarget = screenName === "skin" ? "records" : screenName;
+    const navTarget = screenName === "skin" || screenName === "care" ? "records" : screenName;
     document.querySelectorAll("[data-nav-target]").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.navTarget === navTarget);
     });
@@ -70,6 +70,7 @@ const UI = {
     if (screenName === "injection" && typeof InjectionUI !== "undefined") InjectionUI.render(this.state);
     if (screenName === "maintenance-prep") this.renderMaintenancePrep();
     if (screenName === "skin" && typeof SkinUI !== "undefined") SkinUI.renderScreen(this.state);
+    if (screenName === "care" && typeof CareUI !== "undefined") CareUI.renderScreen(this.state);
     if (screenName === "composition" && typeof CompositionUI !== "undefined") CompositionUI.render(this.state);
   },
 
@@ -81,6 +82,7 @@ const UI = {
     if (typeof ConditionUI !== "undefined") ConditionUI.renderDetail(this.state);
     if (typeof BowelUI !== "undefined") BowelUI.renderRecords(this.state);
     if (typeof SkinUI !== "undefined") SkinUI.renderRecords(this.state);
+    if (typeof CareUI !== "undefined") CareUI.renderRecords(this.state);
     if (typeof PlacentaUI !== "undefined") PlacentaUI.renderRecords(this.state);
   },
 

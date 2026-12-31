@@ -179,7 +179,7 @@ test("index.html: 記録タブの Placenta の上に肌のカード。内部画�
   assert.ok(pos("ui-skin") < pos("app"));
   assert.match(read("js/ui-highlight.js"), /DAILY_ROOT_IDS: \[[^\]]*"skin-root", "placenta-root"\]/);
   const ui = read("js/ui.js");
-  assert.match(ui, /INTERNAL_SCREENS = \["maintenance-prep", "skin"\]/);
+  assert.match(ui, /INTERNAL_SCREENS = \["maintenance-prep", "skin", "care"\]/);
   assert.match(ui, /SkinUI\.renderRecords\(this\.state\)/);
   assert.match(ui, /SkinUI\.renderScreen\(this\.state\)/);
   assert.match(ui, /SkinUI\.leave\(\)/);

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8" />
-<meta name="app-version" content="36.7.3" />
+<meta name="app-version" content="36.7.4" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Body Garden</title>
 <meta name="description" content="体重・体組成・タンパク質・注射・体調を静かに整えて記録するセルフマネジメントアプリ" />
@@ -12,14 +12,14 @@
 <meta name="apple-mobile-web-app-title" content="Body Garden" />
 <link rel="manifest" href="manifest.json" />
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png" />
-<link rel="stylesheet" href="css/style.css?t=114" />
+<link rel="stylesheet" href="css/style.css?t=115" />
 </head>
 <body>
 <button type="button" id="record-menu-btn" class="record-menu-btn" aria-haspopup="dialog" hidden>＋記録する</button>
 <main>
   <section data-screen="home"><!-- UI.renderHome() が内容を描画 --></section>
 
-  <section data-screen="records" hidden><div id="highlight-root"></div><div id="records-root"></div><div id="protein-trend-root"></div><div id="supplement-mark-root"></div><div id="cycle-root"></div><div id="condition-root"></div><div id="bowel-root"></div><div id="skin-root"></div><div id="placenta-root"></div></section>
+  <section data-screen="records" hidden><div id="highlight-root"></div><div id="records-root"></div><div id="protein-trend-root"></div><div id="supplement-mark-root"></div><div id="cycle-root"></div><div id="condition-root"></div><div id="bowel-root"></div><div id="skin-root"></div><div id="care-root"></div><div id="placenta-root"></div></section>
 
   <section data-screen="injection" hidden><div id="injection-root"></div></section>
 
@@ -48,6 +48,8 @@
   <!-- 肌の画面（v36.4）。記録タブの「肌の記録」カードから開く内部画面。下のメニューは増やさない -->
   <section data-screen="skin" hidden><div id="skin-screen-root"></div></section>
 
+  <section data-screen="care" hidden><div id="care-screen-root"></div></section>
+
   <!-- ナビゲーションには出さない。BMI21/BMI20ガードレールから遷移する内部画面 -->
   <section data-screen="maintenance-prep" hidden><div id="maintenance-prep-root"></div></section>
 </main>
@@ -74,13 +76,13 @@
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script src="js/icons.js?t=10"></script>
-<script src="js/data.js?t=34"></script>
+<script src="js/data.js?t=35"></script>
 <script src="js/calc.js?t=11"></script>
 <script src="js/storage.js?t=23"></script>
 <script src="js/logic.js?t=9"></script>
 <script src="js/charts.js?t=38"></script>
 <script src="js/ocr.js?t=9"></script>
-<script src="js/ui.js?t=62"></script>
+<script src="js/ui.js?t=63"></script>
 <script src="js/protein-logic.js?t=12"></script>
 <script src="js/stock-logic.js?t=2"></script>
 <script src="js/injection-logic.js?t=9"></script>
@@ -95,6 +97,7 @@
 <script src="js/bowel-logic.js?t=1"></script>
 <script src="js/placenta-logic.js?t=4"></script>
 <script src="js/skin-logic.js?t=4"></script>
+<script src="js/care-history-logic.js?t=1"></script>
 <script src="js/skin-graph-logic.js?t=3"></script>
 <script src="js/care-logic.js?t=3"></script>
 <script src="js/yearly-logic.js?t=1"></script>
@@ -119,20 +122,21 @@
 <script src="js/ui-placenta.js?t=5"></script>
 <script src="js/ui-skin-graph.js?t=7"></script>
 <script src="js/ui-skin.js?t=9"></script>
+<script src="js/ui-care-history.js?t=1"></script>
 <script src="js/ui-condition.js?t=9"></script>
 <script src="js/ui-cycle.js?t=1"></script>
 <script src="js/ui-cycle-home.js?t=4"></script>
 <script src="js/ui-highlight.js?t=16"></script>
 <script src="js/ui-csv.js?t=6"></script>
-<script src="js/backup.js?t=22"></script>
+<script src="js/backup.js?t=23"></script>
 <script src="js/sheets-sync.js?t=3"></script>
 <script src="js/ui-sheets-sync.js?t=7"></script>
 <script src="js/ui-backup.js?t=21"></script>
 <script src="js/ui-import.js?t=4"></script>
 <script src="js/ui-paste.js?t=13"></script>
 <script src="js/ui-home-notice.js?t=1"></script>
-<script src="js/ui-record-menu.js?t=2"></script>
-<script src="js/update-logic.js?t=3673"></script>
+<script src="js/ui-record-menu.js?t=3"></script>
+<script src="js/update-logic.js?t=3674"></script>
 <script src="js/ui-update.js?t=6"></script>
 <script src="js/app.js?t=18"></script>
 </body>

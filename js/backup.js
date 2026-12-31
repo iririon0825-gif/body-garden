@@ -1033,7 +1033,13 @@ const Backup = {
       choice(nul(e.type), CARE_EVENT_TYPES, `${p}.type`);
       const d = nul(e.date);
       if (d !== null && !date(d)) err(`${p}.date が日付ではありません`);
-      else if (d !== null && today && d > today) warn(`${p}.date が未来の日付です（${d}）`);
+      // 開始・変更・休みなどは予定として先の日付も持てる。実際に使った記録と使用感だけは、今日まで
+      else if (d !== null && today && d > today && (e.type === "used" || e.type === "note")) warn(`${p}.date が未来の日付です（${d}）`);
+      choice(nul(e.slot), CARE_SLOTS, `${p}.slot`);
+      const days = nul(e.weekdays);
+      if (days !== null && !(Array.isArray(days) && days.every((x) => Number.isInteger(x) && x >= 0 && x <= 6))) err(`${p}.weekdays が不正です`);
+      const times = nul(e.timesPerWeek);
+      if (times !== null && !(Number.isInteger(times) && times >= 1 && times <= 7)) err(`${p}.timesPerWeek が不正です`);
       choice(nul(e.frequency), CARE_FREQUENCIES, `${p}.frequency`);
       choice(nul(e.dryness), CARE_LEVELS, `${p}.dryness`);
       choice(nul(e.irritation), CARE_LEVELS, `${p}.irritation`);
