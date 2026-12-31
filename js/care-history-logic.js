@@ -14,6 +14,14 @@ const CareHistory = {
   LEVEL_LABELS: { none: "なし", little: "少し", strong: "強い" },
   FREQUENCY_LABELS: { twice_daily: "1日2回", daily: "毎日", weekly_several: "週に数回", weekly: "週1回", as_needed: "必要なとき" },
   WEEKDAYS: ["日", "月", "火", "水", "木", "金", "土"],
+  // 目的から観察指標の候補を出す（v36.7.5）。押したときにチェックを足すだけで、目的は保存しない
+  PURPOSE_SUGGESTIONS: [
+    ["保湿", ["suibun", "kime"]],
+    ["透明感", ["kusumi", "shimi"]],
+    ["ハリ", ["danryoku", "hariUe", "hariShita"]],
+    ["毛穴ケア", ["keana", "kime"]],
+    ["エイジングケア", ["shiwa", "kime", "danryoku"]],
+  ],
   // 使い方（頻度・曜日）を持つ種類。pause・stop は時間帯だけ
   SETTING_TYPES: ["start", "change", "resume"],
 

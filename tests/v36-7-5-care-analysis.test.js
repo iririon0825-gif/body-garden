@@ -140,3 +140,14 @@ test("案内は観察指標を登録した表示中の商品だけ。指標は�
   assert.strictEqual(list[0].start.date, "2026-12-01");
   assert.strictEqual(JSON.stringify(s), before);
 });
+
+test("目的の候補は指定の5つで、すべて実在の指標。ボタンは足すだけで、目的は保存項目にしない", () => {
+  assert.deepStrictEqual(plain(api.CareHistory.PURPOSE_SUGGESTIONS), [
+    ["保湿", ["suibun", "kime"]], ["透明感", ["kusumi", "shimi"]], ["ハリ", ["danryoku", "hariUe", "hariShita"]],
+    ["毛穴ケア", ["keana", "kime"]], ["エイジングケア", ["shiwa", "kime", "danryoku"]],
+  ]);
+  const ui = read("js/ui-care-history.js");
+  const handler = ui.slice(ui.indexOf('on("[data-care-suggest]"'), ui.indexOf('on("[data-care-item-save]"'));
+  assert.ok(handler.includes("c.checked = true"));
+  assert.ok(!/checked = false|renderScreen|CareHistory\.(add|edit)/.test(handler));
+});

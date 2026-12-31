@@ -167,6 +167,7 @@ const CareUI = {
   itemsHtml(state) {
     const d = this._itemDraft || { source: null, name: "", category: "lotion", purpose: "", memo: "", watchKeys: [] };
     const watch = SKIN_FIELDS.map((f) => `<label class="care-check"><input type="checkbox" data-care-watch value="${f.key}"${d.watchKeys.includes(f.key) ? " checked" : ""} /><span>${escapeHtml(f.label)}</span></label>`).join("");
+    const suggest = CareHistory.PURPOSE_SUGGESTIONS.map(([name, keys], n) => `<button type="button" class="btn-secondary care-suggest" data-care-suggest="${n}">${escapeHtml(name)}<small>${escapeHtml(keys.map((k) => SKIN_FIELDS.find((f) => f.key === k).label).join("・"))}</small></button>`).join("");
     const rows = CareHistory.items(state).map((i) => {
       const archived = i.status === "archived";
       const sub = [CareHistory.CATEGORY_LABELS[i.category] || i.category, archived ? "非表示" : "", i.purpose ? `目的：${i.purpose}` : "", CareHistory.watchLabels(i).length ? `観察：${CareHistory.watchLabels(i).join("・")}` : ""].filter(Boolean).join("・");
@@ -178,6 +179,9 @@ const CareUI = {
         <label class="care-field">商品名<input type="text" id="care-name" maxlength="${CareHistory.NAME_MAX}" value="${escapeHtml(d.name)}" /></label>
         <label class="care-field">カテゴリ<select id="care-category">${this._options(CareHistory.CATEGORY_LABELS, d.category)}</select></label>
         <label class="care-field">使う目的<input type="text" id="care-purpose" maxlength="${RecordLogic.MEMO_MAX}" value="${escapeHtml(d.purpose)}" /></label>
+        <p class="cond-note">目的から指標の候補を選ぶ（任意・いくつでも）</p>
+        <div class="care-pair">${suggest}</div>
+        <p class="cond-note">観察する指標の候補です。商品の効果を示すものではありません。</p>
         <details class="care-help"${d.watchKeys.length ? " open" : ""}><summary>観察したい肌指標（任意）</summary><div class="care-pair">${watch}</div><p class="cond-note">観察したい指標のメモです。効果の判定には使いません。</p></details>
         <label class="care-field">メモ<textarea id="care-item-memo" rows="2">${escapeHtml(d.memo)}</textarea></label>
         <div class="cond-actions"><button type="button" class="btn-primary" data-care-item-save${this._off()}>${d.source ? "保存する" : "登録する"}</button>
@@ -266,6 +270,15 @@ const CareUI = {
       const r = CareHistory.addEvent(state, { ...d, itemId: Number(d.itemId), date: d.type === "start" && d.unknownDate ? "" : d.date }, this._now());
       if (r.ok) this._draft = { ...this._emptyDraft(), itemId: d.itemId, date: d.date || this._today() };
       this._done(state, r, "記録しました。");
+    });
+    // 候補は足すだけ（手で選んだものは外さない）。入力中の内容を保つため、描き直さない
+    on("[data-care-suggest]", "click", (b) => {
+      const keys = CareHistory.PURPOSE_SUGGESTIONS[Number(b.dataset.careSuggest)][1];
+      el.querySelectorAll("[data-care-watch]").forEach((c) => {
+        if (keys.includes(c.value)) c.checked = true;
+      });
+      const details = el.querySelector(".care-help");
+      if (details) details.open = true;
     });
     on("[data-care-item-save]", "click", () => {
       this._read(el);
