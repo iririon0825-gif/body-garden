@@ -18,6 +18,12 @@ const HealthTrend = {
     { key: "other", label: "その他", words: [], codes: [] },
   ],
 
+  // 採血のときの条件（空腹時・随時など）で値が変わる項目。条件を保存する欄はまだ無い
+  needsCondition(name) {
+    const n = this._norm(name);
+    return ["血糖", "グルコース", "中性脂肪", "トリグリセ", "インスリン", "尿糖"].some((w) => n.includes(w)) || /(^|[^A-Z])TG($|[^A-Z])/.test(n);
+  },
+
   _norm(v) {
     return String(v === undefined || v === null ? "" : v).normalize("NFKC").replace(/\s/g, "").toUpperCase();
   },
@@ -80,7 +86,7 @@ const HealthTrend = {
       .map((row) => {
         const cells = columns.map((e) => this._cell(data, row.byExam.get(e.examId) || []));
         const units = new Set(cells.flatMap((c) => (c.kind === "value" ? c.results.map((r) => this._norm(r.rawUnit)) : [])));
-        return { name: row.name, group: this.groupOf(row.name, row.category), cells, mixedUnits: units.size > 1 };
+        return { name: row.name, group: this.groupOf(row.name, row.category), needsCondition: this.needsCondition(row.name), cells, mixedUnits: units.size > 1 };
       })
       .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || a.name.localeCompare(b.name, "ja"));
   },

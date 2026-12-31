@@ -60,9 +60,13 @@ const HealthTrendUI = {
     const body = rows.map((row) => {
       const group = row.group === last ? "" : `<tr class="health-group"><th scope="rowgroup" colspan="${columns.length + 1}"><span>${HealthTrend.GROUPS.find((g) => g.key === row.group).label}</span></th></tr>`;
       last = row.group;
-      return `${group}<tr><th scope="row">${escapeHtml(row.name)}${row.mixedUnits ? `<span class="form-error">単位が違う回があります</span>` : ""}</th>${row.cells.map((c) => `<td>${this._cellHtml(c)}</td>`).join("")}</tr>`;
+      return `${group}<tr><th scope="row">${escapeHtml(row.name)}${row.needsCondition ? `<span class="cond-note">採血条件は不明</span>` : ""}${row.mixedUnits ? `<span class="form-error">単位が違う回があります</span>` : ""}</th>${row.cells.map((c) => `<td>${this._cellHtml(c)}</td>`).join("")}</tr>`;
     });
+    const condition = rows.some((r) => r.needsCondition)
+      ? `<p class="cond-note">「採血条件は不明」の項目は、空腹時か随時かを記録していません。並んだ値の差は、同じ条件での変化とは限りません。</p>`
+      : "";
     return `<section class="card">
+        ${condition}
         <p class="cond-note">左が古い回です。表は横に動かせます。基準値は、その回の原本の表記です。分類は項目名から分けています（項目の分類に「脂質」などと入れると、そちらを使います）。</p>
         <div class="health-table-wrap" tabindex="0"><table class="health-table">
           <thead><tr><th scope="col">項目</th>${columns.map((e) => `<th scope="col">${this._head(e)}</th>`).join("")}</tr></thead>
@@ -94,6 +98,7 @@ const HealthTrendUI = {
       return `<section class="card">
           <p class="card-title">${escapeHtml(label)}の経年</p>
           <p class="care-slot">${escapeHtml(p.row.name)}（${escapeHtml([unit, p.one.method].filter(Boolean).join("・"))}）</p>
+          ${p.row.needsCondition ? `<p class="cond-note">採血条件（空腹時・随時など）を記録していないため、同じ条件の値かは確認できません。点線は値を日付順に結んだだけで、同じ条件での変化を示すものではありません。</p>` : ""}
           ${p.split ? `<p class="cond-note">単位か測定法が違う値があるため、グラフを分けています。</p>` : ""}
           <div class="health-chart"><canvas id="h-chart-${i}" role="img" aria-label="${escapeHtml(p.row.name)}の経年グラフ。値は下の一覧にあります"></canvas></div>
           <ul class="health-points cond-note">${list.join("")}</ul>
@@ -133,7 +138,7 @@ const HealthTrendUI = {
           type: "line",
           data: {
             labels: view.columns.map((e) => e.date),
-            datasets: [{ label: p.row.name, data: p.one.points.map((pt) => (pt ? pt.y : null)), borderColor: "#6f5aa8", backgroundColor: "#6f5aa8", pointRadius: 5, spanGaps: false, tension: 0 }],
+            datasets: [{ label: p.row.name, data: p.one.points.map((pt) => (pt ? pt.y : null)), borderColor: "#6f5aa8", backgroundColor: "#6f5aa8", pointRadius: 5, spanGaps: false, tension: 0, borderDash: p.row.needsCondition ? [5, 5] : [] }],
           },
           options: {
             animation: false,

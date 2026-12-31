@@ -119,3 +119,17 @@ test("読むだけ: データを変えず、保存領域にも書かない", () 
   assert.equal(JSON.stringify(e.d), before);
   assert.deepEqual(e.writes, []);
 });
+
+test("採血条件: 血糖・中性脂肪は条件不明を表とグラフに示し、値は表で見える。A1cやLDLには付けない", () => {
+  const e = sample();
+  for (const [n, want] of [["空腹時血糖", true], ["血糖", true], ["中性脂肪", true], ["TG", true], ["尿糖", true], ["インスリン", true], ["HbA1c", false], ["LDLコレステロール", false], ["TGAb", false]]) assert.equal(e.T.needsCondition(n), want, n);
+  e.U.scope = "all";
+  const table = e.U.html(e.d);
+  assert.ok(table.includes("採血条件は不明") && table.includes("同じ条件での変化とは限りません") && table.includes("95 mg/dL"));
+  e.U.action("tsub", "graph");
+  e.U.action("tgroup", "glucose");
+  assert.ok(e.U.html(e.d).includes("同じ条件の値かは確認できません"));
+  e.U.action("tgroup", "lipid");
+  assert.ok(!e.U.html(e.d).includes("採血条件"));
+  assert.equal(e.d.healthSchema, 1);
+});
