@@ -753,9 +753,9 @@ test("エスケープ: 貼り付けた文章に含まれる < > は、画面に�
 
 test("版: 36.7.4。index.html は paste-logic.js・ui-paste.js を ?t= 付きで1回だけ、依存の順に読み込む", () => {
   const html = read("index.html");
-  assert.match(html, /<meta name="app-version" content="36\.7\.4"/);
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.7\.4";/);
-  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.7\.4";/);
+  assert.match(html, /<meta name="app-version" content="36\.7\.5"/);
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.7\.5";/);
+  assert.match(read("service-worker.js"), /const CACHE_VERSION = "body-garden-v36\.7\.5";/);
   for (const f of ["paste-logic", "ui-paste"]) assert.equal([...html.matchAll(new RegExp(`js/${f}\\.js\\?t=\\d+`, "g"))].length, 1, f);
   const pos = (f) => html.indexOf(`js/${f}.js`);
   assert.ok(pos("import-logic") < pos("paste-logic") && pos("paste-logic") < pos("ui-skin"));

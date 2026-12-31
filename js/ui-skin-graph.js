@@ -136,7 +136,7 @@ const SkinGraphUI = {
     if (!all.length) return `${tabs}${this._card("", this._note("グラフにできる記録がありません。"))}`;
     const picker = this._sourceScope(state, all);
     state = this._viewState; // ここから先の集計とグラフは、選んだ測定元の記録だけを使う
-    const body = this.sub === "care" ? this._care(state, now) : this.sub === "year" ? this._year(state) : this.sub === "compare" ? this._compare(state, now) : this.sub === "cycle" ? this._cycle(state, now) : this.sub === "summary" ? this._summary(state, now) : this._trend(state, now);
+    const body = this.sub === "care" ? this._careHistory(state, now) + this._care(state, now) : this.sub === "year" ? this._year(state) : this.sub === "compare" ? this._compare(state, now) : this.sub === "cycle" ? this._cycle(state, now) : this.sub === "summary" ? this._summary(state, now) : this._trend(state, now);
     return tabs + picker + body;
   },
 
@@ -232,7 +232,9 @@ const SkinGraphUI = {
     else {
       chart = this._canvas("skin-chart-trend", `肌の推移（${name}）`);
       if (valued.some((n) => n < f.list.length)) chart += this._note(`対象の記録${f.list.length}件のうち、値がある件数：${keys.map((k, i) => `${label(k)} ${valued[i]}件`).join("／")}`);
-      this._pending.push({ id: "skin-chart-trend", draw: () => this._drawTrend(state, now, f, keys) });
+      const care = typeof CareAnalysisUI !== "undefined" ? CareAnalysisUI.marks(state, f.firstDate, f.list[0].date, f.list[f.list.length - 1].date) : null;
+      if (care) chart += CareAnalysisUI.legend(this, care);
+      this._pending.push({ id: "skin-chart-trend", draw: () => this._drawTrend(state, now, f, keys, care) });
     }
     const last = f.list[f.list.length - 1];
     let comment = "";
@@ -364,6 +366,11 @@ const SkinGraphUI = {
   _year(state) {
     const html = typeof YearlyUI !== "undefined" ? YearlyUI.html(SkinYearly.group, state, this._today) : "";
     return this._card("年ごとに見ると、どう違う？", html || this._note("年ごとに比べられる記録がありません。"), "指標ごとの月平均。比べる年は、下で選びます。");
+  },
+
+  // ケア履歴からの案内と前後比較（v36.7.5。表示は ui-care-analysis.js）
+  _careHistory(state, now) {
+    return typeof CareAnalysisUI !== "undefined" ? CareAnalysisUI.coachCard(this, state, now) + CareAnalysisUI.compareCard(this, state, now) : "";
   },
 
   // ケア：プラセンタ前後の肌（参考）。計算は care-logic.js
@@ -694,6 +701,7 @@ const SkinGraphUI = {
         if (target && target.scrollIntoView) target.scrollIntoView({ block: "start" });
       })
     );
+    if (typeof CareAnalysisUI !== "undefined") CareAnalysisUI.bind(this, root, rerender);
     root.querySelectorAll("[data-sg-open]").forEach((d) => d.addEventListener("toggle", () => (this._openSections[d.dataset.sgOpen] = d.open)));
     this._root = root;
     const yearly = this.sub === "year" && root.querySelector ? root.querySelector('[data-yearly="skin"]') : null;
@@ -745,7 +753,7 @@ const SkinGraphUI = {
     }
   },
 
-  _options({ x, y, bands = [], tooltip, legendFilter }) {
+  _options({ x, y, bands = [], tooltip, legendFilter, care = null }) {
     const color = "#5d5676";
     const grid = "rgba(80, 70, 120, 0.1)";
     const axis = (a) => ({ type: "linear", grid: { color: grid }, ...a, ticks: { color, font: { size: 10 }, maxRotation: 0, ...(a.ticks || {}) }, ...(a.title ? { title: { color, ...a.title } } : {}) });
@@ -759,6 +767,7 @@ const SkinGraphUI = {
         legend: { position: "bottom", labels: { color, usePointStyle: true, boxWidth: 8, font: { size: 11 }, ...(legendFilter ? { filter: legendFilter } : {}) } },
         tooltip: { callbacks: tooltip },
         skinBands: { bands },
+        ...(care ? { careMarks: { marks: care.marks, actual: care.actual } } : {}),
       },
       scales: { x: axis(x), y: axis(y) },
     };
@@ -774,7 +783,7 @@ const SkinGraphUI = {
     return { min: Math.floor((Math.min(...v) - 3) / 5) * 5, max: Math.ceil((Math.max(...v) + 3) / 5) * 5 };
   },
 
-  _drawTrend(state, now, f, keys) {
+  _drawTrend(state, now, f, keys, care = null) {
     const first = f.firstDate;
     const series = keys.map((k) => SkinGraphLogic.series(f.list, k, first));
     const xs = series.flat().filter((p) => p.date).map((p) => p.x);
@@ -789,7 +798,7 @@ const SkinGraphUI = {
     const byDay = this.axis === "day";
     this._chart("skin-chart-trend", {
       type: "line",
-      plugins: [skinBandsPlugin],
+      plugins: care ? [skinBandsPlugin, careMarksPlugin] : [skinBandsPlugin],
       data: {
         datasets: keys.map((k, i) => ({
           label: SkinLogic.fieldOf(k).label,
@@ -803,6 +812,7 @@ const SkinGraphUI = {
         })),
       },
       options: this._options({
+        care,
         x: { min: lo - 0.5, max: hi + 0.5, ticks: { maxTicksLimit: 5, includeBounds: false, callback: (v) => (byDay ? `${Math.round(v)}日` : this._short(dateAt(v))) } },
         y: this._yRange(series.flat().map((p) => p.y)),
         bands,
