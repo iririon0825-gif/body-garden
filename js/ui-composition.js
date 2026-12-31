@@ -101,11 +101,42 @@ const CompositionUI = {
 
   // ============ 画面 ============
 
+  _view: "record", // "record"（記録・推移） | "all"（全期間）。保存しない
+
+  showRecord() {
+    this._view = "record";
+  },
+
+  _viewSwitchHtml() {
+    const tabs = [["record", "記録・推移"], ["all", "全期間"]]
+      .map(([v, label]) => `<button type="button" class="cond-tab${this._view === v ? " is-active" : ""}" data-comp-view="${v}" aria-pressed="${this._view === v}">${label}</button>`)
+      .join("");
+    return `<div class="cond-tabs hl-switch" role="group" aria-label="体組成の表示">${tabs}</div>`;
+  },
+
+  _bindViewSwitch(state) {
+    if (typeof document.querySelectorAll !== "function") return;
+    document.querySelectorAll("[data-comp-view]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this._view = b.dataset.compView === "all" ? "all" : "record";
+        this.render(state);
+      })
+    );
+  },
+
   render(state) {
     const el = document.getElementById("composition-root");
     if (!el) return;
     try {
-      el.innerHTML = this._pageHtml(state);
+      if (this._view === "all") {
+        const today = todayISODate();
+        el.innerHTML = this._viewSwitchHtml() + WholeReviewUI.html(state, "wr-comp", today);
+        this._bindViewSwitch(state);
+        WholeReviewUI.drawCharts(state, "wr-comp", today);
+        return;
+      }
+      el.innerHTML = this._viewSwitchHtml() + this._pageHtml(state);
+      this._bindViewSwitch(state);
       this._bind(state);
       if (typeof Charts !== "undefined") Charts.renderCompositionTrendChart("chart-composition-trend", state, this._trend.metric, this._trend.range);
     } catch (e) {

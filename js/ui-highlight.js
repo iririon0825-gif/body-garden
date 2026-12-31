@@ -13,6 +13,7 @@ const HighlightUI = {
     ["daily", "毎日の記録"],
     ["week", "週刊"],
     ["month", "月刊"],
+    ["all", "全期間"],
   ],
 
   // HOMEから記録タブの特定の欄を開くときは、「毎日の記録」に戻す
@@ -53,11 +54,13 @@ const HighlightUI = {
       if (root) root.hidden = !daily;
     });
     const today = todayISODate();
-    if (!daily) this._period = HighlightLogic.normalizePeriod(this._period, this._mode, today);
+    const whole = this._mode === "all"; // 全期間は期間の送りが無く、体組成タブと同じ表示を使う
+    if (!daily && !whole) this._period = HighlightLogic.normalizePeriod(this._period, this._mode, today);
 
-    el.innerHTML = this._switchHtml() + (daily ? "" : this._viewHtml(state, today));
+    el.innerHTML = this._switchHtml() + (daily ? "" : whole ? WholeReviewUI.html(state, "wr-rec", today) : this._viewHtml(state, today));
     this._bind(state);
-    if (!daily) this._drawCharts(state);
+    if (whole) WholeReviewUI.drawCharts(state, "wr-rec", today);
+    else if (!daily) this._drawCharts(state);
   },
 
   _switchHtml() {
@@ -90,8 +93,8 @@ const HighlightUI = {
 
   _setMode(state, mode) {
     if (mode === this._mode) return;
-    this._mode = mode === "week" || mode === "month" ? mode : "daily";
-    this._period = this._mode === "daily" ? null : this._initialPeriod(state, this._mode, todayISODate());
+    this._mode = mode === "week" || mode === "month" || mode === "all" ? mode : "daily";
+    this._period = this._mode === "week" || this._mode === "month" ? this._initialPeriod(state, this._mode, todayISODate()) : null;
     // 毎日の記録に戻るときは、4つのカードを最新の state で描き直してから見せる
     if (this._mode === "daily" && typeof UI !== "undefined" && UI.renderRecordsDaily) UI.renderRecordsDaily();
     this.render(state);

@@ -12,7 +12,7 @@ const Charts = {
   bands: [],
 
   // range: "7" | "30" | "all"
-  renderWeightChart(canvasId, state, range) {
+  renderWeightChart(canvasId, state, range, extra = {}) {
     const canvas = document.getElementById(canvasId);
     const emptyMsg = document.getElementById(`${canvasId}-empty`);
     const legendEl = document.getElementById(`${canvasId}-legend`);
@@ -153,7 +153,8 @@ const Charts = {
     this._instances[canvasId] = new Chart(canvas.getContext("2d"), {
       type: "line",
       data: { labels: days, datasets },
-      plugins: [cycleBandsPlugin],
+      // v36.8：全期間レビューでは、目標の変更日に縦の目印を重ねる（HOMEでは渡さない）
+      plugins: extra.marks && extra.marks.length ? [cycleBandsPlugin, careMarksPlugin] : [cycleBandsPlugin],
       options: {
         responsive: true,
         maintainAspectRatio: false,
@@ -161,6 +162,7 @@ const Charts = {
         layout: { padding: { top: 4, right: 6 } },
         plugins: {
           legend: { display: false },
+          careMarks: { marks: (extra.marks || []).map((m) => ({ x: days.indexOf(m.date), no: m.no })).filter((m) => m.x >= 0) },
           cycleBands: { bands: this.view.cycle ? this.bands : [] },
           tooltip: {
             callbacks: {
@@ -196,7 +198,7 @@ const Charts = {
       hasAvg,
       hasCycle: inView.length > 0,
       extra: (this.view.cycle && inView.length ? cycleLegendHtml(inView) : "") + (map ? recentWeekHtml(TrendLogic.recentWeekComparison(map, today)) : ""),
-      rerender: () => this.renderWeightChart(canvasId, state, range),
+      rerender: () => this.renderWeightChart(canvasId, state, range, extra),
     });
   },
 

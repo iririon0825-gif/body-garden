@@ -49,6 +49,7 @@ const RecordMenu = {
       const input = document.getElementById("weight-value");
       if (input && input.focus) input.focus({ preventScroll: true });
     } else if (key === "composition") {
+      if (typeof CompositionUI !== "undefined") CompositionUI.showRecord();
       UI.switchScreen("composition");
       this._top();
     } else if (key === "condition") {

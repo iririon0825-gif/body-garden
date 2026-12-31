@@ -2745,3 +2745,7 @@ button[data-skin-paste] { min-height: 44px; }
 .care-suggest { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px; min-width: 0; font: inherit; font-size: 0.8rem; }
 .care-suggest small { font-size: 0.68rem; overflow-wrap: anywhere; }
 /* v36.7.4- */
+
+/* v36.8+（承認済み: 全期間の切り替え） */
+.hl-switch .cond-tab { padding-left: 2px; padding-right: 2px; white-space: nowrap; font-size: 0.76rem; }
+/* v36.8- */
