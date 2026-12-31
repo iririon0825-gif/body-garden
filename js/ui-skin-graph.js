@@ -15,7 +15,7 @@ const SKIN_BAND_COLORS = {
   "luteal-late": "rgba(105, 95, 180, 0.24)",
 };
 // 測定元（診断の種類・機器）は記録していない。比較の欄に必ず添える
-const SKIN_SOURCE_NOTE = "測定元（診断の種類や機器）は記録していません。測り方が違う記録が混ざっている場合、値は比べられません。";
+const SKIN_SOURCE_NOTE = "測定元（診断の種類や機器）は不明です（記録していません）。測り方が違う記録が混ざっている場合、値は比べられません。";
 const SKIN_ANALYSIS_PURPOSE = {
   scatter: "うるおいと肌スコアは一緒に動いている？",
   part: "上顔と下顔のハリは違う？",
@@ -59,6 +59,7 @@ const SkinGraphUI = {
   phaseDiff: "",
   overlayDiff: "",
   compareKey: "total", // 今の周期との比較で見る項目
+  sameSource: false, // 「同じ測定元の記録」と本人が確認したか。保存しないので、アプリを開き直すと元に戻る
   _openSections: {},
   _charts: [],
   _pending: [], // 次の bind で描くグラフ
@@ -130,7 +131,7 @@ const SkinGraphUI = {
     const tabs = this._seg("sub", [["trend", "推移"], ["cycle", "周期"], ["year", "年"], ["care", "ケア"]], top, "グラフの種類");
     if (!SkinGraphLogic.records(state, now).length) return `${tabs}${this._card("", this._note("グラフにできる記録がありません。"))}`;
     const body = this.sub === "care" ? this._care(state, now) : this.sub === "year" ? this._year(state) : this.sub === "compare" ? this._compare(state, now) : this.sub === "cycle" ? this._cycle(state, now) : this.sub === "summary" ? this._summary(state, now) : this._trend(state, now);
-    return tabs + body;
+    return tabs + this._note(SKIN_SOURCE_NOTE) + body;
   },
 
   _filterState(state, now) {
@@ -163,16 +164,25 @@ const SkinGraphUI = {
   _pointsCard(state, now) {
     const { date, points } = SkinGraphLogic.attentionPoints(state, now);
     if (!points.length) return "";
+    const toggle = (value, text) => `<button type="button" class="btn-secondary skin-wide" data-sg="sameSource" data-value="${value}">${text}</button>`;
+    if (!this.sameSource) {
+      return this._card(
+        "今回の注目ポイント",
+        `${this._note("測定元が確認できないため、前回との差や最高・最低などは、自動では取り上げていません。推移のグラフは、そのまま見られます。")}
+         ${this._note("これまでの肌の記録が、すべて同じ診断・同じ機器のものなら、下のボタンで表示できます。この確認は保存しません。")}
+         ${toggle("yes", "同じ測定元の記録として見る")}`
+      );
+    }
     const items = points
       .map((p) => {
         const unit = p.key === "skinAge" ? "歳" : "";
         const diff = p.diff === null ? "直前の記録に値がありません" : `前回より ${SkinGraphLogic.signed(p.diff)}${unit}（${p.days}日あき）`;
         return `<li><p class="skin-point-head"><span>${escapeHtml(p.label)}</span><b>${escapeHtml(this._val(p.value))}${unit}</b></p>
-          <p class="cond-note">${escapeHtml(diff)}</p><p class="cond-note">理由：${escapeHtml(p.reason)}</p>
+          <p class="cond-note">${escapeHtml(diff)}</p>${p.reasons.map((r) => `<p class="cond-note">理由：${escapeHtml(r)}</p>`).join("")}
           <button type="button" class="btn-text" data-sg-go="${p.go}" data-key="${p.key}">${p.go === "cycle" ? "周期の比較を見る" : "推移のグラフを見る"}</button></li>`;
       })
       .join("");
-    return this._card("今回の注目ポイント", `<ul class="skin-points">${items}</ul>${this._note("数値の差や記録上の位置だけで選んでいます。良し悪しの判定ではありません。")}`, `${this._ymdLabel(date)} の記録から、最大${SkinGraphLogic.POINT_MAX}件`);
+    return this._card("今回の注目ポイント", `<ul class="skin-points">${items}</ul>${this._note("数値の差や記録上の位置だけで選んでいます。良し悪しや異常の判定ではありません。「同じ測定元の記録」という確認にもとづいて表示しています。")}${toggle("", "取り上げるのをやめる")}`, `${this._ymdLabel(date)} の記録から、最大${SkinGraphLogic.POINT_MAX}件`);
   },
 
   _trend(state, now) {
@@ -224,7 +234,7 @@ const SkinGraphUI = {
          ${this._more("filter", `絞り込みと横軸（いま ${f.list.length}件／全${f.total}件）`, filter)}
          ${this._more("table", "数値の表", `${this._table(["日付", ...keys.map(label)], rows)}${this._note("新しい順に8件です。続きは「一覧」で見られます。")}`, "skin-chart-trend")}
          ${this._more("season", "季節別のまとめ", `${this._table(["季節", "記録", "肌スコア", "構造", "表面"], season)}${this._note("全期間の記録を、すべての年を合わせて平均しています。冬は12〜2月です。")}`)}
-         ${this._more("help", "グラフの見方", this._note("淡い桜色の帯は、記録した月経の期間です（終了日が無い回は今日まで）。項目ごとに点の形も変えています。30日を超えて空いた所と、値が空の所は、線で結びません。未来の日付の記録は入れません。") + this._note(SKIN_SOURCE_NOTE))}`,
+         ${this._more("help", "グラフの見方", this._note("淡い桜色の帯は、記録した月経の期間です（終了日が無い回は今日まで）。項目ごとに点の形も変えています。30日を超えて空いた所と、値が空の所は、線で結びません。未来の日付の記録は入れません。") )}`,
         `推移｜${name}（${unit}）・${this._conditionText(f.list.length)}`,
         "sg-trend-card"
       ) +
@@ -474,10 +484,11 @@ const SkinGraphUI = {
     if (c.status === "noCycle") return this._card(title, this._note("月経の記録がないため、周期の比較は出しません。推移などのほかのグラフは、そのまま見られます。"), sub, "sg-cycle-compare");
     const select = `<label class="form-field skin-analysis"><span>項目</span><select data-sg-select="compareKey">${SKIN_FIELDS.map((x) => `<option value="${x.key}"${x.key === field.key ? " selected" : ""}>${escapeHtml(x.label)}</option>`).join("")}</select></label>`;
     const stat = (s) => (s.n ? `${SkinGraphLogic.round1(s.avg)}（${s.n}件）` : "");
+    const past = (p) => (p.past.n ? { main: `${SkinGraphLogic.round1(p.past.avg)}`, sub: `${p.past.n}件${p.pastCycles ? `・${p.pastCycles}周期` : ""}` } : "");
     const rows = c.phases.map((p) => [
       SKIN_PHASE_LABELS[p.phase],
       p.current.n && p.estimated ? { main: `${SkinGraphLogic.round1(p.current.avg)}`, sub: `${p.current.n}件・推定の区分` } : stat(p.current),
-      stat(p.past),
+      past(p),
       p.diff !== null ? SkinGraphLogic.signed(p.diff) : p.short ? "記録不足" : "",
     ]);
     const records = [...c.records].reverse().map((r) => [
@@ -489,11 +500,11 @@ const SkinGraphUI = {
     return this._card(
       title,
       `${select}
+       ${this._note(SKIN_SOURCE_NOTE)}
        ${this._note(`今の周期：${this._ymdLabel(c.start)} 開始`)}
        ${this._table(["時期", "今の周期", "過去の平均", "差"], rows)}
        ${records.length ? this._table(["日付", "Day", "区分", "実測値"], records) : this._note("今の周期の肌の記録はまだありません。")}
-       ${this._note(`過去の平均に、今の周期は入れていません。過去の記録が${SkinGraphLogic.POINT_MIN_PAST}件未満の時期は、差を出しません。測っていない所は空欄です。`)}
-       ${this._note(SKIN_SOURCE_NOTE)}`,
+       ${this._note(`過去の平均に、今の周期は入れていません。過去の記録が${SkinGraphLogic.POINT_MIN_PAST}件未満の時期は、差を出しません。測っていない所は空欄です。`)}`,
       sub,
       "sg-cycle-compare"
     );
@@ -621,7 +632,8 @@ const SkinGraphUI = {
         if (key === "clear") {
           this.phase = "";
           this.season = "";
-        } else this[key] = b.dataset.value;
+        } else if (key === "sameSource") this.sameSource = b.dataset.value === "yes";
+        else this[key] = b.dataset.value;
         rerender();
       })
     );

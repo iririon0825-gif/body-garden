@@ -68,6 +68,7 @@ test("月経の記録が無くても、推移と注目ポイントが動く。�
   const x = ui({ skins: [skin("2030-04-01"), skin("2030-04-10", { total: 80 })] });
   assert.match(x.html(), /肌全体の調子|調子・うるおい・キメ/);
   assert.match(x.html(), /今回の注目ポイント/);
+  assert.doesNotMatch(x.html(), /理由：/);
   x.U.sub = "cycle";
   assert.match(x.html(), /月経の記録がないため、周期の比較は出しません/);
 });
@@ -90,7 +91,7 @@ test("注目ポイント: 同じ時期の過去平均との差は、最新の周
   const { G, s } = logic({ cycles: regular(), skins: [...past(), skin("2030-03-28", { kusumi: 70 })] });
   const p = G.attentionPoints(s, NOW).points[0];
   assert.deepEqual([p.key, p.go], ["kusumi", "cycle"]);
-  assert.match(p.reason, /過去の月経期の平均 62（3件）との差 \+8/);
+  assert.match(p.reasons[0], /過去の月経期の平均 62（3件・3周期）との差 \+8/);
 });
 
 test("注目ポイント: 最高・最低は10件以上。同じ値があれば「と同じ」。全部同じ値は出さない", () => {
@@ -99,7 +100,7 @@ test("注目ポイント: 最高・最低は10件以上。同じ値があれば�
   const { G, s } = logic({ skins });
   const r = G.attentionPoints(s, NOW);
   assert.equal(r.points.length, 1);
-  assert.match(r.points[0].reason, /全記録 10件の中で、いちばん高い値と同じ/);
+  assert.match(r.points[0].reasons[0], /全記録 10件の中で、いちばん高い値と同じ/);
   assert.equal(G.attentionPoints({ ...s, skinEntries: skins.slice(1) }, NOW).points.length, 0);
 });
 
@@ -130,4 +131,44 @@ test("画面を開いて切り替えても、保存データは変わらない",
     x.html();
   }
   assert.equal(JSON.stringify(x.s), before);
+});
+
+test("測定元不明: 確認するまで注目ポイントの差と理由を出さない。推移は見られる。確認は保存しない", () => {
+  const x = ui({ skins: [skin("2030-04-01"), skin("2030-04-10", { total: 80 })] });
+  const before = JSON.stringify(x.s);
+  const locked = x.html();
+  assert.match(locked, /測定元（診断の種類や機器）は不明です/);
+  assert.match(locked, /自動では取り上げていません/);
+  assert.doesNotMatch(locked, /理由：|data-sg-go/);
+  assert.match(locked, /skin-chart-trend/);
+  x.U.sameSource = true;
+  assert.match(x.html(), /理由：前回との差が \+10/);
+  assert.equal(JSON.stringify(x.s), before);
+});
+
+test("注目ポイント: 理由が複数ある項目は1件にまとめる", () => {
+  const days = Array.from({ length: 10 }, (_, i) => `2030-04-${String(i + 1).padStart(2, "0")}`);
+  const { G, s } = logic({ skins: days.map((d, i) => skin(d, { total: i === 9 ? 90 : 70 })) });
+  const r = G.attentionPoints(s, NOW);
+  assert.equal(r.points.length, 1);
+  assert.equal(r.points[0].reasons.length, 2);
+});
+
+test("注目ポイント: 過去の件数と周期の数を分けて示す（3件が1周期でも「3件・1周期」）", () => {
+  const skins = [skin("2030-01-02", { kusumi: 60 }), skin("2030-01-03", { kusumi: 62 }), skin("2030-01-04", { kusumi: 64 }), skin("2030-03-28", { kusumi: 70 })];
+  const { G, s } = logic({ cycles: regular(), skins });
+  assert.match(G.attentionPoints(s, NOW).points[0].reasons[0], /（3件・1周期）/);
+  assert.equal(G.currentCycleCompare(s, NOW, "kusumi").phases[0].pastCycles, 1);
+});
+
+test("続けて同じ向き: 欠測・同じ日・31日の空きがあれば数えない", () => {
+  const run = (dates, values) => {
+    const { G, s } = logic({ skins: dates.map((d, i) => skin(d, { total: values[i] })) });
+    return G.attentionPoints(s, NOW).points.length;
+  };
+  const up = [70, 71, 72, 73];
+  assert.equal(run(["2030-01-01", "2030-01-10", "2030-01-20", "2030-01-30"], up), 1);
+  assert.equal(run(["2030-01-01", "2030-01-10", "2030-01-20", "2030-02-20"], up), 0);
+  assert.equal(run(["2030-01-01", "2030-01-10", "2030-01-10", "2030-01-30"], up), 0);
+  assert.equal(run(["2030-01-01", "2030-01-10", "2030-01-20", "2030-01-30"], [70, null, 72, 73]), 0);
 });
