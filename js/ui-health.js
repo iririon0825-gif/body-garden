@@ -316,7 +316,7 @@ const HealthUI = {
     const exams = HealthLogic.examsSorted(d).filter((e) => !e.voidedAt);
     const input = `<section class="card">
         <p class="care-slot">貼り付け・CSVの取り込み</p>
-        <p class="cond-note">取り込み先: ${escapeHtml(d.profile.label)} の記録。取り込んだ結果はすべて「未確認」です。原本と見比べて「原本と照合した」を押すまで、比較には使いません。</p>
+        <p class="cond-note">取り込み先: ${escapeHtml(d.profile.label)} の記録。取り込んだ結果はすべて「未確認」です。原本と見比べて「原本と照合した」を押すまで本人確認済みにならず、比較には使いません（AI照合の値は、経年で選んだときだけ表示します）。</p>
         <details><summary>ChatGPT へのお願い文</summary><textarea rows="8" readonly>${escapeHtml(HealthImport.PROMPT)}</textarea></details>
         ${this._select("取り込み先の健診", "h-imp-exam", [["", "新しい健診を作る"], ...exams.map((e) => [e.examId, `${e.date} ${e.type} ${e.facility}`.trim()])], imp.examId)}
         <label class="care-field">表を貼り付ける<textarea id="h-imp-text" rows="6">${escapeHtml(imp.text)}</textarea></label>
