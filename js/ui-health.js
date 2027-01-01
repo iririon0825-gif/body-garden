@@ -14,8 +14,8 @@ const HealthUI = {
 
   NOTICE: "健診の記録は、この端末の中とバックアップファイルに、暗号化せずに保存されます。",
 
-  // 健診専用アプリの URL。公開するまで空（空の間は案内も移行の操作も出さない）。クエリは付けない
-  NEW_APP_URL: "",
+  // 健診専用アプリの URL。空にすると案内も移行の操作も出ない。クエリは付けない
+  NEW_APP_URL: "https://enshin-note-7k2q.github.io/",
 
   movedHtml() {
     const moved = HealthStore.movedAt();

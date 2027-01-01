@@ -29,9 +29,16 @@ test("URL が空の間は、案内も移行の操作も出ない", () => {
   map.clear();
   Store.load();
   assert.ok(Store.create("架空", NOW).ok);
-  assert.strictEqual(UIH.NEW_APP_URL, "");
+  const url = UIH.NEW_APP_URL;
+  UIH.NEW_APP_URL = "";
   assert.strictEqual(UIH.movedHtml(), "");
   assert.doesNotMatch(UIH.homeCardHtml(), /<a /);
+  UIH.NEW_APP_URL = url;
+});
+
+test("案内先は専用オリジンで、キーやデータを付けない", () => {
+  assert.strictEqual(UIH.NEW_APP_URL, "https://enshin-note-7k2q.github.io/");
+  assert.match(UIH.homeCardHtml(), /href="https:\/\/enshin-note-7k2q\.github\.io\/"/);
 });
 
 test("移行済みの間は入力できず、書き出しと復元はできる。戻せる", () => {
