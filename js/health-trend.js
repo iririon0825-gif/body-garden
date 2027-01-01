@@ -59,10 +59,13 @@ const HealthTrend = {
   },
 
   // 1マス。kind: value | unconfirmed | voided | state | none（未検査）
-  _cell(data, results) {
+  // ai: true のとき、本人確認済みの値が無いマスだけ、AI照合済みの値を別の kind で出す
+  _cell(data, results, ai) {
     const comparable = results.filter((r) => HealthLogic.isComparable(data, r));
     const waiting = results.filter((r) => !r.voidedAt && !HealthLogic.isConfirmed(r)).length;
     if (comparable.length) return { kind: "value", results: comparable, waiting };
+    const checked = ai ? results.filter((r) => HealthLogic.reviewState(data, r) === "ai") : [];
+    if (checked.length) return { kind: "ai", results: checked, waiting: waiting - checked.length };
     if (waiting) return { kind: "unconfirmed", results: [], waiting };
     const states = results.filter((r) => !r.voidedAt);
     if (states.length) return { kind: "state", results: states, waiting };
@@ -70,7 +73,7 @@ const HealthTrend = {
   },
 
   // 項目ごとの行。同じ項目とみなすのは、登録項目の名前か原本の項目名が同じもの
-  rows(data, columns) {
+  rows(data, columns, ai) {
     const ids = new Set(columns.map((e) => e.examId));
     const map = new Map();
     for (const r of data.results) {
@@ -87,8 +90,8 @@ const HealthTrend = {
     const order = this.GROUPS.map((g) => g.key);
     return [...map.values()]
       .map((row) => {
-        const cells = columns.map((e) => this._cell(data, row.byExam.get(e.examId) || []));
-        const units = new Set(cells.flatMap((c) => (c.kind === "value" ? c.results.map((r) => this._norm(r.rawUnit)) : [])));
+        const cells = columns.map((e) => this._cell(data, row.byExam.get(e.examId) || [], ai));
+        const units = new Set(cells.flatMap((c) => (c.kind === "value" || c.kind === "ai" ? c.results.map((r) => this._norm(r.rawUnit)) : [])));
         return { name: row.name, group: this.groupOf(row.name, row.category), condition: this.conditionKind(row.name), cells, mixedUnits: units.size > 1 };
       })
       .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || a.name.localeCompare(b.name, "ja"));
@@ -99,7 +102,7 @@ const HealthTrend = {
     const map = new Map();
     let excluded = 0;
     row.cells.forEach((cell, i) => {
-      if (cell.kind !== "value") return;
+      if (cell.kind !== "value" && cell.kind !== "ai") return;
       for (const r of cell.results) {
         // 不等号つきと、数値に読めない値は、点にしない（表には出る）
         if (r.valueType !== "num" || r.valueNum === null || r.comparator) {
@@ -111,19 +114,24 @@ const HealthTrend = {
         const s = map.get(key);
         // 同じ回に2つ以上あるときは、最初の1つだけを点にする
         if (s.points[i]) s.extra++;
-        else s.points[i] = { y: r.valueNum, result: r, exam: columns[i] };
+        else s.points[i] = Object.assign({ y: r.valueNum, result: r, exam: columns[i] }, cell.kind === "ai" ? { ai: true } : {});
       }
     });
     return { series: [...map.values()], excluded };
   },
 
   // 文章・定性の結果と、健診の所見メモ（新しい順）
-  findings(data, columns) {
-    return [...columns].reverse().map((e) => ({
-      exam: e,
-      note: e.note,
-      results: HealthLogic.resultsOf(data, e.examId).filter((r) => r.valueType !== "num" && HealthLogic.isComparable(data, r)),
-      waiting: HealthLogic.resultsOf(data, e.examId).filter((r) => r.valueType !== "num" && !r.voidedAt && !HealthLogic.isConfirmed(r)).length,
-    })).filter((x) => x.note || x.results.length || x.waiting);
+  findings(data, columns, ai) {
+    return [...columns].reverse().map((e) => {
+      const text = HealthLogic.resultsOf(data, e.examId).filter((r) => r.valueType !== "num");
+      const checked = ai ? text.filter((r) => HealthLogic.reviewState(data, r) === "ai") : [];
+      return {
+        exam: e,
+        note: e.note,
+        results: text.filter((r) => HealthLogic.isComparable(data, r)),
+        aiResults: checked,
+        waiting: text.filter((r) => !r.voidedAt && !HealthLogic.isConfirmed(r)).length - checked.length,
+      };
+    }).filter((x) => x.note || x.results.length || x.aiResults.length || x.waiting);
   },
 };

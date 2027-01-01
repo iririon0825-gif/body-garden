@@ -57,7 +57,7 @@ test("44件を1回の書き込みで確定する。経年の比較に使え、�
   assert.equal(e.ls.writes, writes + 1);
   assert.equal(comparable(e), 44);
   assert.equal(e.S.data.history.filter((h) => h.action === "confirm" && h.reason === "一括確定").length, 44);
-  assert.equal(e.S.data.healthSchema, 2);
+  assert.equal(e.S.data.healthSchema, 3);
   const file = e.B.parse(e.B.serialize(e.S.data, LATER));
   assert.equal(file.ok, true);
   assert.equal(file.data.results.filter((r) => e.L.isConfirmed(r)).length, 44);

@@ -21,6 +21,9 @@ const HealthImport = {
     rawRefText: ["rawreftext", "基準値"],
     rawJudgement: ["rawjudgement", "判定"],
     state: ["state", "状態"],
+    pdfCheck: ["pdfcheck", "aicheck", "原本照合"],
+    writeCheck: ["writecheck", "書込確認", "書き込み確認"],
+    checkNote: ["checknote", "照合メモ"],
     confirm: ["confirm", "確認"],
     voided: ["voided", "取消"],
     sourceDoc: ["sourcedoc", "原本"],
@@ -30,14 +33,24 @@ const HealthImport = {
 
   PROMPT:
     "添付した検査結果を、次の見出しの Markdown の表にしてください。1項目を1行にします。\n" +
-    "記録ID,健診日,施設,項目名,値,単位,基準値,判定,状態\n" +
+    "記録ID,健診日,施設,項目名,値,単位,基準値,判定,状態,原本照合,照合メモ\n" +
     "・値、単位、基準値、判定は原本の表記のまま写す（換算や要約をしない）\n" +
     "・健診日は 2026-11-01 の形で書く。健診日が違うものは、表を分ける\n" +
     "・欄の中では「|」を使わない。ほかの見出しを足さない\n" +
     "・読めないところは推測せず、状態を「読取不能」にする\n" +
     "・状態は 測定／未実施／記載なし／読取不能 のどれか\n" +
     "・記録ID は1行ごとに違う番号にし、同じ原本を作り直すときは同じ番号にする\n" +
+    "・原本照合は、表を作った後に原本をもう一度見直した行だけ「一致」か「不一致」を書く。見直していない行は空欄\n" +
+    "・照合メモは、不一致や読みにくかった点だけを短く書く\n" +
     "・氏名、生年月日、保険番号は出力しない",
+
+  // 照合の列の値。空・未照合・未確認は「していない」。ほかの語は読まない（null）
+  _check(v, none) {
+    const s = this._norm(v);
+    if (["", "未照合", "未確認"].includes(s)) return none;
+    if (s === "一致") return "一致";
+    return s === "不一致" || s === "要確認" ? "不一致" : null;
+  },
 
   _norm(v) {
     return String(v === undefined || v === null ? "" : v).normalize("NFKC").trim();
@@ -156,6 +169,11 @@ const HealthImport = {
       }
       for (const k of ["facility", "examType", "sourceDoc"]) if (c[k]) seen[k].add(c[k]);
       if (c.note) notes++;
+      const pdf = this._check(c.pdfCheck, "未照合");
+      const write = this._check(c.writeCheck, "未確認");
+      if (pdf === null || write === null) return errors.push(`${at}の照合の列は、一致・不一致・要確認・空欄のどれかにしてください。`);
+      const checked = pdf !== "未照合" || write !== "未確認";
+      if (checked && !c.examDate) return errors.push(`${at}は照合の記録があるため、健診日が必要です。`);
       const voided = !["", "false", "0", "no", "いいえ"].includes(this._norm(c.voided).toLowerCase());
       rows.push({
         recordId,
@@ -167,6 +185,7 @@ const HealthImport = {
         rawRefText: c.rawRefText || "",
         rawJudgement: c.rawJudgement || "",
         state,
+        verification: checked ? { pdf, write, note: c.checkNote || "" } : null,
       });
     });
     if (seen.date.size > 1) errors.push("健診日が複数あります。健診日ごとに分けて取り込んでください。");
@@ -191,15 +210,19 @@ const HealthImport = {
     };
     const free = (r) => !used.has(r.resultId);
     const print = (r) => this.fingerprint(r);
-    for (const p of out) if (p.row.voided) take(p, "voidedRow", null, ["skip"]);
+    for (const p of out) {
+      if (!p.row.voided) continue;
+      const hitById = p.row.recordId ? existing.find((r) => r.source && r.source.recordId === p.row.recordId && !r.voidedAt) : null;
+      Object.assign(p, { status: "voidedRow", target: hitById || null, options: ["skip"] });
+    }
     // 同じ内容（いまの内容か、前に取り込んだ内容）
     for (const p of out) {
       if (p.status) continue;
       const fp = print(p.row);
-      const hit =
-        existing.find((r) => free(r) && !r.voidedAt && print(r) === fp) ||
-        existing.find((r) => free(r) && !r.voidedAt && r.source && r.source.fingerprint === fp && (!p.row.recordId || r.source.recordId === p.row.recordId));
-      if (hit) take(p, "same", hit, ["skip"]);
+      const now = existing.find((r) => free(r) && !r.voidedAt && print(r) === fp);
+      const hit = now || existing.find((r) => free(r) && !r.voidedAt && r.source && r.source.fingerprint === fp && (!p.row.recordId || r.source.recordId === p.row.recordId));
+      // 照合の結果だけの反映は、いまの値が行と同じで、本人が未確認の場合だけ
+      if (hit) take(p, "same", hit, now && this._canVerify(p.row, now) ? ["skip", "verify"] : ["skip"]);
     }
     for (const p of out) {
       if (p.status) continue;
@@ -224,6 +247,17 @@ const HealthImport = {
       else take(p, "new", null, ["add", "skip"]);
     }
     return out;
+  },
+
+  _canVerify(row, r) {
+    const v = row.verification;
+    if (!v || HealthLogic.isConfirmed(r)) return false;
+    const rev = r.source ? r.source.sourceRev : null;
+    if (rev !== null && row.sourceRev !== null && row.sourceRev < rev) return false;
+    const cur = r.verification;
+    // 不一致は版が変わっても残るため、内容で比べる。一致は版が合うときだけ有効
+    const valid = cur && (cur.rev === r.rev || cur.pdf === "不一致" || cur.write === "不一致");
+    return !valid || cur.pdf !== v.pdf || cur.write !== v.write;
   },
 
   _item(data, name) {
@@ -277,8 +311,15 @@ const HealthImport = {
     const importId = HealthLogic.newId("m");
     let added = 0;
     let replaced = 0;
+    let verified = 0;
     for (const p of done) {
       const row = p.row;
+      // 照合の記録だけ。source（取り込みの回）は書き換えない
+      if (p.choice === "verify") {
+        HealthLogic.setVerification(data, p.target.resultId, row.verification, now);
+        verified++;
+        continue;
+      }
       const source = { importId, recordId: row.recordId, sourceRev: row.sourceRev, fingerprint: this.fingerprint(row) };
       const content = {};
       for (const k of this.CONTENT) content[k] = row[k];
@@ -297,15 +338,18 @@ const HealthImport = {
         const r = HealthLogic.updateResult(data, old.resultId, input, now, importId);
         data.history[data.history.length - 1].action = "import";
         r.source = source;
+        delete r.verification;
+        if (row.verification) HealthLogic.attachVerification(r, row.verification, now);
         replaced++;
       } else {
         const item = this._item(data, row.rawName);
         const r = HealthLogic.addResult(data, id, Object.assign(content, { itemId: item ? item.itemId : null, valueType: this._valueType(item, row), checked: false }), now);
         r.source = source;
+        if (row.verification) HealthLogic.attachVerification(r, row.verification, now);
         added++;
       }
     }
-    return { examId: id, importId, added, replaced, skipped: plan.length - done.length };
+    return { examId: id, importId, added, replaced, verified, skipped: plan.length - done.length };
   },
 
   // この健診に、取り込みで追加か置き換えをした結果があるか

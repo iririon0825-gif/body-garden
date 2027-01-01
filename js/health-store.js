@@ -4,9 +4,9 @@
 // - 保存の直前に、読み込んだ内容と保存中の内容が同じかを確かめる（古い画面で巻き戻さない）
 
 const HealthStore = {
-  SCHEMA: 2, // health-logic.js と食い違うとき（新旧の部品が混ざったとき）は書かない
+  SCHEMA: 3, // health-logic.js と食い違うとき（新旧の部品が混ざったとき）は書かない
   KEY: "bgHealth.state",
-  V1_KEY: "bgHealth.state.preSchema2", // 形式を上げる前の控え。自動では消さない
+  COPY_PREFIX: "bgHealth.state.preSchema", // 形式を上げる前の控え（preSchema2・preSchema3）。自動では消さない
   PRE_KEY: "bgHealth.state.preRestore",
   BACKUP_AT_KEY: "bgHealth.meta.lastBackupAt",
   MAIN_KEY: "bodyGarden.state", // 容量を残すために大きさを読むだけ
@@ -43,7 +43,7 @@ const HealthStore = {
       return { status: "corrupt", data: null };
     }
     if (HealthLogic.isPlain(d) && d.app === HealthLogic.APP && Number.isInteger(d.healthSchema) && d.healthSchema > HealthLogic.SCHEMA) return { status: "newer", data: null };
-    // 読むだけでは保存領域を書き換えない。schema 1 は画面の中だけで 2 にする
+    // 読むだけでは保存領域を書き換えない。古い版は画面の中だけで新しい版にする
     return HealthLogic.validate(d).length ? { status: "corrupt", data: null } : { status: "ok", data: HealthLogic.upgrade(d) };
   },
 
@@ -77,12 +77,12 @@ const HealthStore = {
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k !== null && (k === this.V1_KEY || k.startsWith(`${this.V1_KEY}.`))) keys.push(k);
+      if (k !== null && k.startsWith(this.COPY_PREFIX)) keys.push(k);
     }
     return keys.sort();
   },
 
-  // いま保存されているのが schema 1 なら、控えとして書くべき [キー, 原文] を返す。不要なら null。
+  // いま保存されているのが古い版なら、控えとして書くべき [キー, 原文] を返す。不要なら null。
   // 前の控えは上書きしない
   v1CopyPlan() {
     const raw = localStorage.getItem(this.KEY);
@@ -93,11 +93,12 @@ const HealthStore = {
     } catch (_) {
       return null;
     }
-    if (!HealthLogic.isPlain(d) || d.healthSchema !== 1 || HealthLogic.validate(d).length) return null;
+    if (!HealthLogic.isPlain(d) || d.healthSchema >= HealthLogic.SCHEMA || HealthLogic.validate(d).length) return null;
     const keys = this.v1CopyKeys();
     if (keys.some((k) => localStorage.getItem(k) === raw)) return null;
-    let key = this.V1_KEY;
-    for (let n = Date.now(); keys.includes(key); n++) key = `${this.V1_KEY}.${n}`;
+    const base = `${this.COPY_PREFIX}${HealthLogic.SCHEMA}`;
+    let key = base;
+    for (let n = Date.now(); keys.includes(key); n++) key = `${base}.${n}`;
     return [key, raw];
   },
 

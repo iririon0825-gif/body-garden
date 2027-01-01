@@ -122,9 +122,12 @@ const HealthUI = {
     const d = HealthStore.data;
     const rows = HealthLogic.examsSorted(d).map((e) => {
       const rs = HealthLogic.resultsOf(d, e.examId).filter((r) => !r.voidedAt);
+      const conflicts = HealthLogic.conflictIds(d, e.examId);
+      const states = rs.map((r) => HealthLogic.reviewState(d, r, conflicts));
+      const n = (s) => states.filter((x) => x === s).length;
       const open = rs.filter((r) => !HealthLogic.isConfirmed(r)).length;
       return `<li class="care-row"><div><b>${escapeHtml(e.date)}　${escapeHtml(e.type)}</b>
-          <span class="cond-note">${escapeHtml([e.facility, e.status, `結果${rs.length}件`, open ? `未確認${open}件` : "", e.voidedAt ? "取消済み" : ""].filter(Boolean).join("・"))}</span></div>
+          <span class="cond-note">${escapeHtml([e.facility, e.status, `結果${rs.length}件`, open ? `未確認${open}件` : "", n("ai") ? `うちAI照合${n("ai")}件` : "", n("check") ? `要確認${n("check")}件` : "", e.voidedAt ? "取消済み" : ""].filter(Boolean).join("・"))}</span></div>
           <button type="button" class="btn-text" data-h="exam" data-id="${escapeHtml(e.examId)}">開く</button></li>`;
     });
     return `<section class="card">
@@ -139,13 +142,17 @@ const HealthUI = {
     const e = d.exams.find((x) => x.examId === this._examId);
     if (!e) return this.listHtml();
     const id = escapeHtml(e.examId);
+    const conflicts = HealthLogic.conflictIds(d, e.examId);
     const rows = HealthLogic.resultsOf(d, e.examId).map((r) => {
       const value = r.state === "測定" ? `${r.rawValue} ${r.rawUnit}`.trim() : r.state;
       const ref = r.rawRefText || [r.refLow, r.refHigh].some((v) => v !== null) ? `基準 ${r.rawRefText || `${r.refLow ?? ""}〜${r.refHigh ?? ""}`}` : "";
-      const mark = r.voidedAt ? "取消済み" : HealthLogic.isConfirmed(r) ? "確認済" : "未確認";
+      const state = HealthLogic.reviewState(d, r, conflicts);
+      const mark = r.voidedAt ? "取消済み" : HealthLogic.isConfirmed(r) ? "確認済" : { check: "要確認", ai: HealthTrendUI.AI_LABEL }[state] || "未確認";
+      const memo = !r.voidedAt && !HealthLogic.isConfirmed(r) && r.verification ? this._verifyText(r.verification) : "";
       const rid = escapeHtml(r.resultId);
       return `<li class="care-row health-result"><div><b>${escapeHtml(r.rawName)}　${escapeHtml(value)}</b>
-          <span class="cond-note">${escapeHtml([ref, r.rawJudgement ? `判定 ${r.rawJudgement}` : "", mark].filter(Boolean).join("・"))}</span></div>
+          <span class="cond-note">${escapeHtml([ref, r.rawJudgement ? `判定 ${r.rawJudgement}` : "", mark].filter(Boolean).join("・"))}</span>
+          ${memo ? `<span class="cond-note health-pre">${escapeHtml(memo)}</span>` : ""}</div>
           <div class="cond-actions">${r.voidedAt
             ? `<button type="button" class="btn-text" data-h="unvoidResult" data-id="${rid}">取消を解除</button>`
             : `<button type="button" class="btn-text" data-h="editResult" data-id="${rid}">訂正</button>
@@ -176,6 +183,10 @@ const HealthUI = {
       </section>`;
   },
 
+  _verifyText(v) {
+    return `AIの申告：原本照合 ${v.pdf}・書込確認 ${v.write}${v.note ? `（${v.note}）` : ""}`;
+  },
+
   _resultText(r) {
     return r.state === "測定" ? `${r.rawValue} ${r.rawUnit}`.trim() : r.state;
   },
@@ -186,7 +197,8 @@ const HealthUI = {
     const e = d.exams.find((x) => x.examId === this._examId);
     if (!e) return this.listHtml();
     const t = HealthLogic.bulkTargets(d, e.examId);
-    const detail = (r) => [r.rawRefText ? `基準 ${r.rawRefText}` : "", r.rawJudgement ? `判定 ${r.rawJudgement}` : "", r.method].filter(Boolean).join("・");
+    const conflicts = HealthLogic.conflictIds(d, e.examId);
+    const detail = (r) => [HealthLogic.reviewState(d, r, conflicts) === "ai" ? HealthTrendUI.AI_LABEL : "", r.rawRefText ? `基準 ${r.rawRefText}` : "", r.rawJudgement ? `判定 ${r.rawJudgement}` : "", r.method].filter(Boolean).join("・");
     const rows = t.eligible.map((r) => {
       const flags = HealthImport.flags(d, r);
       return `<li class="care-row health-result"><label class="care-check"><input type="checkbox" class="h-bulk" value="${escapeHtml(r.resultId)}"${flags.length ? ' data-flag="1"' : ""}>
@@ -326,14 +338,19 @@ const HealthUI = {
       conflict: "同じ版で内容が違います。飛ばします（必要なら手で訂正してください）", voided: "取り消した結果と一致します",
       voidedRow: "取消の行は取り込みません",
     };
-    const CHOICE = { "": "選んでください", skip: "飛ばす", add: "別の結果として追加", replace: "置き換える（未確認に戻る）" };
+    const CHOICE = { "": "選んでください", skip: "飛ばす", add: "別の結果として追加", replace: "置き換える（未確認に戻る）", verify: "照合の結果だけ反映" };
     const rows = HealthImport.plan(d, exam ? exam.examId : null, P.rows).map((p, i) => {
       const r = p.row;
       const value = r.state === "測定" ? `${r.rawValue} ${r.rawUnit}`.trim() : r.state;
       const old = p.target ? `いまの記録: ${p.target.state === "測定" ? `${p.target.rawValue} ${p.target.rawUnit}`.trim() : p.target.state}${HealthLogic.isConfirmed(p.target) ? "（確認済）" : ""}` : "";
       const flags = HealthImport.flags(d, r);
+      const cur = p.target && p.target.verification;
+      const verify = [r.verification ? this._verifyText(r.verification) : "", cur ? `いまの記録の${this._verifyText(cur)}` : ""].filter(Boolean).join("／");
+      if (r.verification && r.verification.pdf === "一致" && cur && (cur.pdf === "不一致" || cur.write === "不一致")) flags.push("前の照合は不一致でした");
+      const gone = p.status === "voidedRow" && p.target ? "元の表では取消です。必要なら手で「取消」してください" : "";
       return `<li class="care-row health-result"><div><b>${escapeHtml(r.rawName)}　${escapeHtml(value)}</b>
-          <span class="cond-note">${escapeHtml([r.rawRefText ? `基準 ${r.rawRefText}` : "", r.rawJudgement ? `判定 ${r.rawJudgement}` : "", STATUS[p.status], old].filter(Boolean).join("・"))}</span>
+          <span class="cond-note">${escapeHtml([r.rawRefText ? `基準 ${r.rawRefText}` : "", r.rawJudgement ? `判定 ${r.rawJudgement}` : "", STATUS[p.status], old, gone].filter(Boolean).join("・"))}</span>
+          ${verify ? `<span class="cond-note health-pre">${escapeHtml(verify)}</span>` : ""}
           ${flags.length ? `<span class="form-error">${escapeHtml(flags.join("・"))}</span>` : ""}</div>
           ${p.options.length > 1 ? this._select("扱い", `h-imp-c${i}`, p.options.map((o) => [o, CHOICE[o]]), p.options[0]) : ""}</li>`;
     });
@@ -355,6 +372,7 @@ const HealthUI = {
         ${P.outside ? `<p class="cond-note">表の外の${P.outside}行は読んでいません。</p>` : ""}
         <ul class="care-list">${rows.join("")}</ul>
         <p class="cond-note">「置き換える」を選んだ結果は、取り込みの取消では元に戻りません。</p>
+        ${P.rows.some((r) => r.verification) ? `<p class="cond-note">照合の列は AI の申告です。アプリは原本を見ていません。取り込んでも「本人確認済み」にはなりません。</p>` : ""}
         <div class="cond-actions"><button type="button" class="btn-primary" data-h="doImport">${escapeHtml(d.profile.label)} の記録に取り込む</button></div>
       </section>`;
   },
@@ -394,7 +412,7 @@ const HealthUI = {
       (d) => HealthImport.apply(d, target, imp.parsed, choices, now),
       (r) => {
         this._imp = null;
-        this._go("exam", { _examId: r.examId, _msg: `追加${r.added}件・置き換え${r.replaced}件・飛ばし${r.skipped}件。追加と置き換えは未確認です。原本と見比べてください。` });
+        this._go("exam", { _examId: r.examId, _msg: `追加${r.added}件・置き換え${r.replaced}件・照合の記録${r.verified}件・飛ばし${r.skipped}件。追加と置き換えは未確認です。原本と見比べてください。` });
       }
     );
   },
@@ -433,7 +451,7 @@ const HealthUI = {
     return `<p class="cond-note">ファイル: ${escapeHtml(p.label)} の記録。健診${p.counts.exams}件・結果${p.counts.results}件・項目${p.counts.items}件・予定${p.counts.followups || 0}件${p.period ? `（${escapeHtml(p.period[0])}〜${escapeHtml(p.period[1])}）` : ""}</p>
       ${p.needProfile ? check("h-ok-profile", `${escapeHtml(p.label)} の記録として、この端末で使う`) : ""}
       ${p.otherProfile ? `<p class="form-error">いまの端末は ${escapeHtml(p.currentLabel)} の記録です。ファイルは別の利用者のものです。</p>${check("h-ok-other", `${escapeHtml(p.currentLabel)} の記録を ${escapeHtml(p.label)} の記録に置き換える`)}` : ""}
-      ${p.needLoss ? `<p class="form-error">復元すると、消える記録${d.missing}件・古い内容に戻る記録${d.older}件・取消が戻る${d.voidReverted}件・確認が外れる${d.confirmReverted}件・消える履歴${d.historyLost}件。</p>${check("h-ok-loss", "上の内容を確認して復元する")}` : ""}
+      ${p.needLoss ? `<p class="form-error">復元すると、消える記録${d.missing}件・古い内容に戻る記録${d.older}件・取消が戻る${d.voidReverted}件・確認が外れる${d.confirmReverted}件・消える履歴${d.historyLost}件・消えるAI照合の記録${d.verificationLost}件。</p>${check("h-ok-loss", "上の内容を確認して復元する")}` : ""}
       ${this._fileOld ? `<p class="cond-note">このファイルは予定管理より前の形式です。予定・フォローは入っていません。</p>` : ""}
       ${d && d.followupsLost ? `<p class="form-error">復元すると、予定・フォロー${d.followupsLost}件が消えます。</p>` : ""}
       ${p.otherProfile && p.currentFollowups ? `<p class="form-error">いまの予定・フォロー${p.currentFollowups}件も置き換わります。</p>` : ""}
@@ -609,6 +627,8 @@ const HealthUI = {
     if (name === "doRestore") {
       const res = HealthBackup.restore(HealthStore, this._file, { profile: this._checked("h-ok-profile"), replaceOther: this._checked("h-ok-other"), loss: this._checked("h-ok-loss") });
       if (!res.ok) return this._showMessage(res.message);
+      // 別の利用者に置き換えたら、AI照合の表示はオフに戻す
+      if (this._checked("h-ok-other")) HealthTrendUI.setAi(HealthStore.data, false);
       return this._go("list", { _file: null, _msg: "復元しました。" });
     }
   },
@@ -629,6 +649,11 @@ const HealthUI = {
     el.querySelectorAll("[data-h]").forEach((b) => b.addEventListener("click", () => this.action(b.dataset.h, b.dataset.id, b.dataset.v)));
     const impFile = el.querySelector("#h-imp-file");
     if (impFile) impFile.addEventListener("change", () => this._readImportFile(impFile.files[0]));
+    const ai = el.querySelector("#h-show-ai");
+    if (ai) ai.addEventListener("change", () => {
+      HealthTrendUI.setAi(HealthStore.data, ai.checked);
+      this.renderScreen();
+    });
     el.querySelectorAll(".h-bulk").forEach((c) => c.addEventListener("change", () => this._bulkCount()));
     const file = el.querySelector("#h-file");
     if (file) file.addEventListener("change", () => this._readFile(file.files[0]));

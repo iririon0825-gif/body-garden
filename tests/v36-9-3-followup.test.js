@@ -10,7 +10,7 @@ const NOW = new Date("2026-12-01T09:00:00Z");
 const MAIN = '{"schemaVersion":11,"架空":true}';
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const KEY = "bgHealth.state";
-const V1 = "bgHealth.state.preSchema2";
+const V1 = "bgHealth.state.preSchema3"; // 形式を上げる前の控え（v36.10.0 から版3の控え）
 
 function env(raw) {
   const map = new Map([["bodyGarden.state", MAIN]]);
@@ -62,7 +62,7 @@ test("移行: 読むだけでは書き換えない。最初の保存の前に原
   assert.equal(e.ls.map.get(V1), raw);
   assert.deepEqual(e.ls.sets, [V1, KEY]);
   const saved = JSON.parse(e.ls.map.get(KEY));
-  assert.equal(saved.healthSchema, 2);
+  assert.equal(saved.healthSchema, 3);
   assert.equal(saved.results.length, 1);
   assert.equal(add(e, { kind: "要受診", targets: "架空B" }).ok, true);
   assert.equal(e.ls.map.get(V1), raw, "控えは書き直さない");
@@ -101,7 +101,7 @@ test("控え: 内容の違う版1をもう一度上げても、前の控えを�
   assert.equal(e.B.parse(file).ok, true);
 });
 
-test("版の検査: 版1に予定があれば不合格。外側と中の版の不一致は中止。版3は新しい版", () => {
+test("版の検査: 版1に予定があれば不合格。外側と中の版の不一致は中止。版4は新しい版", () => {
   const e = env();
   const d = JSON.parse(v1());
   assert.equal(e.L.validate(d).length, 0);
@@ -109,7 +109,7 @@ test("版の検査: 版1に予定があれば不合格。外側と中の版の�
   const file = JSON.parse(e.B.serialize(d, NOW));
   file.healthSchema = 2;
   assert.equal(e.B.parse(JSON.stringify(file)).ok, false);
-  assert.equal(env(JSON.stringify(Object.assign(d, { healthSchema: 3 }))).S.load(), "newer");
+  assert.equal(env(JSON.stringify(Object.assign(d, { healthSchema: 4 }))).S.load(), "newer");
 });
 
 test("古いバックアップの復元: 消える予定の件数を出し、確認なしでは書かない", () => {

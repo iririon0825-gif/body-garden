@@ -6,7 +6,13 @@
 
 const HealthLogic = {
   APP: "body-garden-health",
-  SCHEMA: 2, // 2 = 予定・フォロー（followups）を追加（v36.9.3）
+  SCHEMA: 3, // 2 = 予定・フォロー（v36.9.3）。3 = 結果に AI 照合の記録（verification、任意）を追加（v36.10.0）
+  VERSIONS: [1, 2, 3], // 読める版
+  // AI の照合の申告。pdf＝原本との照合、write＝表への書き込みの読み戻し。本人の確認とは別
+  PDF_CHECKS: ["一致", "不一致", "未照合"],
+  WRITE_CHECKS: ["一致", "不一致", "未確認"],
+  VERIFY_KEYS: ["pdf", "write", "note", "checkedAt", "rev"],
+  CONTENT: ["rawName", "rawValue", "rawUnit", "rawRefText", "rawJudgement", "state", "method"],
   FOLLOW_KINDS: ["定期健診", "再検査", "要受診"],
   FOLLOW_STATUS: ["未対応", "予約済", "受診済", "完了", "取りやめ"],
   DUE_SOURCES: ["", "医師指定", "施設指定", "本人"],
@@ -70,10 +76,22 @@ const HealthLogic = {
     return true;
   },
 
-  _checkRecord(list, r, where, errors) {
+  _checkVerification(r, where, errors) {
+    const v = r.verification;
+    const ok =
+      this.isPlain(v) && Object.keys(v).length === this.VERIFY_KEYS.length && this.VERIFY_KEYS.every((k) => k in v) &&
+      this.PDF_CHECKS.includes(v.pdf) && this.WRITE_CHECKS.includes(v.write) && this._okType(v.note, "s") && this._okType(v.checkedAt, "t") &&
+      this._okType(v.rev, "i") && v.rev <= r.rev;
+    if (!ok) errors.push(`${where} の照合の記録が不正です`);
+  },
+
+  _checkRecord(list, r, where, errors, schema) {
     const fields = this.FIELDS[list];
     if (!this.isPlain(r)) return errors.push(`${where} の形式が不正です`);
-    for (const k of Object.keys(r)) if (!(k in fields)) errors.push(`${where} に知らない項目 ${k} があります`);
+    // verification は版3の結果だけの任意の項目
+    const verify = list === "results" && schema >= 3 && "verification" in r;
+    if (verify) this._checkVerification(r, where, errors);
+    for (const k of Object.keys(r)) if (!(k in fields) && !(verify && k === "verification")) errors.push(`${where} に知らない項目 ${k} があります`);
     for (const [k, t] of Object.entries(fields)) if (!(k in r) || !this._okType(r[k], t)) errors.push(`${where} の ${k} が不正です`);
     if (list === "exams" && (!this.EXAM_TYPES.includes(r.type) || !this.EXAM_STATUS.includes(r.status))) errors.push(`${where} の種類か状態が不正です`);
     if (list === "followups" && (!this.FOLLOW_KINDS.includes(r.kind) || !this.FOLLOW_STATUS.includes(r.status) || !this.DUE_SOURCES.includes(r.dueSource))) errors.push(`${where} の種類か状態が不正です`);
@@ -87,8 +105,9 @@ const HealthLogic = {
   validate(data) {
     const errors = [];
     if (!this.isPlain(data) || data.app !== this.APP) return ["健診のデータではありません"];
-    // 1 は旧版と同じ厳しさで調べる（followups があれば不合格）
-    if (data.healthSchema !== 1 && data.healthSchema !== this.SCHEMA) return ["健診データの版が違います"];
+    // 古い版は、その版と同じ厳しさで調べる（版1の followups、版2までの verification は不合格）
+    if (!this.VERSIONS.includes(data.healthSchema)) return ["健診データの版が違います"];
+    const schema = data.healthSchema;
     const lists = data.healthSchema === 1 ? ["items", "exams", "results", "history"] : ["items", "exams", "results", "followups", "history"];
     const top = ["app", "healthSchema", "profile", ...lists];
     for (const k of Object.keys(data)) if (!top.includes(k)) errors.push(`知らない項目 ${k} があります`);
@@ -103,7 +122,7 @@ const HealthLogic = {
       const key = this.ID_KEY[list] || "id";
       ids[list] = new Set();
       data[list].forEach((r, i) => {
-        this._checkRecord(list, r, `${list}[${i}]`, errors);
+        this._checkRecord(list, r, `${list}[${i}]`, errors, schema);
         if (this.isPlain(r)) {
           if (ids[list].has(r[key])) errors.push(`${list} の番号が重複しています`);
           ids[list].add(r[key]);
@@ -123,7 +142,7 @@ const HealthLogic = {
     data.history.forEach((h, i) => {
       const list = listOf[h.targetType];
       if (!list || !ids[list].has(h.targetId)) return errors.push(`history[${i}] の対象が見つかりません`);
-      this._checkRecord(list, h.before, `history[${i}].before`, errors);
+      this._checkRecord(list, h.before, `history[${i}].before`, errors, schema);
     });
     return errors;
   },
@@ -205,7 +224,7 @@ const HealthLogic = {
     this._bump(exam, now);
     // 健診日が変わったら、結果は見比べ直し
     if (dateChanged) {
-      for (const r of data.results) if (r.examId === examId && this.isConfirmed(r)) this.setConfirmed(data, r.resultId, false, now, "健診日の訂正");
+      for (const r of data.results) if (r.examId === examId) this._recheck(data, r, now, "健診日の訂正");
     }
     return exam;
   },
@@ -248,6 +267,8 @@ const HealthLogic = {
     const r = this._find(data, "results", resultId);
     const next = this._resultFields(data, input);
     this._history(data, "result", r, "correct", reason, now);
+    // 内容が変わったら、AI の照合は一致も不一致も引き継がない（前の値は history に残る）
+    if (this.CONTENT.some((k) => r[k] !== next[k])) delete r.verification;
     Object.assign(r, next);
     this._bump(r, now);
     Object.assign(r, input.checked ? { confirmedRev: r.rev, confirmedAt: now.toISOString() } : { confirmedRev: null, confirmedAt: null });
@@ -262,23 +283,74 @@ const HealthLogic = {
     return r;
   },
 
+  // 本人確認か AI の「一致」がある結果を、版を上げて未確認に戻す
+  _recheck(data, r, now, reason) {
+    if (this.isConfirmed(r)) return this.setConfirmed(data, r.resultId, false, now, reason);
+    if (this._verifiedNow(r)) {
+      this._history(data, "result", r, "recheck", reason, now);
+      this._bump(r, now);
+    }
+  },
+
+  // AI の照合結果を記録する。本人の確認（confirmed）は付けない
+  setVerification(data, resultId, input, now) {
+    const r = this._find(data, "results", resultId);
+    if (r.voidedAt || this.isConfirmed(r)) throw new Error("この結果には照合の記録を付けられません");
+    this._history(data, "result", r, "verify", "", now);
+    this._bump(r, now);
+    this.attachVerification(r, input, now);
+    return r;
+  },
+  attachVerification(r, input, now) {
+    r.verification = { pdf: input.pdf, write: input.write, note: this._text(input.note).slice(0, this.MAX_TEXT), checkedAt: now.toISOString(), rev: r.rev };
+  },
+  _verifiedNow(r) {
+    const v = r.verification;
+    return !!v && v.rev === r.rev && v.pdf === "一致" && v.write !== "不一致";
+  },
+
+  // 同じ健診で、同じ項目（測定法も同じ）に違う値がある結果の番号
+  conflictIds(data, examId) {
+    const norm = (v) => String(v || "").normalize("NFKC").replace(/\s+/g, "").toLowerCase();
+    const live = data.results.filter((r) => r.examId === examId && !r.voidedAt);
+    const out = new Set();
+    // 原本の項目名が同じか、同じ登録項目に紐づくもの
+    for (const keyOf of [(r) => `${norm(r.rawName)}|${norm(r.method)}`, (r) => (r.itemId ? `${r.itemId}|${norm(r.method)}` : null)]) {
+      const map = new Map();
+      for (const r of live) {
+        const key = keyOf(r);
+        if (key === null) continue;
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(r);
+      }
+      for (const list of map.values()) {
+        if (new Set(list.map((r) => `${r.state}|${norm(r.rawValue)}|${norm(r.rawUnit)}`)).size > 1) list.forEach((r) => out.add(r.resultId));
+      }
+    }
+    return out;
+  },
+
+  // 結果の状態。順番に当てはめる：void → confirmed → check（要確認） → ai（本人未確認） → unconfirmed
+  reviewState(data, r, conflicts) {
+    const exam = data.exams.find((e) => e.examId === r.examId);
+    if (r.voidedAt || !exam || exam.voidedAt) return "void";
+    if (this.isConfirmed(r)) return "confirmed";
+    const v = r.verification;
+    // 不一致は、内容を直すか照合し直すまで残す
+    if (r.state === "読取不能" || (v && (v.pdf === "不一致" || v.write === "不一致"))) return "check";
+    if (exam.status !== "予定" && r.state === "測定" && this._verifiedNow(r) && !(conflicts || this.conflictIds(data, r.examId)).has(r.resultId)) return "ai";
+    return "unconfirmed";
+  },
+
   // 一括確定の対象（未確認の結果だけ）。同じ健診で同じ項目（測定法も同じ）に違う値があるものは、競合として外す
   bulkTargets(data, examId) {
     const out = { eligible: [], excluded: [] };
     const exam = data.exams.find((e) => e.examId === examId);
     if (!exam || exam.voidedAt) return out;
-    const norm = (v) => String(v || "").normalize("NFKC").replace(/\s+/g, "").toLowerCase();
-    const key = (r) => `${norm(r.rawName)}|${norm(r.method)}`;
-    const values = new Map();
-    const all = data.results.filter((r) => r.examId === examId);
-    for (const r of all) {
-      if (r.voidedAt) continue;
-      if (!values.has(key(r))) values.set(key(r), new Set());
-      values.get(key(r)).add(`${r.state}|${norm(r.rawValue)}|${norm(r.rawUnit)}`);
-    }
-    for (const r of all) {
+    const conflicts = this.conflictIds(data, examId);
+    for (const r of data.results.filter((x) => x.examId === examId)) {
       if (!r.voidedAt && this.isConfirmed(r)) continue;
-      const why = r.voidedAt ? "取消済み" : r.state === "読取不能" ? "読取不能" : values.get(key(r)).size > 1 ? "同じ項目に違う値があります" : "";
+      const why = r.voidedAt ? "取消済み" : r.state === "読取不能" ? "読取不能" : this.reviewState(data, r, conflicts) === "check" ? "照合が不一致です" : conflicts.has(r.resultId) ? "同じ項目に違う値があります" : "";
       if (why) out.excluded.push({ result: r, why });
       else out.eligible.push(r);
     }
@@ -295,9 +367,10 @@ const HealthLogic = {
     return ids.length;
   },
 
-  // schema 1 → 2。検査に通った 1 のデータだけを渡すこと
+  // 版1・2 → 3。検査に通ったデータだけを渡すこと。results と history は書き換えない
   upgrade(data) {
-    return data.healthSchema === 1 ? Object.assign({}, data, { healthSchema: 2, followups: [] }) : data;
+    if (data.healthSchema === this.SCHEMA) return data;
+    return Object.assign({}, data, { healthSchema: this.SCHEMA, followups: data.followups || [] });
   },
 
   _followFields(data, input) {
@@ -352,7 +425,7 @@ const HealthLogic = {
     this._bump(r, now);
     if (list === "results") Object.assign(r, { confirmedRev: null, confirmedAt: null });
     if (list === "exams" && !on) {
-      for (const x of data.results) if (x.examId === id && this.isConfirmed(x)) this.setConfirmed(data, x.resultId, false, now, "健診の取消を解除");
+      for (const x of data.results) if (x.examId === id) this._recheck(data, x, now, "健診の取消を解除");
     }
     return r;
   },

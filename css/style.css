@@ -2773,3 +2773,4 @@ button[data-skin-paste] { min-height: 44px; }
 
 /* v36.9.5 健診: 一括確定の確認で、件数が多くても画面からはみ出さない */
 .health-bulk-list { max-height: 40vh; overflow-y: auto; font-size: 0.8rem; text-align: left; padding-left: 20px; margin: 8px 0; }
+.health-ai { border: 1px dashed currentColor; border-radius: 4px; padding: 0 4px; width: fit-content; }

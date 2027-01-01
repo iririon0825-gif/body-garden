@@ -43,7 +43,7 @@ const HealthBackup = {
     if (!HealthLogic.isPlain(f)) return fail("BAD_FORMAT", "健診のバックアップではありません。");
     if (f.app === "body-garden") return fail("MAIN_FILE", "これは Body Garden 本体のバックアップです。設定タブの「バックアップ」から復元してください。");
     if (f.app !== HealthLogic.APP || f.kind !== this.KIND) return fail("BAD_FORMAT", "健診のバックアップではありません。");
-    if (f.formatVersion !== this.FORMAT || ![1, HealthLogic.SCHEMA].includes(f.healthSchema)) return fail("VERSION", "新しい版で作られたファイルです。アプリを更新してください。");
+    if (f.formatVersion !== this.FORMAT || !HealthLogic.VERSIONS.includes(f.healthSchema)) return fail("VERSION", "新しい版で作られたファイルです。アプリを更新してください。");
     if (!HealthLogic.isPlain(f.data) || f.data.healthSchema !== f.healthSchema) return fail("INVALID", "ファイルの内容に問題があります（版が一致しません）。");
     const known = ["app", "kind", "formatVersion", "healthSchema", "exportedAt", "profile", "counts", "data"];
     if (Object.keys(f).some((k) => !known.includes(k))) return fail("UNKNOWN", "知らない項目があるため、中止しました。");
@@ -52,13 +52,13 @@ const HealthBackup = {
     const counts = HealthLogic.counts(f.data);
     if (!HealthLogic.isPlain(f.counts) || Object.keys(counts).some((k) => f.counts[k] !== counts[k])) return fail("COUNTS", "ファイルの件数が一致しません。");
     if (!HealthLogic.isPlain(f.profile) || f.profile.profileId !== f.data.profile.profileId) return fail("PROFILE", "利用者の情報が一致しません。");
-    // 件数は元の形で確かめてから、2 の形にする
+    // 件数は元の形で確かめてから、新しい版の形にする
     return { ok: true, data: HealthLogic.upgrade(f.data), fromSchema: f.healthSchema, exportedAt: f.exportedAt, counts };
   },
 
   // いまのデータから incoming に置き換えると失われる・戻るもの
   compare(current, incoming) {
-    const out = { missing: 0, older: 0, voidReverted: 0, confirmReverted: 0, historyLost: 0 };
+    const out = { missing: 0, older: 0, voidReverted: 0, confirmReverted: 0, historyLost: 0, verificationLost: 0 };
     for (const list of ["items", "exams", "results"]) {
       const key = HealthLogic.ID_KEY[list];
       const map = new Map(incoming[list].map((r) => [r[key], r]));
@@ -70,6 +70,7 @@ const HealthBackup = {
         }
         if (inc.rev < cur.rev || (inc.rev === cur.rev && JSON.stringify(inc) !== JSON.stringify(cur))) out.older += 1;
         if (cur.voidedAt && !inc.voidedAt) out.voidReverted += 1;
+        if (cur.verification && !inc.verification) out.verificationLost += 1;
         if (list === "results" && HealthLogic.isConfirmed(cur) && !HealthLogic.isConfirmed(inc)) out.confirmReverted += 1;
       }
     }
@@ -84,7 +85,7 @@ const HealthBackup = {
     }
     const ids = new Set(incoming.history.map((h) => h.id));
     out.historyLost = current.history.filter((h) => !ids.has(h.id)).length;
-    out.risky = out.followupsLost + out.missing + out.older + out.voidReverted + out.confirmReverted + out.historyLost > 0;
+    out.risky = out.followupsLost + out.missing + out.older + out.voidReverted + out.confirmReverted + out.historyLost + out.verificationLost > 0;
     return out;
   },
 

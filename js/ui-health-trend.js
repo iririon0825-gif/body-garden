@@ -6,6 +6,24 @@ const HealthTrendUI = {
   group: null,
   _charts: [],
 
+  AI_KEY: "bgHealth.meta.showAiChecked", // この端末の表示の設定。利用者の番号と組で持ち、健診データには入れない
+  AI_LABEL: "AI照合・本人未確認",
+
+  showAi(data) {
+    try {
+      return localStorage.getItem(this.AI_KEY) === data.profile.profileId;
+    } catch (_) {
+      return false;
+    }
+  },
+  setAi(data, on) {
+    try {
+      localStorage.setItem(this.AI_KEY, on ? data.profile.profileId : "");
+    } catch (_) {
+      // 覚えられないときはオフのまま
+    }
+  },
+
   reset() {
     Object.assign(this, { scope: "checkup", sub: "table", group: null });
     this.destroy();
@@ -26,20 +44,28 @@ const HealthTrendUI = {
 
   html(data) {
     const view = HealthTrend.columns(data, this.scope);
-    const waiting = view.columns.reduce((n, e) => n + HealthLogic.resultsOf(data, e.examId).filter((r) => !r.voidedAt && !HealthLogic.isConfirmed(r)).length, 0);
+    const ai = this.showAi(data);
+    const states = view.columns.flatMap((e) => {
+      const conflicts = HealthLogic.conflictIds(data, e.examId);
+      return HealthLogic.resultsOf(data, e.examId).map((r) => HealthLogic.reviewState(data, r, conflicts));
+    });
+    const count = (s) => states.filter((x) => x === s).length;
+    const waiting = count("unconfirmed") + count("check") + (ai ? 0 : count("ai"));
     const notes = [
       waiting ? `未確認の結果が${waiting}件あります。原本と照合するまで、値は比べません。` : "",
       this.scope === "checkup" && view.hidden ? `外来採血・再検査など${view.hidden}件は表示していません。` : "",
       view.voided ? `取り消した健診${view.voided}件は含みません。` : "",
+      ai && count("ai") ? `「${this.AI_LABEL}」の値は、AI が原本と照合したという申告をそのまま出しています。本人の確認ではありません。` : "",
     ].filter(Boolean);
     const top = `<section class="card">
         <div class="cond-tabs" role="group" aria-label="含める健診">${this._btn("tscope", "checkup", "健診のみ", this.scope === "checkup")}${this._btn("tscope", "all", "外来検査を含む", this.scope === "all")}</div>
         <div class="cond-tabs" role="group" aria-label="経年の表示">${this._btn("tsub", "table", "表", this.sub === "table")}${this._btn("tsub", "graph", "グラフ", this.sub === "graph")}${this._btn("tsub", "findings", "所見", this.sub === "findings")}</div>
+        ${count("ai") || ai ? `<label class="care-check"><input type="checkbox" id="h-show-ai"${ai ? " checked" : ""}> AI照合（本人未確認）の値も表示する</label>` : ""}
         ${notes.map((t) => `<p class="cond-note">${t}</p>`).join("")}
       </section>`;
     if (!view.columns.length) return `${top}<section class="card"><p class="cond-note">並べられる健診がまだありません。</p></section>`;
     if (this.sub === "findings") return top + this.findingsHtml(data, view.columns);
-    const rows = HealthTrend.rows(data, view.columns);
+    const rows = HealthTrend.rows(data, view.columns, ai);
     if (!rows.length) return `${top}<section class="card"><p class="cond-note">結果がまだありません。</p></section>`;
     return top + (this.sub === "graph" ? this.graphHtml(view.columns, rows) : this.tableHtml(view.columns, rows));
   },
@@ -50,7 +76,7 @@ const HealthTrendUI = {
     if (cell.kind === "voided") return `<span class="cond-note">取消</span>`;
     const list = cell.results.map((r) => {
       const sub = [HealthTrend.refText(r) ? `基準 ${HealthTrend.refText(r)}` : "", r.rawJudgement ? `判定 ${r.rawJudgement}` : "", r.method ? `測定法 ${r.method}` : ""].filter(Boolean).join("・");
-      return `<b>${escapeHtml(HealthTrend.valueText(r))}</b>${sub ? `<span class="cond-note">${escapeHtml(sub)}</span>` : ""}`;
+      return `<b>${escapeHtml(HealthTrend.valueText(r))}</b>${cell.kind === "ai" ? `<span class="cond-note health-ai">${this.AI_LABEL}</span>` : ""}${sub ? `<span class="cond-note">${escapeHtml(sub)}</span>` : ""}`;
     });
     return list.join("") + (cell.waiting ? `<span class="cond-note">ほかに未確認あり</span>` : "");
   },
@@ -95,13 +121,14 @@ const HealthTrendUI = {
       const unit = p.one.unit || "単位の記載なし";
       const list = p.one.points
         .filter(Boolean)
-        .map((pt) => `<li>${escapeHtml([pt.exam.date, pt.exam.facility, HealthTrend.valueText(pt.result), HealthTrend.refText(pt.result) ? `基準 ${HealthTrend.refText(pt.result)}` : ""].filter(Boolean).join("・"))}</li>`);
+        .map((pt) => `<li>${escapeHtml([pt.exam.date, pt.exam.facility, HealthTrend.valueText(pt.result), pt.ai ? this.AI_LABEL : "", HealthTrend.refText(pt.result) ? `基準 ${HealthTrend.refText(pt.result)}` : ""].filter(Boolean).join("・"))}</li>`);
       return `<section class="card">
           <p class="card-title">${escapeHtml(label)}の経年</p>
           <p class="care-slot">${escapeHtml(p.row.name)}（${escapeHtml([unit, p.one.method].filter(Boolean).join("・"))}）</p>
           ${p.row.condition ? `<p class="cond-note">${p.row.condition}条件（空腹時・食後など）を記録していないため、同じ条件の値かは確認できません。点線は値を日付順に結んだだけで、同じ条件での変化を示すものではありません。</p>` : ""}
           ${p.split ? `<p class="cond-note">単位か測定法が違う値があるため、グラフを分けています。</p>` : ""}
           <div class="health-chart"><canvas id="h-chart-${i}" role="img" aria-label="${escapeHtml(p.row.name)}の経年グラフ。値は下の一覧にあります"></canvas></div>
+          ${p.one.points.some((pt) => pt && pt.ai) ? `<p class="cond-note">白抜きの点は「${this.AI_LABEL}」の値です。</p>` : ""}
           <ul class="health-points cond-note">${list.join("")}</ul>
           ${p.excluded ? `<p class="cond-note">「&lt;0.1」などの値と数値でない値は、点にしていません（表にあります）。</p>` : ""}
           ${p.one.extra ? `<p class="cond-note">同じ回に複数ある値は、最初の1つを点にしています。</p>` : ""}
@@ -114,10 +141,11 @@ const HealthTrendUI = {
   },
 
   findingsHtml(data, columns) {
-    const list = HealthTrend.findings(data, columns).map(
+    const list = HealthTrend.findings(data, columns, this.showAi(data)).map(
       (x) => `<li class="care-row health-result"><div><b>${this._head(x.exam)}</b>
           ${x.note ? `<span class="cond-note health-pre">${escapeHtml(x.note)}</span>` : ""}
           ${x.results.map((r) => `<span class="cond-note health-pre">${escapeHtml(`${r.rawName}: ${HealthTrend.valueText(r)}${r.rawJudgement ? `（判定 ${r.rawJudgement}）` : ""}`)}</span>`).join("")}
+          ${x.aiResults.map((r) => `<span class="cond-note health-pre">${escapeHtml(`${r.rawName}: ${HealthTrend.valueText(r)}（${this.AI_LABEL}）`)}</span>`).join("")}
           ${x.waiting ? `<span class="cond-note">未確認の所見が${x.waiting}件あります。</span>` : ""}</div></li>`
     );
     return `<section class="card"><p class="cond-note">文章と定性の結果、健診のメモです。新しい順に並びます。</p>
@@ -131,7 +159,7 @@ const HealthTrendUI = {
     if (!view.columns.length) return;
     // ほかの画面のグラフが全体設定の色を変えるので、軸の色はここで指定する
     const ink = "#5b5270", grid = "rgba(80, 70, 120, 0.14)";
-    this._plots(view.columns, HealthTrend.rows(data, view.columns)).forEach((p, i) => {
+    this._plots(view.columns, HealthTrend.rows(data, view.columns, this.showAi(data))).forEach((p, i) => {
       const canvas = document.getElementById(`h-chart-${i}`);
       if (!canvas) return;
       this._charts.push(
@@ -139,7 +167,7 @@ const HealthTrendUI = {
           type: "line",
           data: {
             labels: view.columns.map((e) => e.date),
-            datasets: [{ label: p.row.name, data: p.one.points.map((pt) => (pt ? pt.y : null)), borderColor: "#6f5aa8", backgroundColor: "#6f5aa8", pointRadius: 5, spanGaps: false, tension: 0, borderDash: p.row.condition ? [5, 5] : [] }],
+            datasets: [{ label: p.row.name, data: p.one.points.map((pt) => (pt ? pt.y : null)), borderColor: "#6f5aa8", backgroundColor: "#6f5aa8", pointBackgroundColor: p.one.points.map((pt) => (pt && pt.ai ? "#ffffff" : "#6f5aa8")), pointBorderWidth: 2, pointRadius: 5, spanGaps: false, tension: 0, borderDash: p.row.condition ? [5, 5] : [] }],
           },
           options: {
             animation: false,
