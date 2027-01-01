@@ -262,6 +262,39 @@ const HealthLogic = {
     return r;
   },
 
+  // 一括確定の対象（未確認の結果だけ）。同じ健診で同じ項目（測定法も同じ）に違う値があるものは、競合として外す
+  bulkTargets(data, examId) {
+    const out = { eligible: [], excluded: [] };
+    const exam = data.exams.find((e) => e.examId === examId);
+    if (!exam || exam.voidedAt) return out;
+    const norm = (v) => String(v || "").normalize("NFKC").replace(/\s+/g, "").toLowerCase();
+    const key = (r) => `${norm(r.rawName)}|${norm(r.method)}`;
+    const values = new Map();
+    const all = data.results.filter((r) => r.examId === examId);
+    for (const r of all) {
+      if (r.voidedAt) continue;
+      if (!values.has(key(r))) values.set(key(r), new Set());
+      values.get(key(r)).add(`${r.state}|${norm(r.rawValue)}|${norm(r.rawUnit)}`);
+    }
+    for (const r of all) {
+      if (!r.voidedAt && this.isConfirmed(r)) continue;
+      const why = r.voidedAt ? "取消済み" : r.state === "読取不能" ? "読取不能" : values.get(key(r)).size > 1 ? "同じ項目に違う値があります" : "";
+      if (why) out.excluded.push({ result: r, why });
+      else out.eligible.push(r);
+    }
+    return out;
+  },
+
+  // 選んだ結果をまとめて確認済にする。1件でも対象外があれば、何も変えない
+  confirmMany(data, examId, resultIds, now) {
+    const ok = new Set(this.bulkTargets(data, examId).eligible.map((r) => r.resultId));
+    const ids = [...new Set(resultIds)];
+    if (!ids.length) throw new Error("確定する結果を選んでください");
+    if (ids.some((id) => !ok.has(id))) throw new Error("対象が変わりました。一覧を開き直してください");
+    for (const id of ids) this.setConfirmed(data, id, true, now, "一括確定");
+    return ids.length;
+  },
+
   // schema 1 → 2。検査に通った 1 のデータだけを渡すこと
   upgrade(data) {
     return data.healthSchema === 1 ? Object.assign({}, data, { healthSchema: 2, followups: [] }) : data;

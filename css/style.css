@@ -2770,3 +2770,6 @@ button[data-skin-paste] { min-height: 44px; }
 
 /* v36.9.3 健診: 切り替えが5つになったので、1行に収める */
 [data-screen="health"] .cond-tabs .cond-tab { padding-left: 2px; padding-right: 2px; font-size: 0.74rem; white-space: nowrap; }
+
+/* v36.9.5 健診: 一括確定の確認で、件数が多くても画面からはみ出さない */
+.health-bulk-list { max-height: 40vh; overflow-y: auto; font-size: 0.8rem; text-align: left; padding-left: 20px; margin: 8px 0; }

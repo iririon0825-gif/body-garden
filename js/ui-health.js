@@ -2,7 +2,7 @@
 // アプリは判定や助言を作らない。原本の表記をそのまま出す。表示する文字列はすべて escapeHtml を通す
 
 const HealthUI = {
-  _view: "list", // list | exam | examForm | resultForm | items | backup | import | trend | plan | planForm
+  _view: "list", // list | exam | examForm | resultForm | items | backup | import | trend | plan | planForm | bulk
   _examId: null,
   _resultId: null,
   _msg: "",
@@ -67,7 +67,7 @@ const HealthUI = {
     if (status === "empty") return head + this.startHtml();
     if (status !== "ok") return head + this.brokenHtml(status);
     const tab = (v, label) => `<button type="button" class="cond-tab${this._view === v ? " is-active" : ""}" data-h="tab" data-v="${v}">${label}</button>`;
-    const body = { list: () => this.listHtml(), exam: () => this.examHtml(), examForm: () => this.examFormHtml(), resultForm: () => this.resultFormHtml(), items: () => this.itemsHtml(), backup: () => this.backupHtml(), import: () => this.importHtml(), trend: () => HealthTrendUI.html(HealthStore.data), plan: () => HealthPlanUI.html(HealthStore.data), planForm: () => HealthPlanUI.formHtml(HealthStore.data, this._followupId, this._prefill) }[this._view]();
+    const body = { list: () => this.listHtml(), exam: () => this.examHtml(), examForm: () => this.examFormHtml(), resultForm: () => this.resultFormHtml(), items: () => this.itemsHtml(), backup: () => this.backupHtml(), import: () => this.importHtml(), bulk: () => this.bulkHtml(), trend: () => HealthTrendUI.html(HealthStore.data), plan: () => HealthPlanUI.html(HealthStore.data), planForm: () => HealthPlanUI.formHtml(HealthStore.data, this._followupId, this._prefill) }[this._view]();
     return `${head}<p class="cond-note">${escapeHtml(HealthStore.data.profile.label)} の記録。体重などの記録とは別で、本体のバックアップと Google Sheets には含まれません。</p>
       <div class="cond-tabs" role="group" aria-label="健診の画面">${tab("list", "一覧")}${tab("trend", "経年")}${tab("plan", "予定")}${tab("items", "項目")}${tab("backup", "バックアップ")}</div>${body}`;
   },
@@ -165,11 +165,77 @@ const HealthUI = {
       <section class="card">
         <div class="cond-actions"><button type="button" class="btn-primary" data-h="newResult">結果を追加</button>
           ${e.voidedAt ? "" : `<button type="button" class="btn-secondary" data-h="import" data-id="${id}">貼り付け・CSVで取り込む</button>`}</div>
+        ${(() => {
+          const n = HealthLogic.bulkTargets(d, e.examId).eligible.length;
+          return n ? `<div class="cond-actions"><button type="button" class="btn-primary" data-h="bulk" data-id="${id}">まとめて確定（対象${n}件）</button></div>` : "";
+        })()}
         ${HealthImport.importsOf(d, e.examId).map((m, i) => `<div class="cond-actions"><button type="button" class="btn-text" data-h="voidImport" data-id="${escapeHtml(m.importId)}">${i === 0 ? "直近" : "以前"}の取り込みで追加した${m.resultIds.length}件を取消</button></div>`).join("")}
         ${HealthImport.hasImport(d, e.examId) ? `<p class="cond-note">取り込みの取消で消えるのは、追加した結果だけです。置き換えた結果は自動では元に戻りません。元の値にするときは「訂正」で直してください。</p>` : ""}
         ${rows.length ? `<ul class="care-list">${rows.join("")}</ul>` : `<p class="cond-note">結果はまだありません。</p>`}
         ${past ? `<p class="cond-note">訂正と取消の前の内容は、消さずに残しています。</p>` : ""}
       </section>`;
+  },
+
+  _resultText(r) {
+    return r.state === "測定" ? `${r.rawValue} ${r.rawUnit}`.trim() : r.state;
+  },
+
+  // 一括確定。本人が原本と照合した結果だけを、選んで確定する。最初はどれも選ばない
+  bulkHtml() {
+    const d = HealthStore.data;
+    const e = d.exams.find((x) => x.examId === this._examId);
+    if (!e) return this.listHtml();
+    const t = HealthLogic.bulkTargets(d, e.examId);
+    const detail = (r) => [r.rawRefText ? `基準 ${r.rawRefText}` : "", r.rawJudgement ? `判定 ${r.rawJudgement}` : "", r.method].filter(Boolean).join("・");
+    const rows = t.eligible.map((r) => {
+      const flags = HealthImport.flags(d, r);
+      return `<li class="care-row health-result"><label class="care-check"><input type="checkbox" class="h-bulk" value="${escapeHtml(r.resultId)}"${flags.length ? ' data-flag="1"' : ""}>
+          <span><b>${escapeHtml(r.rawName)}　${escapeHtml(this._resultText(r))}</b><span class="cond-note health-pre">${escapeHtml(detail(r))}</span>
+          ${flags.length ? `<span class="form-error">${escapeHtml(flags.join("・"))}</span>` : ""}</span></label></li>`;
+    });
+    const out = t.excluded.map((x) => `<li class="care-row health-result"><div><b>${escapeHtml(x.result.rawName)}　${escapeHtml(this._resultText(x.result))}</b><span class="cond-note">${escapeHtml(x.why)}</span></div></li>`);
+    return `<section class="card">
+        <p class="care-slot">まとめて確定　${escapeHtml(e.date)} ${escapeHtml(e.type)} ${escapeHtml(e.facility)}</p>
+        <p class="cond-note">原本と見比べた結果を選んで確定します。値の誤りは、戻って「訂正」で直してください。</p>
+        <div class="cond-actions"><button type="button" class="btn-secondary" data-h="bulkAll">すべて選択</button>
+          <button type="button" class="btn-text" data-h="bulkNone">すべて外す</button></div>
+        <p class="cond-note" id="h-bulk-count" role="status">選択 0件／対象 ${t.eligible.length}件</p>
+        <ul class="care-list">${rows.join("")}</ul>
+        <label class="care-check"><input type="checkbox" id="h-bulk-checked"> 選択した結果を、原本と見比べて照合しました</label>
+        <div class="cond-actions"><button type="button" class="btn-primary" data-h="bulkConfirm">選択した結果を一括確定</button>
+          <button type="button" class="btn-text" data-h="backExam">戻る</button></div>
+      </section>
+      ${out.length ? `<section class="card"><p class="care-slot">一括確定の対象外（${out.length}件）</p><p class="cond-note">1件ずつ内容を確認してください。</p><ul class="care-list">${out.join("")}</ul></section>` : ""}`;
+  },
+
+  _bulkSelected() {
+    return [...document.querySelectorAll("#health-screen-root .h-bulk")].filter((c) => c.checked);
+  },
+  _bulkCount() {
+    const el = document.getElementById("h-bulk-count");
+    if (el) el.textContent = `選択 ${this._bulkSelected().length}件／対象 ${document.querySelectorAll("#health-screen-root .h-bulk").length}件`;
+  },
+
+  // 確定の前に、件数と内容を見せる
+  _askBulk(now) {
+    const picked = this._bulkSelected();
+    if (!picked.length) return this._showMessage("確定する結果を選んでください。");
+    if (!this._checked("h-bulk-checked")) return this._showMessage("原本と照合したことを確認するチェックを入れてください。");
+    const ids = picked.map((c) => c.value);
+    const examId = this._examId;
+    const flagged = picked.filter((c) => c.dataset.flag).length;
+    const items = ids.map((id) => HealthStore.data.results.find((r) => r.resultId === id)).map((r) => `<li>${escapeHtml(r.rawName)}　${escapeHtml(this._resultText(r))}</li>`);
+    UI.showModal(`<p class="modal-title">${ids.length}件を確認済にします</p>
+      <p class="cond-note">原本と照合した結果として、経年の比較に使います。${flagged ? `注意の印がある結果が${flagged}件含まれています。` : ""}</p>
+      <ul class="health-bulk-list">${items.join("")}</ul>
+      <div class="modal-actions"><button type="button" class="btn-primary" id="h-bulk-go">${ids.length}件を確定する</button><button class="btn-secondary" data-modal-action="close-generic">やめる</button></div>`);
+    document.getElementById("h-bulk-go").addEventListener("click", () => {
+      UI.hideModal();
+      this._commit(
+        (d) => HealthLogic.confirmMany(d, examId, ids, now),
+        (n) => this._go("exam", { _examId: examId, _msg: `${n}件を確認済にしました。` })
+      );
+    });
   },
 
   _field(label, id, value, type) {
@@ -492,6 +558,12 @@ const HealthUI = {
     if (name === "exam" || name === "backExam") return this._go("exam", { _examId: id || this._examId });
     if (name === "backList") return this._go("list", { _imp: null });
     if (name === "import") return this._go("import", { _imp: { examId: id || "", text: "", parsed: null, newExam: null } });
+    if (name === "bulk") return this._go("bulk", { _examId: id });
+    if (name === "bulkAll" || name === "bulkNone") {
+      for (const c of document.querySelectorAll("#health-screen-root .h-bulk")) c.checked = name === "bulkAll";
+      return this._bulkCount();
+    }
+    if (name === "bulkConfirm") return this._askBulk(now);
     if (name === "checkImport") return this._checkImport();
     if (name === "doImport") return this._doImport(now);
     if (name === "voidImport") return this._commit((d) => HealthImport.voidImport(d, this._examId, id, now));
@@ -557,6 +629,7 @@ const HealthUI = {
     el.querySelectorAll("[data-h]").forEach((b) => b.addEventListener("click", () => this.action(b.dataset.h, b.dataset.id, b.dataset.v)));
     const impFile = el.querySelector("#h-imp-file");
     if (impFile) impFile.addEventListener("change", () => this._readImportFile(impFile.files[0]));
+    el.querySelectorAll(".h-bulk").forEach((c) => c.addEventListener("change", () => this._bulkCount()));
     const file = el.querySelector("#h-file");
     if (file) file.addEventListener("change", () => this._readFile(file.files[0]));
   },

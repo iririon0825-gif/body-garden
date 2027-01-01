@@ -182,5 +182,5 @@ test("体調の更新判定: 自動の日付・時刻は入力中にしない。
 });
 
 test("版: 36.7.4", () => {
-  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.9\.3";/);
+  assert.match(read("js/update-logic.js"), /const APP_VERSION = "36\.9\.5";/);
 });
