@@ -14,6 +14,21 @@ const HealthUI = {
 
   NOTICE: "健診の記録は、この端末の中とバックアップファイルに、暗号化せずに保存されます。",
 
+  // 健診専用アプリの URL。公開するまで空（空の間は案内も移行の操作も出さない）。クエリは付けない
+  NEW_APP_URL: "",
+
+  movedHtml() {
+    const moved = HealthStore.movedAt();
+    if (!moved && !this.NEW_APP_URL) return "";
+    return `<section class="card"><p class="care-slot">新しい健診アプリへの移行</p>
+      ${moved
+        ? `<p class="cond-note">移行済みにしています。この画面からは入力できません。閲覧・書き出し・復元はできます。</p>
+          <div class="cond-actions"><button type="button" class="btn-secondary" data-h="unmarkMoved">旧アプリに戻す</button></div>`
+        : `<p class="cond-note">新しいアプリで復元して「ファイルの内容と一致」と出てから、移行済みにしてください。記録は消えません。</p>
+          <label class="care-check"><input type="checkbox" id="h-moved-ok"> 新しいアプリで一致を確認しました</label>
+          <div class="cond-actions"><button type="button" class="btn-secondary" data-h="markMoved">移行済みにする</button></div>`}</section>`;
+  },
+
   open() {
     HealthStore.load();
     this._view = "list";
@@ -467,7 +482,7 @@ const HealthUI = {
       // 表示だけ
     }
     const pre = HealthBackup.preData(HealthStore);
-    return `<section class="card">
+    return `${this.movedHtml()}<section class="card">
         <p class="cond-note">${this.NOTICE}保存先は本人だけが開ける場所にしてください。共有フォルダやチャットには置かないでください。</p>
         <p class="cond-note">最後に書き出した日時: ${last ? escapeHtml(new Date(last).toLocaleString("ja-JP")) : "まだ書き出していません"}</p>
         <div class="cond-actions"><button type="button" class="btn-primary" data-h="export">健診のバックアップを書き出す</button></div>
@@ -553,6 +568,19 @@ const HealthUI = {
       return res.ok ? this._go("list") : this._showMessage(res.message);
     }
     if (name === "raw") return this._exportRaw();
+    if (name === "markMoved") {
+      if (!this._checked("h-moved-ok")) return this._showMessage("新しいアプリで一致を確認してから、チェックを入れてください。");
+      try {
+        localStorage.setItem(HealthStore.MOVED_KEY, now.toISOString());
+      } catch (_) {
+        return this._showMessage("保存できませんでした。");
+      }
+      return this.renderScreen();
+    }
+    if (name === "unmarkMoved") {
+      localStorage.setItem(HealthStore.MOVED_KEY, ""); // 空は「移行していない」
+      return this.renderScreen();
+    }
     if (name === "tab") return this._go(view, { _file: null, _imp: null });
     if (name === "newFollow") return this._go("planForm", { _followupId: null, _prefill: null });
     if (name === "planCheckup") return this._go("planForm", { _followupId: null, _prefill: HealthPlanUI.checkupPrefill(HealthStore.data) });
@@ -663,6 +691,7 @@ const HealthUI = {
   homeCardHtml() {
     return `<section class="card health-card"><p class="card-title">健診・検査</p>
         <p class="cond-note">健診や採血の結果を、体の記録とは別に残します。</p>
-        <div class="cond-actions"><button type="button" class="btn-secondary" data-health-open>健診を開く</button></div></section>`;
+        <div class="cond-actions"><button type="button" class="btn-secondary" data-health-open>健診を開く</button></div>
+        ${this.NEW_APP_URL ? `<p class="cond-note"><a href="${escapeHtml(this.NEW_APP_URL)}" target="_blank" rel="noopener noreferrer">健診ノート（新しい健診アプリ）の案内</a><br>記録には、ホーム画面の「健診ノート」のアイコンを使います。</p>` : ""}</section>`;
   },
 };

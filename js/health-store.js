@@ -160,8 +160,20 @@ const HealthStore = {
     return { ok: true };
   },
 
+  // v36.11.0：新しい健診アプリへ移行した印。ある間は入力を止める（閲覧・書き出し・復元は残す）
+  MOVED_KEY: "bgHealth.meta.movedAt",
+  MOVED_MESSAGE: "健診の記録は新しいアプリに移行済みです。入力は新しいアプリでしてください（「バックアップ」から旧アプリに戻せます）。",
+  movedAt() {
+    try {
+      return localStorage.getItem(this.MOVED_KEY);
+    } catch (_) {
+      return null;
+    }
+  },
+
   // 最初の1回。呼び名が必要。新しい利用者IDを発行する
   create(label, now) {
+    if (this.movedAt()) return this._fail("MOVED", this.MOVED_MESSAGE);
     if (this.status !== "empty") return this._fail("NOT_EMPTY", "すでに健診データがあります。");
     if (!String(label || "").trim()) return this._fail("NO_LABEL", "呼び名を入力してください。");
     return this.write(HealthLogic.emptyData(label, now));
@@ -169,6 +181,7 @@ const HealthStore = {
 
   // fn(下書き) で変更し、まとめて1回で保存する。失敗したら何も変わらない
   commit(fn) {
+    if (this.movedAt()) return this._fail("MOVED", this.MOVED_MESSAGE);
     if (this.status !== "ok") return this._fail("NOT_OK", "健診データを保存できる状態ではありません。");
     const draft = JSON.parse(JSON.stringify(this.data));
     let value;
