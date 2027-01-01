@@ -78,6 +78,7 @@ const HealthUI = {
         <p class="cond-note">ほかの画面で健診データが変わりました。上書きを防ぐため、この画面からは保存しません。</p>
         <button type="button" class="btn-secondary" data-h="reload">読み込み直す</button>
       </div>
+      ${HealthStore.movedAt() ? `<p class="form-error">移行済みです。この画面で入力しても保存されません。入力は新しい健診アプリでしてください。</p>` : ""}
       ${this._msg ? `<p class="care-msg" role="status">${escapeHtml(this._msg)}</p>` : ""}`;
     if (status === "empty") return head + this.startHtml();
     if (status !== "ok") return head + this.brokenHtml(status);

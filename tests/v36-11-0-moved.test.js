@@ -17,6 +17,14 @@ const Backup = run("HealthBackup");
 const UIH = run("HealthUI");
 const NOW = new Date("2027-02-01T00:00:00Z");
 
+test("空の端末でも、移行済みの印があれば新しく始められない", () => {
+  map.clear();
+  map.set(Store.MOVED_KEY, NOW.toISOString());
+  Store.load();
+  assert.strictEqual(Store.create("架空", NOW).ok, false);
+  assert.strictEqual(map.has("bgHealth.state"), false);
+});
+
 test("URL が空の間は、案内も移行の操作も出ない", () => {
   map.clear();
   Store.load();
@@ -37,6 +45,7 @@ test("移行済みの間は入力できず、書き出しと復元はできる�
   assert.deepStrictEqual([res.ok, map.get("bgHealth.state")], [false, raw]);
   assert.ok(Backup.restore(Store, Backup.parse(text).data, { loss: true }).ok);
   assert.match(UIH.movedHtml(), /旧アプリに戻す/);
+  assert.match(UIH.html(), /移行済みです/);
   map.delete(Store.MOVED_KEY);
   assert.ok(Store.commit((d) => L.addExam(d, { type: "定期健診", date: "2026-11-01" }, NOW)).ok);
 });
